@@ -7,7 +7,12 @@
     "build": "rm -rf dist && tsc -p tsconfig.build.json",
     "typecheck": "tsc --noEmit",
     "test:unit": "vitest run",
-    "test:api": "vitest run --config vitest.config.e2e.ts"
+    "test:api": "vitest run --config vitest.config.e2e.ts",
+    "prisma": "PRISMA_DISABLE_TELEMETRY=1 PRISMA_SKILLS_CHECK=0 prisma",
+    "db:migrate": "pnpm run prisma db migrate --no-advance-ref",
+    "db:plan": "plan() { pnpm run prisma contract emit && pnpm run prisma migration plan \"$@\" && pnpm run db:planned; }; plan",
+    "db:planned": "pnpm run prisma migration ref set db $(node -p \"require('./src/prisma/contract.json').storage.storageHash\")",
+    "db:reset": "pnpm build && pnpm db:migrate && node dist/db/reset.js"
   },
   "dependencies": {
     "@nestjs/common": "^12.8.0",

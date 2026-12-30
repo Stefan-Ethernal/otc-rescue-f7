@@ -12,12 +12,17 @@ You need Node 24.11 or newer, pnpm 12 and a PostgreSQL 18 database that you own.
 ```bash
 export DATABASE_URL=postgres://user@localhost:5432/otc_rescue
 pnpm install
+pnpm db:reset
 pnpm start
 ```
 
-`pnpm start` builds the application and serves the API and the user interface together on
-<http://localhost:3000>. `.env.example` lists every setting; the application reads them from the environment
-only.
+`pnpm db:reset` creates the tables and loads the teams, people, desks and clients of `spec/seed.json`, which
+also holds the passwords to sign in with. **It deletes everything else in that database**, so run it once, or
+whenever you want to start over.
+
+`pnpm start` builds the application, applies new migrations (the data stays) and serves the API and the user
+interface together on <http://localhost:3000>. `.env.example` lists every setting; the application reads them
+from the environment only.
 
 ## Develop
 
@@ -35,12 +40,29 @@ Vite passes requests under `/api` on to port 3000. Run `pnpm start` again after 
 | `packages/contract` | the types of the API's JSON                                 |
 | `e2e`               | Playwright tests against the built application              |
 
+## Change the database
+
+The schema is `apps/api/src/prisma/contract.prisma`. After an edit:
+
+```bash
+pnpm db:plan --name add_desk_phone   # writes the contract and a migration, and prints its SQL
+pnpm db:migrate                      # applies it; pnpm start does that too
+```
+
+Read the SQL, then commit everything the first command wrote under `apps/api/src/prisma` and
+`apps/api/migrations`. A plan that would lose data is refused until `--rename` or `--delete` says what is
+meant. A migration cannot be undone: correct it with another one. A new table also has to be named in
+`apps/api/src/db/seed.ts`, which empties the tables; a test fails until it is.
+
 ## Test
 
 ```bash
 pnpm check:fast   # lint, types and unit tests
 pnpm check        # builds, then all of that, the API tests and the browser tests
 ```
+
+The API tests create databases of their own beside the one in `DATABASE_URL`, and drop them afterwards. The
+user of `DATABASE_URL` therefore needs the right to create databases; its own data is never touched.
 
 The browser tests need Chromium once: `pnpm --filter @otc/e2e exec playwright install chromium`.
 
