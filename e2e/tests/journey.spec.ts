@@ -16,6 +16,8 @@ async function signOut(page: Page): Promise<void> {
 /** Requests a purchase of Bitcoin for 600,000 EUR from Quarry Lane Markets; gives the case number. */
 async function requestTrade(page: Page, clientId: string): Promise<string> {
   await goTo(page, 'New request');
+  // The page before has a field for a client too.
+  await expect(page.getByRole('heading', { level: 1, name: 'New request' })).toBeVisible();
   await page.getByLabel('Client').selectOption(clientId);
   await page.getByRole('radio', { name: 'Buy' }).check();
   await page.getByRole('radio', { name: 'Bitcoin (BTC)' }).check();
