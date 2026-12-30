@@ -1,7 +1,8 @@
+import { Logger } from '@nestjs/common';
 import type { User } from '@otc/contract';
 import { createHash } from 'node:crypto';
 import type { Response } from 'supertest';
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { verifyPassword } from '../src/db/passwords.js';
 import { credentialsOf, startTestApp, TEST_TIME, type TestApp } from './support/test-app.js';
 
@@ -386,5 +387,96 @@ describe('session (e2e)', () => {
       expect(removal).not.toContain('Max-Age');
       expect(Date.parse(/Expires=([^;]+)/.exec(removal)![1]!)).toBeLessThan(Date.now());
     }
+  });
+
+  it('a page of another origin cannot act for somebody', async () => {
+    const cookie = cookieOf(await signIn(NORA.email, 'nora-demo'));
+    const signOut = (headers: Record<string, string>) =>
+      app
+        .http()
+        .delete('/api/session')
+        .set({ 'X-As-Of': TEST_TIME, Cookie: cookie, Host: 'localhost:3000', ...headers });
+
+    const foreign = [
+      { Origin: 'http://localhost:8080' },
+      { Origin: 'https://evil.example' },
+      { Origin: 'null' },
+      { 'Sec-Fetch-Site': 'same-site', Origin: 'http://localhost:8080' },
+      { 'Sec-Fetch-Site': 'same-site' },
+      { 'Sec-Fetch-Site': 'cross-site' },
+    ];
+    for (const headers of foreign) {
+      const refused = await signOut(headers);
+      expect(refused.status, `${JSON.stringify(headers)}`).toBe(403);
+      expect(refused.body).toEqual({ code: 'FORBIDDEN', message: expect.any(String) as unknown });
+      expect(refused.headers['cache-control']).toBe('no-store');
+      expect((await readSession(cookie)).status).toBe(200);
+    }
+
+    for (const headers of [
+      { 'Sec-Fetch-Site': 'same-origin', Origin: 'http://localhost:3000' },
+      { Origin: 'http://localhost:3000' },
+      {},
+    ]) {
+      const own = cookieOf(await signIn(NORA.email, 'nora-demo'));
+      const accepted = await signOut({ ...headers, Cookie: own });
+      expect(accepted.status, `${JSON.stringify(headers)}`).toBe(204);
+    }
+    const linked = await readSession(cookie).set('Sec-Fetch-Site', 'cross-site');
+    expect(linked.status).toBe(200);
+  });
+
+  it('the log names the event and the person, never a secret', async () => {
+    const methods = ['log', 'warn', 'error', 'debug', 'verbose', 'fatal'] as const;
+    const spies = methods.map((method) => vi.spyOn(Logger.prototype, method));
+    async function linesOf(act: () => PromiseLike<Response>) {
+      for (const spy of spies) spy.mockClear();
+      const response = await act();
+      return { response, lines: spies.flatMap((spy) => spy.mock.calls.map((call) => call.join())) };
+    }
+
+    const right = await linesOf(() => signIn(NORA.email, 'nora-demo'));
+    const cookie = cookieOf(right.response);
+    const withCookie = { 'X-As-Of': TEST_TIME, Cookie: cookie };
+    const steps = [
+      right,
+      await linesOf(() => app.http().post('/api/probe/csv').set(withCookie)),
+      await linesOf(() => app.http().delete('/api/session').set(withCookie)),
+      await linesOf(() => signIn(NORA.email, 'a-wrong-one')),
+      await linesOf(() => signIn('nobody.here@otc.example', 'a-wrong-one')),
+    ];
+    await statusesOf(4, () => signIn(NORA.email, 'a-wrong-one'));
+    steps.push(await linesOf(() => signIn(NORA.email, 'nora-demo')));
+
+    expect(steps.map(({ response }) => response.status)).toEqual([200, 403, 204, 401, 401, 429]);
+    expect(steps.map(({ lines }) => lines)).toEqual([
+      ['user-nora signed in'],
+      ['user-nora may not POST /api/probe/csv'],
+      ['user-nora signed out'],
+      ['A wrong password was given for user-nora'],
+      ['A wrong password was given for an unknown address'],
+      ['Signing in is locked for user-nora'],
+    ]);
+    const secrets = [cookie.split('=')[1]!, 'nora-demo', 'a-wrong-one', 'otc.example'];
+    const log = steps
+      .flatMap(({ lines }) => lines)
+      .join()
+      .toLowerCase();
+    for (const secret of secrets) expect(log).not.toContain(secret.toLowerCase());
+  });
+
+  it('signing in again replaces the session of that browser', async () => {
+    const browser = cookieOf(await signIn(NORA.email, 'nora-demo'));
+    const elsewhere = cookieOf(await signIn(NORA.email, 'nora-demo'));
+
+    const failed = await signIn('niels.aro@otc.example', 'wrong').set('Cookie', browser);
+    expect(failed.status).toBe(401);
+    expect((await readSession(browser)).status).toBe(200);
+
+    const niels = await signIn('niels.aro@otc.example', 'niels-demo').set('Cookie', browser);
+    expect(niels.status).toBe(200);
+    expect((await readSession(browser)).status).toBe(401);
+    expect((await readSession(cookieOf(niels))).body).toMatchObject({ id: 'user-niels' });
+    expect((await readSession(elsewhere)).status).toBe(200);
   });
 });

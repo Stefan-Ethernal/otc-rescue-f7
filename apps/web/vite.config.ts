@@ -6,7 +6,8 @@ export default defineConfig({
   plugins: [react(), tailwindcss()],
   // The content security policy allows 'self' only, so nothing is inlined as a data: address.
   build: { assetsInlineLimit: 0 },
-  server: { proxy: { '/api': 'http://localhost:3000' } },
+  // The API compares Origin with Host, so the proxy keeps the host that the browser asked for.
+  server: { proxy: { '/api': { target: 'http://localhost:3000', changeOrigin: false } } },
   test: {
     environment: 'jsdom',
     include: ['src/**/*.test.{ts,tsx}'],

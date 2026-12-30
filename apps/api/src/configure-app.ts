@@ -39,6 +39,9 @@ export function configureApp(app: NestExpressApplication, webRoot: string = WEB_
     response.setHeader('Cache-Control', 'no-store');
     next();
   });
+  // SameSite=Lax takes another port of the same host for the same site; this does not. It comes
+  // after the headers above, which its refusals need too.
+  app.enableCsrfProtection();
 
   if (!existsSync(join(webRoot, 'index.html'))) {
     new Logger('configureApp').warn('There is no web build, so only the API is served.');

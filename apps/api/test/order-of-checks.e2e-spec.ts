@@ -104,6 +104,17 @@ describe('order of checks (e2e)', () => {
     }
   });
 
+  it('the test clock is announced at the start', async () => {
+    const warn = vi.spyOn(Logger.prototype, 'warn');
+    const announcements = () =>
+      warn.mock.calls.filter((call) => call.join().includes('TEST_CLOCK'));
+
+    await start({ testClock: false });
+    expect(announcements()).toHaveLength(0);
+    await start({ testClock: true });
+    expect(announcements()).toHaveLength(1);
+  });
+
   it('checks run in the order of the contract', async () => {
     const path = '/api/probe/notes?side=HOLD';
     const malformed = (agent: Agent) =>

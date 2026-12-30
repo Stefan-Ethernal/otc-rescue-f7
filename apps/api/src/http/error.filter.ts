@@ -2,6 +2,7 @@ import {
   type ArgumentsHost,
   Catch,
   type ExceptionFilter,
+  ForbiddenException,
   HttpException,
   Logger,
 } from '@nestjs/common';
@@ -22,6 +23,14 @@ const NOTHING_HERE: Answer = {
   body: { code: 'NOT_FOUND', message: 'There is nothing at this address.' },
 };
 
+const FOREIGN_PAGE: Answer = {
+  status: 403,
+  body: {
+    code: 'FORBIDDEN',
+    message: 'This came from a page of another site. Please open OTC Rescue itself and try again.',
+  },
+};
+
 const UNEXPECTED: Answer = {
   status: 500,
   body: {
@@ -30,7 +39,7 @@ const UNEXPECTED: Answer = {
   },
 };
 
-/** Nest and Express refuse a request only for its address: an unknown or an unreadable one. */
+/** Else Nest and Express refuse a request only for its address: an unknown or an unreadable one. */
 function isRefusedAddress(exception: unknown): boolean {
   if (exception instanceof HttpException) return exception.getStatus() < 500;
   return (
@@ -46,6 +55,8 @@ function answerTo(exception: unknown): Answer {
     const { status, code, message, details } = exception;
     return { status, body: { code, message, details } };
   }
+  // Only `app.enableCsrfProtection()` throws it: the guards throw an `ApiError`.
+  if (exception instanceof ForbiddenException) return FOREIGN_PAGE;
   return isRefusedAddress(exception) ? NOTHING_HERE : UNEXPECTED;
 }
 

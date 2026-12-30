@@ -61,8 +61,16 @@ export class SessionService {
     @Inject(VERIFY_PASSWORD) private readonly verify: typeof verifyPassword,
   ) {}
 
-  /** The clock is read once the address is locked, or attempts made meanwhile would be missed. */
-  async signIn({ email, password }: Credentials, clock: Clock): Promise<SignedIn> {
+  /**
+   * `formerToken` is the one that the browser already has: its session ends when the new one starts.
+   *
+   * The clock is read once the address is locked, or attempts made meanwhile would be missed.
+   */
+  async signIn(
+    { email, password }: Credentials,
+    formerToken: string | null,
+    clock: Clock,
+  ): Promise<SignedIn> {
     const address = email.toLowerCase();
     const person = await this.database.db.orm.public.User.first({ email: address });
     const isRight = await this.verify(person?.passwordHash ?? (await this.nobodysHash), password);
@@ -70,7 +78,11 @@ export class SessionService {
 
     const outcome = await this.database.db.transaction(async (tx) => {
       await lockAddress(tx, address);
-      return this.attempt(tx, address, user, clock());
+      const result = await this.attempt(tx, address, user, clock());
+      if (formerToken && result !== 'locked' && result !== 'wrong') {
+        await tx.orm.public.Session.where({ tokenHash: hashOf(formerToken) }).deleteFirst();
+      }
+      return result;
     });
 
     const who = person?.id ?? 'an unknown address';

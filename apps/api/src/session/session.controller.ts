@@ -25,9 +25,10 @@ export class SessionController {
   async signIn(
     @ValidBody(credentials) body: z.infer<typeof credentials>,
     @RequestClock() clock: Clock,
+    @Req() request: Request,
     @Res({ passthrough: true }) response: Response,
   ): Promise<User> {
-    const { user, token } = await this.sessions.signIn(body, clock);
+    const { user, token } = await this.sessions.signIn(body, tokenOf(request), clock);
     response.cookie(SESSION_COOKIE, token, { ...this.cookieOptions(), maxAge: SESSION_MS });
     return user;
   }
