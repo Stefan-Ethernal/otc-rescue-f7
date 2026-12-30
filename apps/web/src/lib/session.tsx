@@ -114,6 +114,14 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     },
     [client],
   );
+  /** Whether the session that this person wanted to leave has been replaced by another since. */
+  const isReplaced = useCallback(
+    (userId: string | undefined) => {
+      const current = client.getQueryData<Answer>(sessionKey);
+      return !current || (current.user !== null && current.user.id !== userId);
+    },
+    [client],
+  );
   const forget = useCallback(() => void client.resetQueries({ queryKey: sessionKey }), [client]);
 
   useEffect(() => {
@@ -156,12 +164,16 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         } catch (failure) {
           if (isUnanswered(failure)) markLeaving(data?.user?.id);
           if (!isNotSignedIn(failure)) throw failure;
+          if (isReplaced(data?.user?.id)) {
+            ask();
+            return;
+          }
         }
         await settle({ user: null, reason: 'left' });
         tellSignedOut();
       },
     };
-  }, [ask, data, error, isFetching, markLeaving, settle, tellSignedOut]);
+  }, [ask, data, error, isFetching, isReplaced, markLeaving, settle, tellSignedOut]);
 
   return <SessionActionsContext value={actions}>{children}</SessionActionsContext>;
 }

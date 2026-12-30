@@ -1,4 +1,5 @@
 import type { Page } from '@playwright/test';
+import { randomUUID } from 'node:crypto';
 import { expectAccessible } from '../support/accessibility.js';
 import { expect, test } from '../support/app.js';
 
@@ -6,17 +7,35 @@ const heading = (page: Page, name: string) => page.getByRole('heading', { level:
 const signInHeading = (page: Page) => heading(page, 'Sign in');
 const navigation = (page: Page) => page.getByRole('navigation', { name: 'Main' });
 
+const aRequest = () => ({
+  clientId: 'client-03',
+  side: 'BUY',
+  asset: 'BTC',
+  currency: 'EUR',
+  amount: '600000',
+  deskId: 'desk-quarry',
+  requestId: randomUUID(),
+});
+
 async function signOut(page: Page): Promise<void> {
   await page.getByRole('button', { name: 'Sign out' }).click();
   await expect(signInHeading(page)).toBeVisible();
 }
 
-test('a link opened before signing in is reached after it', async ({ page, signIn }) => {
-  await page.goto('/cases/case-0007?x=1');
+test('a link opened before signing in is reached after it', async ({
+  apiAs,
+  page,
+  resetData,
+  signIn,
+}) => {
+  await resetData();
+  const created = await (await apiAs('user-nora')).post('/api/cases', { data: aRequest() });
+  expect(created.status()).toBe(201);
+  await page.goto('/cases/case-0001?x=1');
   await expect(signInHeading(page)).toBeVisible();
   await signIn(page, 'user-nora');
-  await expect(page).toHaveURL('/cases/case-0007?x=1');
-  await expect(heading(page, 'case-0007')).toBeVisible();
+  await expect(page).toHaveURL('/cases/case-0001?x=1');
+  await expect(heading(page, 'case-0001')).toBeVisible();
 });
 
 test('only places in the application are returned to', async ({ page, signIn }) => {

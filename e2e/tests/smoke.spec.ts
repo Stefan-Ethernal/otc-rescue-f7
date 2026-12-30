@@ -1,4 +1,5 @@
 import type { APIRequestContext } from '@playwright/test';
+import { randomUUID } from 'node:crypto';
 import { get } from 'node:http';
 import { join } from 'node:path';
 import { expect, repositoryRoot, startServer, test } from '../support/app.js';
@@ -24,7 +25,24 @@ async function firstScript(request: APIRequestContext): Promise<string> {
   return path;
 }
 
-test('the page is served at every address of the application', async ({ page, signIn }) => {
+test('the page is served at every address of the application', async ({
+  apiAs,
+  page,
+  resetData,
+  signIn,
+}) => {
+  await resetData();
+  const data = {
+    clientId: 'client-03',
+    side: 'BUY',
+    asset: 'BTC',
+    currency: 'EUR',
+    amount: '600000',
+    deskId: 'desk-quarry',
+    requestId: randomUUID(),
+  };
+  const created = await (await apiAs('user-nora')).post('/api/cases', { data });
+  expect(created.status()).toBe(201);
   await signIn(page, 'user-nora');
   for (const [path, title] of [
     ['/', 'Cases'],
