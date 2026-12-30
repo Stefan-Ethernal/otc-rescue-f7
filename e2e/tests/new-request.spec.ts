@@ -136,7 +136,8 @@ test('a request above 500,000.00 becomes a pending case', async ({ apiAs, page, 
     amount: '600000.00',
     deskId: 'desk-quarry',
   });
-  await expect(main(page)).toContainText('The case is created');
+  const state: unknown = await page.evaluate(() => window.history.state as unknown);
+  expect(state).toMatchObject({ usr: { justCreated: true } });
 });
 
 test('a request up to 500,000.00 is approved at once', async ({ apiAs, page, signIn }) => {

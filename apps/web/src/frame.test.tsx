@@ -83,9 +83,8 @@ describe('the navigation counts what waits', () => {
     const asked = vi.fn<() => void>();
     server.use(
       sessionOf(person),
-      http.get('/api/cases', ({ request }) => {
-        // The list of cases asks too, but not for the pending ones.
-        if (new URL(request.url).searchParams.get('status') === 'PENDING') asked();
+      http.get('/api/cases', () => {
+        asked();
         return refusal(500, 'INTERNAL_ERROR');
       }),
     );
