@@ -78,6 +78,9 @@ export class ErrorFilter implements ExceptionFilter {
     if (answer === UNEXPECTED) {
       this.logger.error(`${request.method} ${request.path} failed: ${traceOf(exception)}`);
     }
+    if (answer === FOREIGN_PAGE) {
+      this.logger.warn(`Refused ${request.method} ${request.path} from a page of another origin`);
+    }
     if (response.headersSent) {
       response.destroy(); // so that the caller does not take half an answer for a whole one
       return;
