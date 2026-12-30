@@ -65,7 +65,7 @@ export function CaseFilters({ list, desks }: CaseFiltersProps) {
 function StatusOptions({ of: statuses }: { of: readonly CaseStatus[] }) {
   return statuses.map((status) => (
     <option key={status} value={status}>
-      {statusWords[status]}
+      {status === 'APPROVED' ? 'Approved, waiting to be settled' : statusWords[status]}
     </option>
   ));
 }

@@ -5,6 +5,9 @@ import { readFile } from 'node:fs/promises';
 import { expectAccessible } from '../support/accessibility.js';
 import { expect, test } from '../support/app.js';
 
+/** The day of the server's clock, the time of the browser's. */
+const FILE_NAME = /otc-cases-2027-03-10-\d{6}\.csv/;
+
 const main = (page: Page) => page.getByRole('main');
 const caseLinks = (page: Page) => main(page).getByRole('link', { name: /^case-/ });
 const rowOf = (page: Page, id: string) => main(page).getByRole('row').filter({ hasText: id });
@@ -92,7 +95,7 @@ test('a narrowed list can be sent as a link', async ({ apiAs, browser, page, sig
 
   await signIn(page, 'user-nora');
   await search(page).fill('alder');
-  await status(page).selectOption('Approved');
+  await status(page).selectOption('Approved, waiting to be settled');
   await page.getByRole('combobox', { name: 'Desk' }).selectOption('Quarry Lane Markets');
   await expect(main(page)).toContainText('21 cases match');
   await page.getByRole('link', { name: 'Next page' }).click();
@@ -132,7 +135,7 @@ test('the file has the narrowed list, all pages', async ({ apiAs, page, signIn }
   const saving = page.waitForEvent('download');
   await page.getByRole('button', { name: 'Save 30 cases as a file' }).click();
   const file = await saving;
-  expect(file.suggestedFilename()).toBe('otc-cases-2027-03-10.csv');
+  expect(file.suggestedFilename()).toMatch(FILE_NAME);
 
   const bytes = await readFile(await file.path());
   expect([...bytes.subarray(0, 3)]).toEqual([0xef, 0xbb, 0xbf]);
@@ -141,7 +144,7 @@ test('the file has the narrowed list, all pages', async ({ apiAs, page, signIn }
   const { items } = (await (await nora.get('/api/cases?q=alder&pageSize=100')).json()) as CasePage;
   expect(items).toHaveLength(30);
   expect(lines.slice(1).map((line) => line.split(',')[0])).toEqual(items.map(({ id }) => id));
-  await expect(main(page)).toContainText('otc-cases-2027-03-10.csv');
+  await expect(main(page)).toContainText(FILE_NAME);
 });
 
 test('an administrator sees the cases of both teams', async ({ apiAs, page, signIn }) => {
@@ -174,7 +177,7 @@ test('the search keeps what is typed', async ({ apiAs, page, signIn }) => {
   await expect(caseLinks(page)).toHaveCount(1);
   await expect(search(page)).toHaveValue('  quay  ');
   await page.getByRole('button', { name: 'Save 1 case as a file' }).click();
-  await expect(main(page)).toContainText('otc-cases-2027-03-10.csv');
+  await expect(main(page)).toContainText(FILE_NAME);
   expect(asked.slice(-2)).toEqual(['quay', 'quay']); // the list and the file
   expect(asked.filter((q) => q !== q.trim())).toEqual([]);
 });
@@ -192,7 +195,7 @@ test('an address the API would refuse is repaired', async ({ apiAs, page, signIn
     await expect(caseLinks(page), query).toHaveText([id]);
     const saving = page.waitForEvent('download');
     await page.getByRole('button', { name: 'Save 1 case as a file' }).click();
-    expect((await saving).suggestedFilename(), query).toBe('otc-cases-2027-03-10.csv');
+    expect((await saving).suggestedFilename(), query).toMatch(FILE_NAME);
   }
 });
 

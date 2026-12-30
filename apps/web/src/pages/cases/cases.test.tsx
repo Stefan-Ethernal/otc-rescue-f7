@@ -231,8 +231,12 @@ describe('an empty list says why', () => {
     const alert = await main().findByRole('alert');
     expect(alert).toHaveTextContent('The cases could not be loaded');
     expect(alert).toHaveTextContent('It is broken.');
+    const again = within(alert).getByRole('button', { name: 'Try again' });
+    await userEvent.click(again);
+    await waitFor(() => expect(again).toHaveTextContent('Try again'));
+    expect(again).toHaveFocus();
     server.use(listOf(casesUpTo(2)));
-    await userEvent.click(within(alert).getByRole('button', { name: 'Try again' }));
+    await userEvent.click(again);
     expect(await main().findByText('2 cases')).toBeVisible();
     expect(main().queryByRole('alert')).not.toBeInTheDocument();
     expect(document.body).not.toHaveFocus();
@@ -344,7 +348,7 @@ describe('the button counts the list it saves', () => {
     await userEvent.dblClick(await saveButton('Save 12 cases as a file'));
     await userEvent.click(await saveButton('Saving…'));
     answer.open();
-    expect(await main().findByText(/otc-cases-2027-03-10\.csv/)).toBeVisible();
+    expect(await main().findByText(/otc-cases-2027-03-10-\d{6}\.csv/)).toBeVisible();
     expect(asked).toBe(1);
     expect(files).toHaveBeenCalledTimes(1);
   });

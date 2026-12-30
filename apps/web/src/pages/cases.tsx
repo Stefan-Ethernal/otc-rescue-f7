@@ -1,5 +1,5 @@
 import type { CasePage, User } from '@otc/contract';
-import { keepPreviousData, useQuery } from '@tanstack/react-query';
+import { keepPreviousData, useQuery, type UseQueryResult } from '@tanstack/react-query';
 import { type ReactNode, type RefObject, useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router';
 import { api } from '../lib/api';
@@ -51,10 +51,10 @@ export default function Cases() {
     void navigate(addressOf(EVERY_CASE));
     summary.current?.focus(); // the button is about to go
   };
-  /** A notice goes when trying again has worked, and with it the button that has the focus. */
-  const retry = async (query: typeof desks | typeof cases) => {
-    if ((await query.refetch()).isSuccess) summary.current?.focus();
-  };
+  // A notice goes when trying again has worked, and with it the button that has the focus.
+  const focusSummary = () => summary.current?.focus();
+  const desksProblem = useProblem(desks, focusSummary);
+  const casesProblem = useProblem(cases, focusSummary);
 
   return (
     <Page
@@ -73,29 +73,29 @@ export default function Cases() {
     >
       <div className="grid gap-5">
         <CaseFilters list={list} desks={desks.data} />
-        {desks.isError && !desks.data && (
-          <Problem
-            title="The names of the desks could not be loaded"
-            error={desks.error}
-            isRetrying={desks.isFetching}
-            onRetry={() => void retry(desks)}
-          >
+        {desksProblem && !desks.data && (
+          <Problem title="The names of the desks could not be loaded" {...desksProblem}>
             {cases.data && 'The list below still works, but you cannot choose a desk for it. '}
           </Problem>
         )}
-        <Results list={list} summary={summary} data={cases.data} total={total} onClear={clear} />
-        {cases.isError && (
+        <Results
+          list={list}
+          summary={summary}
+          data={cases.data}
+          total={total}
+          showsTeams={user.role === 'ADMIN'}
+          onClear={clear}
+        />
+        {casesProblem && (
           <Problem
             title={cases.data ? 'This list may be out of date' : 'The cases could not be loaded'}
-            error={cases.error}
-            isRetrying={cases.isFetching}
-            onRetry={() => void retry(cases)}
+            {...casesProblem}
           />
         )}
         {cases.data ? (
           <Found data={cases.data} isSettled={isSettled} list={list} user={user} />
         ) : (
-          !cases.isError && <Skeleton label="Loading the cases" lines={6} />
+          !casesProblem && <Skeleton label="Loading the cases" lines={6} />
         )}
       </div>
     </Page>
@@ -115,6 +115,24 @@ function useCases(list: CaseList) {
     queryFn: () => api(path, casePageShape),
     placeholderData: keepPreviousData,
   });
+}
+
+/**
+ * What went wrong with a query, and the way to try again. A query without data forgets its error
+ * while it is being repeated; it is kept here, so that the button in use does not vanish.
+ */
+function useProblem(query: UseQueryResult, onSuccess: () => void) {
+  const [lastError, setLastError] = useState<unknown>(null);
+  const isFirstLoad = query.isFetching && query.data === undefined;
+  const error = query.error ?? (isFirstLoad ? lastError : null);
+  if (error === null) return null;
+  const retry = async () => {
+    setLastError(error);
+    if (!(await query.refetch()).isSuccess) return;
+    setLastError(null);
+    onSuccess();
+  };
+  return { error, isRetrying: query.isFetching, onRetry: () => void retry() };
 }
 
 /** Takes out of the address what has no meaning, so that nobody sends it on. */
@@ -151,15 +169,17 @@ interface ResultsProps {
   data: CasePage | undefined;
   /** How many cases the list has, once that is known. */
   total: number | undefined;
+  /** The list says of each case which team it belongs to. The file cannot. */
+  showsTeams: boolean;
   onClear: () => void;
 }
 
 /** What the list below has, and the way to take it along. */
-function Results({ list, summary, data, total, onClear }: ResultsProps) {
+function Results({ list, summary, data, total, showsTeams, onClear }: ResultsProps) {
   const { isSaving, outcome, save } = useSaving(list);
   const words =
     data && (total === undefined ? 'Loading the cases…' : countWords(total, list, data.pageSize));
-  const canSave = data !== undefined && total !== 0;
+  const canSave = data !== undefined && data.total > 0;
   return (
     <>
       <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
@@ -177,7 +197,8 @@ function Results({ list, summary, data, total, onClear }: ResultsProps) {
         {canSave && (
           <div className="flex flex-wrap-reverse items-center gap-x-4 gap-y-2">
             <p id="file-hint" className="text-sm text-quiet">
-              For a spreadsheet (CSV): this list with all its pages, fees and notes
+              For a spreadsheet (CSV): all pages of this list, with the fee and the last note of
+              each case{showsTeams && ', but without its team'}
             </p>
             <Button
               kind="secondary"
@@ -251,13 +272,16 @@ function Found({ data, isSettled, list, user }: FoundProps) {
   }
   if (total === 0) return <NoCases user={user} />;
 
+  // Until the answer is there, the numbers belong to the list before and the links to the next one.
   const pages = (
-    <Pagination
-      page={page}
-      pageSize={pageSize}
-      total={total}
-      hrefOf={(target) => addressOf({ ...list, page: target })}
-    />
+    <div inert={!isSettled}>
+      <Pagination
+        page={page}
+        pageSize={pageSize}
+        total={total}
+        hrefOf={(target) => addressOf({ ...list, page: target })}
+      />
+    </div>
   );
   if (items.length === 0) {
     const last = Math.ceil(total / pageSize);

@@ -7,8 +7,11 @@ import { StatusBadge } from '../../ui/status-badge';
 
 const sideWords: Record<Side, string> = { BUY: 'Buy', SELL: 'Sell' };
 
-/** What an open case still needs, where its status does not say it. */
-const nextSteps: Partial<Record<CaseStatus, string>> = { APPROVED: 'Waiting to be settled' };
+/** Who has to act on an open case. */
+const nextSteps: Partial<Record<CaseStatus, string>> = {
+  PENDING: 'By an approver of the team',
+  APPROVED: 'Waiting for the team to settle it',
+};
 
 const columns = ['Case', 'Client', 'Trade', 'Amount', 'Desk', 'Status', 'Created'] as const;
 

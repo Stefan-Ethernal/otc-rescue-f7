@@ -24,7 +24,7 @@ beforeEach(() => {
   });
 });
 
-it('the file starts with a byte order mark and has the name of the server', async () => {
+it('the file starts with a byte order mark and has the name of the server, with the time', async () => {
   server.use(
     http.get('/api/cases/export', () =>
       HttpResponse.text('id,client\ncase-0001,Zoë\n', {
@@ -35,8 +35,11 @@ it('the file starts with a byte order mark and has the name of the server', asyn
       }),
     ),
   );
-  expect(await saveExport('/api/cases/export')).toBe('otc-cases-2027-03-10.csv');
-  expect(saved.map(({ name }) => name)).toEqual(['otc-cases-2027-03-10.csv']);
+  vi.setSystemTime(new Date(2027, 2, 10, 9, 5, 7));
+  const fileName = await saveExport('/api/cases/export');
+  vi.useRealTimers();
+  expect(fileName).toBe('otc-cases-2027-03-10-090507.csv');
+  expect(saved.map(({ name }) => name)).toEqual([fileName]);
   const bytes = new Uint8Array(await saved[0]!.content.arrayBuffer());
   expect([...bytes.slice(0, 3)]).toEqual([0xef, 0xbb, 0xbf]);
   expect(new TextDecoder().decode(bytes)).toBe('id,client\ncase-0001,Zoë\n');

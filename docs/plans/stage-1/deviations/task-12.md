@@ -11,3 +11,6 @@
 - Decided (class 4): approved cases also say "Waiting to be settled". Evidence: the brief asks what waits. Undo: empty `nextSteps`.
 - Decided (class 4): cards below 1024 px, and the page's own `New request` button is hidden on a phone. Evidence: screenshots; the bottom navigation has it. Undo: the `lg:` and `max-sm:hidden` classes.
 - Decided (class 4): each letter sends a request, without a delay. Evidence: S4 holds through the query key. Undo: delay the navigation in `SearchBox`.
+- Decided (class 4): the saved file's name carries the time beside the server's day. Evidence: UX review, two files of one day had one name on the page and another on the disk. Undo: `withTime` in `save-export.ts`.
+- Decided (class 4): the status filter says "Approved, waiting to be settled" instead of offering both open statuses at once. Evidence: UX review; the specified API takes one status. Undo: `StatusOptions`.
+- Decided (class 4): not taken over from the UX review: a button that copies the link of the list, and a denser phone layout; from the code review: another button text during a refresh in the background. Evidence: the address bar has the link, side by side the choices were cut off, and a text that flickers at each return to the window helps nobody. Undo: a follow-up task.
