@@ -129,5 +129,5 @@ scenario proves it, so either could be lost unnoticed and later suites would lea
 | --- | --- | --- | --- |
 | S16 | interaction | Given the application on a test database, when it has started, then that database has no connection; when it has queried, then at least one; when it is closed, then none again | test `the application connects with its first query and lets go at the end` in `database.e2e-spec.ts` (red at Step 8) |
 
-- [ ] **Step 8: Prove the life of the connection.** Write S16, see it fail with the shutdown hook removed, then pass.
+- [x] **Step 8: Prove the life of the connection.** Write S16, see it fail with the shutdown hook removed, then pass.
   Command: `pnpm test:api database`. Expected: pass.
