@@ -1,5 +1,5 @@
 import type { Client } from '@otc/contract';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { startTestApp, TEST_TIME, type TestApp } from './support/test-app.js';
 
 const NORTH = [
@@ -25,6 +25,7 @@ describe('clients (e2e)', () => {
   beforeAll(async () => {
     app = await startTestApp();
   });
+  beforeEach(() => app.reset());
   afterAll(() => app?.close());
 
   async function clientsOf(userId: string): Promise<Client[]> {
@@ -81,5 +82,18 @@ describe('clients (e2e)', () => {
 
     expect(await namesFor('user-nadia')).toEqual(NORTH);
     expect(await namesFor('user-sofia')).toEqual(SOUTH);
+  });
+
+  it('a person without a team sees no clients', async () => {
+    const nora = await app.as('user-nora');
+    await app.db.orm.public.User.where({ id: 'user-nora' }).updateFirst({ teamId: null });
+
+    const response = await nora.get('/api/clients');
+    expect(response.status).toBe(500);
+    expect(response.body).toEqual({
+      code: 'INTERNAL_ERROR',
+      message: expect.any(String) as unknown,
+    });
+    expect(response.text).not.toContain('client-');
   });
 });

@@ -1,6 +1,7 @@
+import { Logger } from '@nestjs/common';
 import type { Client, ErrorBody, ImportLineError } from '@otc/contract';
 import type { Response } from 'supertest';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { startTestApp, TEST_TIME, type TestApp } from './support/test-app.js';
 
 type Agent = Awaited<ReturnType<TestApp['as']>>;
@@ -289,5 +290,18 @@ describe('client import (e2e)', () => {
     const lines = errorsOf(response).map(({ line }) => line);
     expect(lines).toEqual(numbered(10_000, String).map((index) => Number(index) + 2));
     expect((await app.http().get('/api/health')).status).toBe(200);
+  });
+
+  it('an import is logged with its person and counts', async () => {
+    const methods = ['log', 'warn', 'error', 'debug', 'verbose', 'fatal'] as const;
+    const spies = methods.map((method) => vi.spyOn(Logger.prototype, method));
+    const lines = () => spies.flatMap((spy) => spy.mock.calls.map((call) => call.join()));
+
+    const refused = await send(file('client-01,Alder Quay Holding,DE,soon,team-north'));
+    expect(refused.status).toBe(422);
+    expect(lines()).toEqual([]);
+
+    expect((await send(THREE_CLIENTS)).status).toBe(200);
+    expect(lines()).toEqual(['user-adam imported clients: 2 created, 1 updated']);
   });
 });

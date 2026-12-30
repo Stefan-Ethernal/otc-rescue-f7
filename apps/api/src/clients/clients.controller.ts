@@ -19,7 +19,7 @@ export class ClientsController {
   @Roles('ADMIN')
   @Post('import')
   @HttpCode(200)
-  import(@CsvBody() bytes: Buffer): Promise<ImportResult> {
-    return this.imports.importFile(bytes);
+  import(@CsvBody() bytes: Buffer, @CurrentUser() user: User): Promise<ImportResult> {
+    return this.imports.importFile(bytes, user);
   }
 }

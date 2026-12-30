@@ -1,5 +1,5 @@
-import { Injectable } from '@nestjs/common';
-import type { ImportLineError, ImportResult } from '@otc/contract';
+import { Injectable, Logger } from '@nestjs/common';
+import type { ImportLineError, ImportResult, User } from '@otc/contract';
 import type { Tx } from '../db/db.js';
 import { DbService } from '../db/db.service.js';
 import { type ClientLine, type KnownIds, readClientFile } from '../domain/client-file.js';
@@ -10,21 +10,28 @@ const MAX_LISTED_ERRORS = 10_000;
 
 @Injectable()
 export class ClientImportService {
+  private readonly logger = new Logger(ClientImportService.name);
+
   constructor(private readonly database: DbService) {}
 
   /** Imports all clients of a CSV file, or none when any line is wrong. */
-  importFile(bytes: Uint8Array): Promise<ImportResult> {
-    return this.database.db.transaction(async (tx) => {
-      await waitForOtherImports(tx);
-      const known = await readKnownIds(tx);
-      const file = readClientFile(bytes, known);
-      if (!file.ok) throw refusalOf(file.errors);
-
-      await saveClients(tx, file.clients);
-      const updated = file.clients.filter(({ id }) => known.teamOfClient.has(id)).length;
-      return { created: file.clients.length - updated, updated };
-    });
+  async importFile(bytes: Uint8Array, user: User): Promise<ImportResult> {
+    const result = await this.database.db.transaction((tx) => importInto(tx, bytes));
+    const { created, updated } = result;
+    this.logger.log(`${user.id} imported clients: ${created} created, ${updated} updated`);
+    return result;
   }
+}
+
+async function importInto(tx: Tx, bytes: Uint8Array): Promise<ImportResult> {
+  await waitForOtherImports(tx);
+  const known = await readKnownIds(tx);
+  const file = readClientFile(bytes, known);
+  if (!file.ok) throw refusalOf(file.errors);
+
+  await saveClients(tx, file.clients);
+  const updated = file.clients.filter(({ id }) => known.teamOfClient.has(id)).length;
+  return { created: file.clients.length - updated, updated };
 }
 
 /**
