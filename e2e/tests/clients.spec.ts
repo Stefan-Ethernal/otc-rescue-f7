@@ -86,7 +86,7 @@ test('clients and import are accessible at both widths', async ({ page, signIn }
       await expectAccessible(page, `The import without a file ${where}`);
       await page.getByLabel('CSV file').setInputFiles(readableFile);
       await page.getByRole('button', { name: 'Import', exact: true }).click();
-      await expect(page.getByRole('dialog')).toContainText('and 2 more');
+      await expect(page.getByRole('dialog')).toContainText('If a line is wrong');
       await expectAccessible(page, `The preview ${where}`);
       await page.getByRole('button', { name: 'Cancel' }).click();
       await page.route('**/api/clients/import', (route) =>

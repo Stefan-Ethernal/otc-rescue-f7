@@ -15,6 +15,7 @@ import {
   useRef,
   useState,
 } from 'react';
+import { flushSync } from 'react-dom';
 import { api, importErrors, isRefusal } from '../lib/api';
 import { useClients } from '../lib/queries';
 import { importResultShape } from '../lib/shapes';
@@ -147,16 +148,19 @@ export default function Import() {
     setCheck({ status: 'running' });
     const snapshot = await snapshotOf(picked);
     if (!snapshot) {
-      setCheck(null);
       const problem = `${quotedName(picked)} was not sent, because it cannot be read any more. Perhaps it was changed or moved. Choose it again.`;
-      setChoice({ file: null, problem });
+      // At once, because the field takes the focus only when it is enabled again.
+      flushSync(() => {
+        setCheck(null);
+        setChoice({ file: null, problem });
+      });
       field.current?.focus();
       return;
     }
     const { file: chosen, content } = snapshot;
     const lines = linesOf(content);
-    if (!lines || lines.length === 0) {
-      // The API refuses what cannot be read here, and a file without clients changes nothing.
+    if (!lines || lines.length === 0 || lines.length > MAX_CLIENTS) {
+      // The API refuses what cannot be read here or is too long, and a file without clients changes nothing.
       send({ file: chosen, changes: null });
       return;
     }

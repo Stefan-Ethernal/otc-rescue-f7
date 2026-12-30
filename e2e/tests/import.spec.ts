@@ -110,7 +110,8 @@ test('a file edited on disk after it was chosen is chosen again', async ({ page 
     await field(page).setInputFiles(path);
     await writeFile(path, csv('client-90,Marlow Trading Limited,DE,2028-12-31,team-north').buffer);
     await importButton(page).click();
-    await expect(main(page).getByRole('alert')).toContainText('Choose it again');
+    await expect(field(page)).toHaveAccessibleDescription(/not sent.*Choose it again/);
+    await expect(field(page)).toBeFocused();
     await expect(main(page)).not.toContainText('not known');
   } finally {
     await rm(folder, { recursive: true });

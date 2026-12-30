@@ -255,6 +255,7 @@ it('a file edited after it was chosen has to be chosen again', async () => {
   await waitFor(() => expect(field()).toHaveAccessibleDescription(/not sent.*Choose it again/));
   expect(main().queryByText('clients.csv')).not.toBeInTheDocument();
   expect(main().queryByText(/not known/)).not.toBeInTheDocument();
+  expect(field()).toHaveFocus();
   await userEvent.click(importButton());
   expect(field()).toHaveAccessibleDescription(/Choose a file first/);
 });
@@ -442,6 +443,16 @@ it('a long preview names every client', async () => {
 });
 
 describe('the preview never guesses', () => {
+  it('about a file with more clients than the API takes', async () => {
+    const lines = Array.from({ length: 1_001 }, (_, index) => LINE.replace('90', `${index}`));
+    const error = { line: 1_002, message: 'a file can have at most 1,000 clients' };
+    answerWith(refused('1 line is wrong, so nothing was imported.', [error]));
+    await openImport();
+    await importWithoutPreview(csv('many.csv', [HEADER, ...lines].join('\n')));
+    expect(await screen.findByText(error.message)).toBeVisible();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
   it('about a file that it cannot read', async () => {
     const error = { line: 2, message: 'a quote (") is opened and never closed' };
     answerWith(refused('1 line is wrong, so nothing was imported.', [error]));
