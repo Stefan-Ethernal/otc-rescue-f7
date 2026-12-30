@@ -45,10 +45,19 @@ required in CI. `.claude/ethernal.json` names the fast and the full gate from he
 | S6 | interaction | Given `.claude/ethernal.json`, when the push gate runs `gates.fast` and `core:verify full` runs `gates.full`, then both commands exist and pass | live: `pnpm check:fast && pnpm check` → exit 0 |
 | S7 | negative | Given a deliberate type error, lint error or failing test (one at a time, reverted), when `pnpm check:fast` runs, then it exits non-zero | live: `pnpm check:fast; echo $?` → not 0 for each |
 | S8 | interaction | Given a clone without `node_modules`, when `pnpm install --frozen-lockfile` runs, then it exits 0 without asking for build approvals | live: see Verify → `exit 0` |
+| S9 (round 0) | negative | Given `PORT` is `65536`, `-1`, `1.5` or `3000abc`, or `DB_POOL_MAX` is `0`, `-1` or `abc`, when `readConfig` runs, then it throws and names the variable | test `a number outside its range is named` (red at Step 3) |
+| S10 (round 0) | negative | Given `PORT=` and `DB_POOL_MAX=` are empty, when `readConfig` runs, then 3000 and 10 apply; an empty `DATABASE_URL` throws | test `an empty variable counts as missing` (red at Step 3) |
+| S11 (round 0) | negative | Given `COOKIE_SECURE` is `0`, `true` or unset, when `readConfig` runs, then `cookieSecure` is false; only `1` turns it on | test `only 1 turns the secure cookie on` (red at Step 3) |
+| S12 (round 0) | negative | Given a malformed `DATABASE_URL` with a password, when `readConfig` throws, then the message names the variable but not its value | test `a wrong variable is named without its value` (red at Step 3) |
+| S13 (round 0) | happy | Given a built application, when `/` is fetched, then the CSP is `'self'` without `upgrade-insecure-requests`, there is no `Strict-Transport-Security`, `index.html` is not cached and a hashed asset is cached for a year | test `the page works over plain HTTP and is never stale` in `smoke.spec.ts` (red at Step 3) |
+| S14 (round 0) | negative | Given a built application, when `/api`, `/api/` or `POST /cases` is requested, then 404 as JSON; `/apiary` gets the page; an encoded `..` under `/assets/` never returns a file outside `apps/web/dist` | test `the fallback stops at whole path segments` in `smoke.spec.ts` (red at Step 3) |
+| S15 (round 0) | interaction | Given the server is started from the root or from `apps/api`, when `/` is opened, then the page is served; given no `apps/web/dist`, then `GET /api/health` still answers 200 | tests `the page does not depend on the working directory` in `smoke.spec.ts` and `health answers without a web build` in `health.e2e-spec.ts` (red at Step 3) |
+| S16 (round 0) | interaction | Given `pnpm start` is running, when its process gets SIGTERM, then the Node server ends and the port is free | live: Verify's start and `kill %1`, then `curl -s localhost:3101/api/health; echo $?` → `7` |
+| S17 (round 0) | negative | Given one failing API test, then one failing Playwright test (each reverted), when `pnpm check` runs, then it exits non-zero and prints that failure | live: `pnpm check; echo $?` → not 0 for each |
 
 ## Steps
 
-- [ ] **Step 1: Set up the workspace.** `pnpm-workspace.yaml` with `apps/*`, `packages/*`, `e2e` and the
+- [x] **Step 1: Set up the workspace.** `pnpm-workspace.yaml` with `apps/*`, `packages/*`, `e2e` and the
   `allowBuilds` of the index's facts; `packageManager` `pnpm@12.31.0` and `engines.node` `>=24.11`.
   Install every dependency of the plan now, newest stable, exact versions in the lockfile:
   - api: `@nestjs/common`, `@nestjs/core`, `@nestjs/platform-express`, `reflect-metadata`, `rxjs`, the
@@ -63,22 +72,22 @@ required in CI. `.claude/ethernal.json` names the fast and the full gate from he
 
   Command: `pnpm install; echo "exit $?"`. Expected: `exit 0`.
 
-- [ ] **Step 2: Write the compiler, lint and format settings.** Strict TypeScript as
+- [x] **Step 2: Write the compiler, lint and format settings.** Strict TypeScript as
   `typescript:ts-conventions` asks (`noUncheckedIndexedAccess`, `exactOptionalPropertyTypes`,
   `noImplicitOverride`, `noFallthroughCasesInSwitch`); api `module: nodenext` with decorators and
   metadata, web `module: esnext`, `moduleResolution: bundler`, `noEmit`. `tsconfig.build.json` leaves out
   `*.spec.ts` and `test/`. Both Vitest configs exclude `dist`. Oxlint type-aware with the convention's
-  banned patterns as errors, relaxed in tests only where it says so. Prettier ignores `spec/`, `docs/`,
+  banned patterns as errors, relaxed in tests only where it says so. Prettier ignores `spec/`, `docs/`, `.claude/`, `.github/`,
   the emitted contract files, `migrations/` and the lockfile.
   Command: `pnpm exec oxlint --version`. Expected: a version.
 
-- [ ] **Step 3: Write the failing tests and see them fail.** `config.spec.ts`, `health.e2e-spec.ts`
+- [x] **Step 3: Write the failing tests and see them fail.** `config.spec.ts`, `health.e2e-spec.ts`
   (supertest), `smoke.spec.ts` (Playwright), `app.test.tsx` (the page names the product). `e2e/support/app.ts`
   starts `node apps/api/dist/main.js` on a free port per worker, waits for `/api/health`, stops it at the
   end and prints the server's output when a test fails. Playwright and the API suite use two workers each.
   Command: `pnpm test:unit; pnpm test:api; pnpm test:e2e`. Expected: each fails because the code is missing.
 
-- [ ] **Step 4: Implement the two applications.** `main.ts` creates the app with `bodyParser: false`,
+- [x] **Step 4: Implement the two applications.** `main.ts` creates the app with `bodyParser: false`,
   calls `configureApp`, enables shutdown hooks and listens on `PORT` (default 3000). `configureApp`:
   `helmet` with a content security policy of `'self'` and without `upgrade-insecure-requests` and HSTS
   (the application is also served over plain HTTP); static files of `apps/web/dist` (hashed assets
@@ -86,39 +95,39 @@ required in CI. `.claude/ethernal.json` names the fast and the full gate from he
   The API answers errors as JSON. Vite proxies `/api` to port 3000 in development.
   Command: `pnpm build && pnpm test:unit && pnpm test:api && pnpm test:e2e`. Expected: all pass.
 
-- [ ] **Step 5: Write `@otc/contract`.** Exactly the shapes of `spec/api.md`, as types in `index.d.ts`
+- [x] **Step 5: Write `@otc/contract`.** Exactly the shapes of `spec/api.md`, as types in `index.d.ts`
   (no runtime code, so nothing has to be built before another package).
   Command: `pnpm typecheck`. Expected: exit 0.
 
-- [ ] **Step 6: Write the root scripts.** As in the index. `check:fast` runs lint (Oxlint and
+- [x] **Step 6: Write the root scripts.** As in the index. `check:fast` runs lint (Oxlint and
   `prettier --check`), typecheck and unit tests at the same time; `check` builds once, then runs those
   three, `test:api` and `test:e2e` at the same time; a failure of one fails the whole and its output is
   readable. `start` is `build` and then `node apps/api/dist/main.js` (task 02 adds the migration).
   Arguments pass through to the runner: `pnpm test:api <file>`, `pnpm test:e2e <file>`.
   Command: `time pnpm check:fast && time pnpm check`. Expected: exit 0, the fast gate under 60 s.
 
-- [ ] **Step 7: Name the gates.** In `.claude/ethernal.json`: `"gates": { "fast": { "run": "pnpm
+- [x] **Step 7: Name the gates.** In `.claude/ethernal.json`: `"gates": { "fast": { "run": "pnpm
   check:fast" }, "full": { "run": "pnpm check" } }` and `sourceGlobs` for `apps/**`, `packages/**` and
   `e2e/**` TypeScript, TSX and CSS. Run S7 with three scratch changes and revert them.
   Command: `python3 -m json.tool .claude/ethernal.json >/dev/null && pnpm check:fast`. Expected: exit 0.
 
-- [ ] **Step 8: Extend CI.** In `ci.yml`, by `.claude/rules/workflows.md`, three jobs with the index's
+- [x] **Step 8: Extend CI.** In `ci.yml`, by `.claude/rules/workflows.md`, three jobs with the index's
   pins, Node 24 and the pnpm of `packageManager`: `static` (lint, typecheck, unit, build), `api` and `ui`
   (each with a `postgres` service from the pinned image, a health check, `DATABASE_URL` set to that
   throw-away database; `ui` installs Chromium with `--with-deps` and uploads the Playwright report on
   failure). `ci-ok` needs all of them; `workflow-lint` and `security` stay as they are.
   Command: `python3 -c "import re;t=open('.github/workflows/ci.yml').read();assert not re.search(r'uses: (?!.*@[0-9a-f]{40} #)',t)"`.
-  Expected: exit 0; `actionlint` and `zizmor` run in CI (not installed here: report `not run` locally).
+  Expected: exit 0; `actionlint` and `zizmor` too, installed outside the repository.
 
-- [ ] **Step 9: Write the documents.** `DECISIONS.md`: every decision D1 to D14 of the index and the
+- [x] **Step 9: Write the documents.** `DECISIONS.md`: every decision D1 to D14 of the index and the
   technology choices (Prisma 8 although it is new: the project's rule asks for the newest stable; types-only
   contract package; one process and one origin; Oxlint; database per test worker), each with its reason
   and the option turned down. `CLAUDE.md`: fill Stack, Layout, Commands and Verification from what now
-  exists, at most 150 lines. `README.md`: requirements, the three commands, development, tests.
+  exists, at most 150 lines. `README.md`: requirements, `pnpm install` and `pnpm start` (task 02 adds `pnpm db:reset`), development, tests.
   `.env.example`: `DATABASE_URL`, `PORT`, `TEST_CLOCK`, `COOKIE_SECURE`, `DB_POOL_MAX`, names only, each explained.
   Command: `grep -c '^## ' DECISIONS.md`. Expected: at least 14.
 
-- [ ] **Step 10: Commit.**
+- [x] **Step 10: Commit.**
 
   ```bash
   git add -A

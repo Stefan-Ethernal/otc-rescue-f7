@@ -7,31 +7,46 @@ and a case follows it until it is settled. `spec/product.md` says what it does a
 
 ## Stack
 
-- Frontend: react (planned)
-- Backend: NestJS (planned)
+- TypeScript 7.1 on Node 24, in a pnpm 12 workspace; Oxlint (type-aware) and Prettier
+- Backend: NestJS 12, Zod 4, PostgreSQL 18; Prisma 8 (installed, not used yet)
+- Frontend: React 19, Vite 8, Tailwind CSS 4; React Router 8 and TanStack Query 5 (installed, not used yet)
+- Tests: Vitest 5, supertest, Testing Library, Playwright 1.66
 
 ## Layout
 
+- `apps/api/`: the NestJS service; `src/configure-app.ts` holds the security headers and serves the
+  build of `apps/web`, `src/config.ts` reads the environment
+- `apps/web/`: the React application
+- `packages/contract/`: the types of the API's JSON, without runtime code
+- `e2e/`: Playwright tests; `support/app.ts` starts one server per worker
+- `DECISIONS.md`: what the specification leaves open, and how it was settled
 - `.github/`: GitHub workflows, the ruleset and the PR template
 - `docs/`: documentation
-- `spec/`: the product, the contract of its API and the seed data
+- `spec/`: the product, the contract of its API and the seed data; never edited
 - `.claude/`: Claude Code settings, the core plugin's `ethernal.json`, `rules/`
 
 ## Commands
 
-No commands yet: add the install, build, lint and test commands as they appear.
+- `pnpm install`: install; a new worktree needs its own
+- `pnpm start`: build and serve everything on port 3000 (`PORT`); needs `DATABASE_URL`
+- `pnpm dev:web`: the user interface with live reload, beside a running `pnpm start`
+- `pnpm build`, `pnpm lint`, `pnpm typecheck`, `pnpm format`
+- `pnpm test:unit`; one file: `pnpm --filter @otc/api test:unit src/config.spec.ts`
+- `pnpm test:api`; one file: `pnpm test:api test/health.e2e-spec.ts`
+- `pnpm test:e2e`, after `pnpm build`; one file: `pnpm test:e2e tests/smoke.spec.ts`
 
 ## Verification
 
-- Before a push: no fast gate is set; add `gates.fast` to `.claude/ethernal.json`.
-- Before a PR: no full gate is set; add `gates.full` to `.claude/ethernal.json`.
-- API (nestjs): E2E tests against a real database (the one in `DATABASE_URL`; there is no
-  Docker in this environment), then scripted
-  HTTP requests against the running service.
-- UI (react): Playwright E2E tests where the project has them, else Vitest component
-  tests.
+- Before a push: `pnpm check:fast` (lint, types, unit tests).
+- Before a PR: `pnpm check` (build, then the fast gate, the API and the Playwright tests).
+- API (nestjs): E2E tests over HTTP (`apps/api/test`) against a real database beside the one in
+  `DATABASE_URL`, never in it (there is no Docker in this environment), then scripted HTTP requests
+  against the running service.
+- UI (react): Playwright tests in `e2e/tests` against the built application, Vitest component tests
+  next to the components.
 - Database (sql): migrations applied, and rolled back where the tool has a down path, on a
   disposable database.
+- A changed workflow: `actionlint` and `zizmor`.
 - Then ask Claude to run its verify skill: a Scenario, Layer, Outcome table from real output.
 - Results come from real output; anything not run is reported as not run.
 

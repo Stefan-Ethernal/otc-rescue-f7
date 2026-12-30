@@ -1,5 +1,24 @@
 {
   "schemaVersion": 1,
+  "gates": {
+    "fast": {
+      "run": "pnpm check:fast"
+    },
+    "full": {
+      "run": "pnpm check"
+    }
+  },
+  "sourceGlobs": [
+    "apps/**/*.ts",
+    "apps/**/*.tsx",
+    "apps/**/*.css",
+    "packages/**/*.ts",
+    "packages/**/*.tsx",
+    "packages/**/*.css",
+    "e2e/**/*.ts",
+    "e2e/**/*.tsx",
+    "e2e/**/*.css"
+  ],
   "authGlobs": [
     "**/auth/**",
     "**/*auth*",

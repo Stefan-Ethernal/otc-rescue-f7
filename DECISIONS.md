@@ -1,0 +1,209 @@
+# Decisions
+
+What `spec/product.md` and `spec/api.md` leave open, and how this project settled it. Each entry has
+the decision, its reason and the option that was turned down. D1 to D14 are about behaviour, T1 to T7
+about technology.
+
+## D1: The test clock takes only real moments
+
+With `TEST_CLOCK=1`, `X-As-Of` accepts `YYYY-MM-DDThh:mm[:ss[.fraction]]` with `Z` or an offset, and only
+a date that exists between the years 0001 and 9999, also after conversion to UTC. A malformed value
+answers 400 before the session is checked. Without `TEST_CLOCK=1` the header is not looked at.
+
+- **Why:** a session can be judged only at a known time, so the time comes first.
+- **Turned down:** checking the session first, as the order in `spec/api.md` suggests. It would need the
+  real clock for a request that asked for another one.
+
+## D2: A session is a random token, and the database holds its hash
+
+The token has 32 random bytes; the database keeps its SHA-256. The session is over at exactly 8 hours
+after signing in. An expired session is refused, but reading it does not delete it, and a request dated
+before the sign-in is accepted. Signing out deletes the row; without the test clock, signing in deletes
+that person's expired rows. The cookie `otc_session` is `HttpOnly`, `SameSite=Lax`, `Path=/`,
+`Max-Age=28800`, and `Secure` when `COOKIE_SECURE=1`.
+
+- **Why:** a stolen database opens no session, and a session that was signed out is of no use to anyone.
+  Requests may carry times in any order, so an expiry seen once proves nothing about the next request.
+  `Secure` is a setting because plain HTTP on port 3000 has to work out of the box.
+- **Turned down:** a signed token without a database row, because it cannot be ended by signing out.
+
+## D3: The sign-in lock is replayed from the attempts
+
+Attempts are stored per lower-cased address, whether the address is known or not. The state is replayed
+from the attempts at or before the time of the request: a success resets, the fifth failure in a row
+locks for 15 minutes from its time (the end excluded), and counting starts at zero after a lock. The
+fifth failure itself answers 401, the next attempt 429. A refused attempt is not stored.
+
+The password is verified before the short transaction that handles one address at a time, against a dummy
+hash when the address is unknown. Without an `X-As-Of` in effect, the clock is read again once that
+transaction holds its lock. Without the test clock, a success deletes the older attempts of its address;
+nothing else is deleted.
+
+- **Why:** a replay gives the right answer for requests in any order of time. Unknown addresses behave
+  and take time like known ones, so the answers do not tell which exist. Reading the clock late means
+  that a request which waited sees the failures stored meanwhile. Four old failures still count, so they
+  stay.
+- **Turned down:** a counter and a `locked until` on the user. It exists only for known addresses and is
+  wrong as soon as times go backwards.
+
+## D4: The body is read after the guards
+
+Malformed JSON from someone who is not signed in answers 401. A JSON body needs `application/json`, the
+import `text/csv`; anything else is 400. An absent body needs no content type; its schema decides whether
+it may be absent. JSON is limited to 100 kB and CSV to 5 MB; more is 400.
+
+- **Why:** `spec/api.md` puts 401 and 403 before 400, and it has no code for 413 or 415.
+- **Turned down:** the body parser of the framework, which runs before every guard.
+
+## D5: Empty query parameters count as missing
+
+A repeated parameter is 400. An unknown `deskId` as a filter gives an empty list. `page` and `pageSize`
+are plain digits.
+
+- **Why:** `spec/api.md` itself writes `?status=&deskId=&q=`, so an empty value has to be harmless.
+- **Turned down:** 404 for an unknown `deskId`. A filter that matches nothing is not an error.
+
+## D6: A repeated request gets its case, whatever else changed
+
+`requestId` is looked up after the body is validated and before the ids. The same person gets 200 with the
+existing case even when the rest of the body differs or would now fail. Any UUID version in any letter
+case is taken. Creation takes its locks, looks the request up once more and only then checks the desk.
+
+- **Why:** a repeated request must never be refused because its own case has filled the limit.
+- **Turned down:** comparing the bodies and refusing a different one. The specification says what the
+  answer is, and it names no such error.
+
+## D7: The limit at approval does not count the case twice
+
+The amount of the case under approval is added to the other open cases of the desk and currency.
+
+- **Why:** a pending case is already an open one; counted twice, it could block its own approval.
+- **Turned down:** skipping the limit at approval. The specification checks the desk again.
+
+## D8: Names are current, fees are kept
+
+A case shows the client's current name. The percentage and the amount of the fee are stored at creation and
+never computed again. A case that starts as `APPROVED` has only a `CREATED` event.
+
+- **Why:** the fee is what the trader confirmed; the name says who the client is today. Nobody approved a
+  case that needed no approval, so its history must not say so.
+- **Turned down:** a copy of the name in the case. A search by the client's name would then miss cases.
+
+## D9: Order comes from insertion where times are equal
+
+Events come in the order in which they happened. Cases are sorted by `createdAt` and then by insertion, both
+descending. Names are sorted with `Intl.Collator('en')` and then by id. A case number is `case-` and a
+counter padded to four digits; gaps are possible.
+
+- **Why:** the test clock can give many cases the same time, and the order still has to be stable.
+- **Turned down:** numbers without gaps. They need a lock on every creation and mean nothing to anyone.
+
+## D10: The exported file is safe in a spreadsheet
+
+The export has LF line ends and no byte order mark; the user interface adds the mark when it saves the file.
+`client`, `desk`, `createdBy` and `note` get a leading `'` when they start with `=`, `+`, `-`, `@`, a
+tab, CR, LF or the full-width form of one of the first four characters.
+
+- **Why:** a spreadsheet would run such a text as a formula, and without the mark it misreads UTF-8. Other
+  programs that read the API would trip over the mark.
+- **Turned down:** quoting alone. Spreadsheets still evaluate a quoted formula.
+
+## D11: An import reports every wrong line once
+
+A leading byte order mark, CRLF and blank lines are accepted. Each wrong line has one entry, its
+reasons joined with `; `; a record that spans several lines counts by its first. These are wrong, all
+of them 422:
+
+- another header, another number of fields, broken quoting, invalid UTF-8
+- a value that is blank, padded with spaces or holds a control character
+- an id over 100 or a name over 200 characters
+- a jurisdiction that is not two capital letters
+- a date that does not exist or lies outside the years 0001 to 9999
+- an unknown team, a change of team, an id that is twice in the file
+- any line after the 1,000th client
+
+A known id counts as updated even when nothing changes.
+
+- **Why:** the administrator repairs the file in one go, so one line is one entry with everything about it.
+- **Turned down:** trimming and correcting values silently. A wrong id would then become a new client.
+
+## D12: Texts are stored as they were sent
+
+`U+0000` in a body or a query is 400, in a path 404. Lengths count code points. Reasons are stored as sent.
+`reason: null` on a cancellation counts as missing.
+
+- **Why:** PostgreSQL cannot store `U+0000`. A person counts an emoji as one character, not as two.
+- **Turned down:** trimming reasons. The history shows what people wrote.
+
+## D13: Rows are locked in one order
+
+Case, then desk, then client. The import locks clients by id.
+
+- **Why:** two transactions that lock in the same order cannot wait for each other for ever.
+- **Turned down:** serializable transactions with retries. They hold too, but every caller must retry.
+
+## D14: Starting migrates
+
+`pnpm start` builds, applies pending migrations and serves.
+
+- **Why:** an updated checkout then starts on an older database without another command.
+- **Turned down:** refusing to start until someone migrates. It is one more step to forget.
+
+## T1: Prisma 8, although it is new
+
+Prisma 8.0.1 has been the stable `latest` since 2026-12-22.
+
+- **Why:** the rule of this project is the newest stable release of every dependency.
+- **Turned down:** Prisma 7, which has more examples but would need a migration to the new contract
+  files soon.
+
+## T2: The contract package holds types only
+
+`packages/contract` is one `index.d.ts` with the JSON shapes of `spec/api.md`.
+
+- **Why:** the two applications cannot drift apart, and nothing has to be built before anything else.
+- **Turned down:** shared Zod schemas. They would tie the checks of the server, which are strict about
+  input, to those of the browser, which only reads answers.
+
+## T3: One process and one origin
+
+The API process serves the built user interface; every address outside `/api` and `/assets` gets the page.
+
+- **Why:** there is one port to run and to protect, no CORS, and the session cookie stays `SameSite`.
+- **Turned down:** a separate web server for the files. It would be a second thing to start and to
+  configure.
+
+## T4: Oxlint with type-aware rules
+
+The rules that need types (floating promises, unsafe `any`) run as errors, and Prettier formats. Oxlint
+has no rule against `enum`; the compiler refuses it (`erasableSyntaxOnly`) in `apps/web` and `e2e`, but not
+in `apps/api`, where NestJS needs parameter properties.
+
+- **Why:** Oxlint works with TypeScript 7 and takes about a second.
+- **Turned down:** ESLint with typescript-eslint, which needs the older TypeScript 6 beside ours.
+
+## T5: Every test worker has its own database
+
+The API and Playwright tests create databases beside the one that `DATABASE_URL` names, and drop them.
+
+- **Why:** the tests run in parallel on a real PostgreSQL, and never touch anybody's data.
+- **Turned down:** one database that is emptied between tests. It forces all tests into one line.
+
+## T6: The page keeps a strict content security policy over plain HTTP
+
+Everything comes from `'self'`, without inline scripts or styles. `upgrade-insecure-requests` and
+`Strict-Transport-Security` are left out. Files under `/assets` are cached for a year, because their
+names contain a hash; the page itself is checked with the server every time.
+
+- **Why:** those two make a browser insist on HTTPS, and `pnpm start` serves plain HTTP. After an update,
+  people get the new page at once.
+- **Turned down:** the defaults of `helmet`, which contain both. A proxy with HTTPS in front should add
+  them.
+
+## T7: Dependencies may not run build scripts or add skills
+
+`pnpm-workspace.yaml` denies both by name to the packages that ask.
+
+- **Why:** nothing here needs them, and an install asks nobody. A skill is text that steers a coding
+  assistant, so a package does not get to add one unseen.
+- **Turned down:** approving them.

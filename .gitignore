@@ -5,6 +5,7 @@ test-results/
 playwright-report/
 .env
 *.log
+*.tsbuildinfo
 
 # >>> ethernal core (managed) >>>
 # Claude Code: personal and session state
