@@ -1,0 +1,226 @@
+import type { CasePage, CaseSummary } from '@otc/contract';
+import type { Response } from 'supertest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { type Agent, createCase } from './support/cases.js';
+import { startTestApp, TEST_TIME, type TestApp } from './support/test-app.js';
+
+const PATH = '/api/cases';
+const CSV_HEADER =
+  'id,createdAt,status,client,side,asset,currency,amount,desk,feePct,feeAmount,createdBy,note';
+const APPROVED = { amount: '400000' };
+const AT_TIDEWATER = { deskId: 'desk-tidewater' };
+const OF_ALDER = { clientId: 'client-01' };
+/** A client of South that Quarry Lane takes. */
+const OF_KESTREL = { clientId: 'client-11' };
+
+describe('the list of cases (e2e)', () => {
+  let app: TestApp;
+  let nora: Agent;
+
+  beforeAll(async () => {
+    app = await startTestApp();
+  });
+  beforeEach(async () => {
+    await app.reset();
+    nora = await app.as('user-nora');
+  });
+  afterAll(() => app?.close());
+
+  async function list(agent: Agent, query: Record<string, string> = {}): Promise<CasePage> {
+    const response = await agent.get(PATH).query(query);
+    expect(response.status, `${JSON.stringify(query)}`).toBe(200);
+    return response.body as CasePage;
+  }
+
+  async function idsOf(agent: Agent, query: Record<string, string> = {}): Promise<string[]> {
+    const { items, total } = await list(agent, query);
+    expect(total, `${JSON.stringify(query)}`).toBe(items.length);
+    return items.map(({ id }) => id);
+  }
+
+  /** Adds or renames clients of North, whom Quarry Lane takes. */
+  async function importClients(...clients: { id: string; name: string }[]): Promise<void> {
+    const lines = clients.map(({ id, name }) => `${id},${name},DE,2028-12-31,team-north`);
+    const response = await (
+      await app.as('user-adam')
+    )
+      .post('/api/clients/import')
+      .set('Content-Type', 'text/csv')
+      .send(['id,name,jurisdiction,consentExpiresOn,teamId', ...lines].join('\n'));
+    expect(response.status).toBe(200);
+  }
+
+  function expectInvalid(response: Response, query: string): void {
+    expect([response.status, response.body], `${query}`).toEqual([
+      400,
+      { code: 'VALIDATION_ERROR', message: expect.stringMatching(/\w.*\.$/) as unknown },
+    ]);
+  }
+
+  it('the newest case comes first', async () => {
+    const at = async (time: string) =>
+      createCase(await app.as('user-nora', `2027-03-10T${time}:00Z`));
+    const ten = await at('10:00');
+    const nine = await at('09:00');
+    const eleven = await at('11:00');
+    const tenAgain = await at('10:00');
+
+    const { items } = await list(nora);
+    const { events, ...newest } = eleven;
+    expect(events).toHaveLength(1);
+    expect(items[0]).toEqual(newest satisfies CaseSummary);
+    expect(items.map(({ id }) => id)).toEqual([eleven.id, tenAgain.id, ten.id, nine.id]);
+  });
+
+  it('a page after the last one is empty', async () => {
+    const created: string[] = [];
+    for (let count = 0; count < 25; count += 1) created.unshift((await createCase(nora)).id);
+
+    for (const [page, expected] of [
+      [1, created.slice(0, 20)],
+      [2, created.slice(20)],
+      [9, []],
+      [Number.MAX_SAFE_INTEGER, []],
+    ] as const) {
+      const { items, ...rest } = await list(nora, { page: String(page) });
+      expect(rest).toEqual({ total: 25, page, pageSize: 20 });
+      expect(
+        items.map(({ id }) => id),
+        `page ${page}`,
+      ).toEqual(expected);
+    }
+
+    const third = await list(nora, { page: '3', pageSize: '7' });
+    expect(third).toMatchObject({ total: 25, page: 3, pageSize: 7 });
+    expect(third.items.map(({ id }) => id)).toEqual(created.slice(14, 21));
+  });
+
+  it('filters narrow together', async () => {
+    const wanted = await createCase(nora, { ...OF_ALDER, ...AT_TIDEWATER });
+    const approved = await createCase(nora, { ...OF_ALDER, ...AT_TIDEWATER, ...APPROVED });
+    const atQuarry = await createCase(nora, OF_ALDER);
+    const ofCopperfield = await createCase(nora, AT_TIDEWATER);
+
+    expect(await idsOf(nora, { status: 'PENDING', deskId: 'desk-tidewater', q: 'alder' })).toEqual([
+      wanted.id,
+    ]);
+    expect(await idsOf(nora, { status: 'APPROVED' })).toEqual([approved.id]);
+    expect(await idsOf(nora, { deskId: 'desk-quarry' })).toEqual([atQuarry.id]);
+    expect(await idsOf(nora, { q: 'copper' })).toEqual([ofCopperfield.id]);
+    expect(await list(nora, { deskId: 'desk-tidewater', pageSize: '2' })).toMatchObject({
+      total: 3,
+      items: [{ id: ofCopperfield.id }, { id: approved.id }],
+    });
+  });
+
+  it('the search looks into number and client', async () => {
+    const alder = await createCase(nora, OF_ALDER);
+    const copperfield = await createCase(nora);
+
+    for (const q of [copperfield.id, copperfield.id.toUpperCase(), copperfield.id.slice(4)]) {
+      expect(await idsOf(nora, { q }), `${q}`).toEqual([copperfield.id]);
+    }
+    for (const q of ['Alder Quay Group', 'aLDER', 'quay g', 'GROUP']) {
+      expect(await idsOf(nora, { q }), `${q}`).toEqual([alder.id]);
+    }
+
+    await importClients({ id: 'client-01', name: 'Marlow Reed' });
+    expect(await idsOf(nora, { q: 'marlow' })).toEqual([alder.id]);
+    expect(await idsOf(nora, { q: 'alder' })).toEqual([]);
+  });
+
+  it('wildcards are ordinary characters', async () => {
+    await importClients(
+      { id: 'client-31', name: String.raw`50%_Off\ Co` },
+      { id: 'client-32', name: '50 percent' },
+    );
+    const special = await createCase(nora, { clientId: 'client-31' });
+    const plain = await createCase(nora, { clientId: 'client-32' });
+
+    for (const q of ['%', '_', '\\', '50%_', String.raw`f\ c`]) {
+      expect(await idsOf(nora, { q }), `${q}`).toEqual([special.id]);
+    }
+    expect(await idsOf(nora, { q: '50' })).toEqual([plain.id, special.id]);
+  });
+
+  it('letter case does not matter beyond ASCII', async () => {
+    await importClients({ id: 'client-33', name: 'Österberg Ñandú' });
+    const { id } = await createCase(nora, { clientId: 'client-33' });
+
+    for (const q of ['öSTERBERG', 'ñANDÚ']) {
+      expect(await idsOf(nora, { q }), `${q}`).toEqual([id]);
+    }
+  });
+
+  it('a query that is not valid is refused', async () => {
+    const { id } = await createCase(nora);
+
+    for (const query of [
+      'status=OPEN',
+      'status=pending',
+      'page=0',
+      'page=1.5',
+      'page=abc',
+      'page=9007199254740992',
+      'pageSize=0',
+      'pageSize=101',
+      'status=PENDING&status=SETTLED',
+      'q=%00',
+      'deskId=%00',
+    ]) {
+      expectInvalid(await nora.get(`${PATH}?${query}`), query);
+    }
+    for (const query of ['status=&deskId=&q=&page=&pageSize=', 'sort=id&sort=name']) {
+      const response = await nora.get(`${PATH}?${query}`);
+      expect(response.status, `${query}`).toBe(200);
+      expect(response.body).toMatchObject({ items: [{ id }], total: 1, page: 1, pageSize: 20 });
+    }
+  });
+
+  it('nothing found is an empty list and a file with a header', async () => {
+    await createCase(nora);
+
+    for (const query of [{ status: 'SETTLED' }, { deskId: 'desk-nowhere' }, { q: 'nobody' }]) {
+      expect(await list(nora, query)).toEqual({ items: [], total: 0, page: 1, pageSize: 20 });
+      const file = await nora.get(`${PATH}/export`).query(query);
+      expect([file.status, file.text]).toEqual([200, `${CSV_HEADER}\n`]);
+    }
+  });
+
+  it('each team sees its own cases', async () => {
+    const ofNorth = await createCase(nora);
+    const sami = await app.as('user-sami');
+    const ofSouth = await createCase(sami, OF_KESTREL);
+    const adam = await app.as('user-adam');
+
+    expect(await idsOf(nora)).toEqual([ofNorth.id]);
+    expect(await idsOf(sami)).toEqual([ofSouth.id]);
+    expect(await idsOf(adam)).toEqual([ofSouth.id, ofNorth.id]);
+
+    for (const q of ['kestrel', ofSouth.id]) {
+      expect(await idsOf(nora, { q }), `${q}`).toEqual([]);
+      expect(await idsOf(adam, { q }), `${q}`).toEqual([ofSouth.id]);
+    }
+    expect(await idsOf(sami, { q: 'copperfield' })).toEqual([]);
+  });
+
+  it('a person without a team sees no cases', async () => {
+    const { id } = await createCase(nora);
+    await app.db.orm.public.User.where({ id: 'user-nora' }).updateFirst({ teamId: null });
+
+    for (const path of [PATH, `${PATH}/export`]) {
+      const response = await nora.get(path);
+      expect(response.status, `${path}`).toBe(500);
+      expect(response.text).not.toContain(id);
+    }
+  });
+
+  it('the list needs a session', async () => {
+    for (const path of [PATH, `${PATH}/export`]) {
+      const response = await app.http().get(`${path}?status=OPEN`).set('X-As-Of', TEST_TIME);
+      expect(response.status, `${path}`).toBe(401);
+      expect(response.body).toMatchObject({ code: 'NOT_SIGNED_IN' });
+    }
+    expectInvalid(await nora.get(`${PATH}?status=OPEN`), 'signed in');
+  });
+});
