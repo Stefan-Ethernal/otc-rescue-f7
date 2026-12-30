@@ -56,4 +56,19 @@ describe('csv', () => {
       expect(asSpreadsheetText(value)).toBe(value);
     },
   );
+
+  it.each([
+    ['x;=1+1', "x;'=1+1"],
+    ['x\n=1+1', "x\n'=1+1"],
+    ['x\r\n-1', "x\r\n'-1"],
+    ['x\t@A1', "x\t'@A1"],
+    ['x; "=1', 'x; "\'=1'],
+    ['x;＝1', "x;'＝1"],
+    ['=1;+1;-1', "'=1;'+1;'-1"],
+    ['a;b', 'a;b'],
+    ['a-b', 'a-b'],
+    ['a; b=1', 'a; b=1'],
+  ])('typed text is no formula after a separator either: %j', (value, safe) => {
+    expect(asSpreadsheetText(value)).toBe(safe);
+  });
 });

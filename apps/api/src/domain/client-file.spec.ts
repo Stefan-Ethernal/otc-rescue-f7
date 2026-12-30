@@ -120,6 +120,28 @@ describe('readClientFile', () => {
     ]);
   });
 
+  it.each(['\n', '\r\n'])(
+    'an unclosed quote does not swallow the lines below it: %j',
+    (lineEnd) => {
+      const file = read(
+        [
+          HEADER,
+          'a,"Alder,DE,2028-12-31,team-north',
+          'b,Alder,de,2028-12-31,team-north',
+          'c,Alder,DE,soon,team-west',
+          'd,Quay",DE,2028-12-31,team-north',
+          right('e'),
+        ].join(lineEnd),
+      );
+      expect(errorsOf(file)).toEqual([
+        { line: 2, message: containing('never closed') },
+        { line: 3, message: containing('jurisdiction "de"') },
+        { line: 4, message: matching(/consentExpiresOn "soon".*; teamId "team-west"/) },
+        { line: 5, message: containing('quote') },
+      ]);
+    },
+  );
+
   it('an error names the line of the file', () => {
     const file = read(
       [
@@ -159,6 +181,16 @@ describe('readClientFile', () => {
     expect(errorsOf(tooLong)).toEqual([
       { line: 1004, message: containing('1,000 clients') },
       { line: 1005, message: containing('1,000 clients') },
+    ]);
+  });
+
+  it('a line after the 1,000th client is not examined further', () => {
+    const clients = Array.from({ length: 1000 }, (_, index) => right(`c-${index}`));
+    const file = read([HEADER, ...clients, 'c-0,,de,soon,team-west', 'a,b"c'].join('\n'));
+    const message = 'a file can have up to 1,000 clients';
+    expect(errorsOf(file)).toEqual([
+      { line: 1002, message },
+      { line: 1003, message },
     ]);
   });
 

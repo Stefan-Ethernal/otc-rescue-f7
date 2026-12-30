@@ -30,7 +30,8 @@ const MAX_SHOWN_LENGTH = 40;
 /** Reads the clients of an import, or gives every wrong line with all its reasons. */
 export function readClientFile(bytes: Uint8Array, known: KnownIds): ClientFile {
   // The decoder removes a byte order mark and puts U+FFFD where the bytes are not UTF-8
-  const [header, ...records] = parseCsv(new TextDecoder().decode(bytes));
+  const text = new TextDecoder().decode(bytes);
+  const [header, ...records] = parseCsv(text);
   if (!isHeader(header)) {
     const message = `the first line has to be ${HEADER}, separated by commas`;
     return { ok: false, errors: [{ line: 1, message }] };
@@ -39,15 +40,19 @@ export function readClientFile(bytes: Uint8Array, known: KnownIds): ClientFile {
   const clients: ClientLine[] = [];
   const errors: ImportLineError[] = [];
   const lineOfId = new Map<string, number>();
-  for (const [index, record] of records.entries()) {
+  const candidates = splitAtUnclosedQuotes(records.slice(0, MAX_CLIENTS), text);
+  for (const record of candidates.slice(0, MAX_CLIENTS)) {
     const { client, reasons } = readClient(record);
     if (client) {
       reasons.push(...conflictsOf(client, known, lineOfId));
       if (!lineOfId.has(client.id)) lineOfId.set(client.id, record.line);
       clients.push(client);
     }
-    if (index >= MAX_CLIENTS) reasons.push('a file can have up to 1,000 clients');
     if (reasons.length > 0) errors.push({ line: record.line, message: reasons.join('; ') });
+  }
+  // Not examined further, so that a huge file costs little
+  for (const { line } of [...candidates.slice(MAX_CLIENTS), ...records.slice(MAX_CLIENTS)]) {
+    errors.push({ line, message: 'a file can have up to 1,000 clients' });
   }
   return errors.length > 0 ? { ok: false, errors } : { ok: true, clients };
 }
@@ -58,6 +63,29 @@ function isHeader(record: CsvRecord | undefined): boolean {
     record.fields.length === COLUMNS.length &&
     COLUMNS.every((column, index) => record.fields[index] === column)
   );
+}
+
+/**
+ * A value of a client has no line breaks. So when a record spans lines and one of the later ones is a
+ * whole client line, a quote was not closed on the first, and each line is read on its own.
+ */
+function splitAtUnclosedQuotes(records: readonly CsvRecord[], text: string): CsvRecord[] {
+  const lines = text.split(/\r?\n/);
+  return records.flatMap((record) => {
+    const start = record.line - 1;
+    const [first = [], ...later] = lines
+      .slice(start, start + lineCount(record))
+      .map((line, index) => parseCsv(line).map((part) => ({ ...part, line: record.line + index })));
+    return later.flat().some(hasAllValues) ? [...first, ...later.flat()] : [record];
+  });
+}
+
+function lineCount(record: CsvRecord): number {
+  return 'error' in record ? 1 : record.fields.join('').split('\n').length;
+}
+
+function hasAllValues(record: CsvRecord): boolean {
+  return 'fields' in record && record.fields.length === COLUMNS.length;
 }
 
 interface ReadClient {

@@ -14,6 +14,9 @@ const TEXT_AFTER_QUOTE =
   'there is text after a closing quote ("), and a quote inside a quoted value has to be written twice';
 const NEVER_CLOSED = 'a quote (") is opened and never closed';
 
+// The last four characters are the full-width forms of = + - @
+const FORMULA_START = /(?<before>^|[;\t\r\n][ "]*)(?=[=+\-@\uFF1D\uFF0B\uFF0D\uFF20])/g;
+
 /**
  * Reads every record and skips blank lines. After a broken quote it goes on at the line after the
  * first one of that record, so that one mistake does not hide the lines below it.
@@ -40,10 +43,12 @@ export function toCsv(rows: readonly (readonly string[])[]): string {
   return rows.map((row) => `${toLine(row)}\n`).join('');
 }
 
-/** Keeps a spreadsheet from taking typed text for a formula. */
+/**
+ * Keeps a spreadsheet from taking typed text for a formula, at its start and where a spreadsheet may
+ * split it: after a semicolon, a tab or a line break.
+ */
 export function asSpreadsheetText(value: string): string {
-  // The last four are the full-width forms of = + - @
-  return /^[=+\-@\t\r\n\uFF1D\uFF0B\uFF0D\uFF20]/.test(value) ? `'${value}` : value;
+  return value.replace(/^(?=[\t\r\n])/, "'").replaceAll(FORMULA_START, "$<before>'");
 }
 
 function toLine(row: readonly string[]): string {
