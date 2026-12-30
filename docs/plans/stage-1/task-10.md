@@ -83,7 +83,7 @@ in one go.
 
 ## Plan revision (reviews of round 1)
 
-- [ ] **Step 7: Write the tests of S20 to S25 and see them fail, then implement them and the findings.** New files:
+- [x] **Step 7: Write the tests of S20 to S25 and see them fail, then implement them and the findings.** New files:
   `apps/web/src/pages/import/client-file.ts` with its test (reads and writes the import's format: quotes, commas, line
   ends, a byte order mark) and `apps/web/src/pages/import/preview.tsx`. The API alone decides what is wrong; the page
   only reads ids, names and days to show them. Further findings:

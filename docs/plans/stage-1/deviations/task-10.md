@@ -19,3 +19,11 @@
 - Decided (class 3): before an import is sent, the page shows what it will add and change, read from the file and compared with the loaded clients. Evidence: a wrong id adds a client that nobody can delete, or changes another one. Undo: send at once.
 - Decided (class 3): the list of clients does not say "last day today" or how many days are left (UX major 2). Evidence: `spec/api.md` gives `consentValid`, not the server's day, and the browser's clock is not the server's. Undo: a field with the day in the API.
 - Decided (class 4): the reasons of one wrong line stay one text (UX minor 11), and there is no filter for expired consent (UX minor 10). Evidence: the contract gives one message per line; the search finds the few clients. Undo: a list of reasons in the contract; a filter.
+- Decided (class 3): if the current clients cannot be loaded, the dialog offers only Try again and Cancel. Evidence: S21. Undo: add a button to `NoPreview`.
+- Decided (class 3): an unreadable file, or one with only the header, is sent without a dialog. Evidence: the API refuses the first, the second changes nothing. Undo: `preview` in `import.tsx`.
+- Decided (class 3): if the API's counts differ from the preview, the result names nobody and says so. Evidence: the API returns only counts. Undo: `confirmed` in `Imported`.
+- Decided (class 4): clients already as in the file are counted apart, not as "updated". Evidence: S23. Undo: `changesOf`.
+- Decided (class 4): lists stop at 10 per group. Evidence: your brief. Undo: `MAX_SHOWN`.
+- Decided (class 4): the saved file starts with a byte order mark. Evidence: D10. Undo: `writeClientFile`.
+- Decided (class 4), outside Touches: `import/foreign-text.ts` cleans file names, and `test-setup.ts` waits up to 4 s. Evidence: S25; the load failures. Undo: inline it; remove the line.
+- For task 15: the saved list of clients keeps every name exactly, so a name that starts with `=` can run as a formula when the file is opened in a spreadsheet; only administrators import names. Why: S23 needs a file that changes nothing. Approved by: main session.
