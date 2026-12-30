@@ -9,7 +9,8 @@ that an approval is still possible. Of two people who act at the same moment, on
 **Touches:**
 
 - Modify: `apps/api/src/cases/case-actions.controller.ts`, `apps/api/src/cases/case-actions.service.ts` (the
-  empty provider of task 07)
+  empty provider of task 07); for S15 `trade-check.service.ts`, `case-store.ts`, `cases.controller.ts`,
+  `eligibility.controller.ts` and `case-creation.service.ts` in the same directory
 - Create: `apps/api/src/domain/case-life.ts`, `apps/api/src/domain/case-life.spec.ts`,
   `apps/api/test/case-actions.e2e-spec.ts`, `apps/api/test/case-races.e2e-spec.ts`
 
@@ -18,7 +19,7 @@ that an approval is still possible. Of two people who act at the same moment, on
 - Consumes: `CaseStore` (`lock`, `append`), `TradeCheckService` (`lockForTrade(tx, trade)`, then
   `requirePossible(tx, locked, now, exceptCaseId)`), `toCase`, `createCase`, the action slots (07), the
   request decorators, `ApiError`, `text` (04).
-- Produces: the four routes, and in `case-life.ts` `nextStatus(status: CaseStatus, action: CaseAction): CaseStatus | null`
+- Produces: the four routes, and in `case-life.ts` `nextStatus(status: CaseStatus, action: CaseAction): Exclude<CaseStatus, 'PENDING'> | null` (it fits `status` and `type` of `CaseChange`)
   with `CaseAction = 'approve' | 'reject' | 'settle' | 'cancel'`.
 
 ## Scenarios
@@ -38,21 +39,30 @@ that an approval is still possible. Of two people who act at the same moment, on
 | S11 | interaction | Given a pending case that fills the desk's limit exactly, when approved, then it is not counted twice (D7) | test `a case does not stand in its own way` (red at Step 2) |
 | S12 | interaction | Given one pending case, when approve, reject and cancel arrive at once, ten times over, then exactly one is 200 and the rest 409, and one event is added | test `only one of two people succeeds` (red at Step 2) |
 | S13 | interaction | Given approvals and creations on one desk at once, when all end, then no deadlock, and the open sum is within the limit | test `approvals and new cases share the limit` (red at Step 2) |
+| S14 (round 0) | negative | Given requests with two faults, when sent, then the earlier check answers. A trader cancelling a colleague's settled case gets 403 `FORBIDDEN`, not 409. Approving a colleague's settled case after the cutoff gets 409, not 422. Approving one's own pending case after the cutoff gets 403 `OWN_CASE`, not 422 | test `the first failed check answers` (red at Step 2) |
+| S15 (round 0) | negative | Given a case or client of the other team, when a person of this team reads the case, acts on it, or uses the client for eligibility or creation, then the 404 is unchanged and one warning has the user id and the requested id. An id that exists nowhere, or is malformed (`case-0001%00`, `%0A`), gives the same 404 and no such warning | test `a refused look at the other team is logged` (red at Step 2), spying on `Logger.prototype.warn` |
+| S16 (round 0) | interaction | Given a pending case whose client an administrator's import has since changed, when approved, then a jurisdiction outside the perimeter gives 422 `DESK_INELIGIBLE` with `JURISDICTION_OUTSIDE_PERIMETER`, and a consent that is now over gives 422 `CONSENT_EXPIRED`. The case stays `PENDING` | test `an approval sees the client as it is now` (red at Step 2) |
+| S17 (round 0) | interaction | Given an approved case, when settle and cancel, or two settlements with different references, arrive at once, then exactly one is 200 and the other 409, and the one new event holds the winner's note | test `an approved case ends only once` (red at Step 2) |
+| S18 (round 0) | happy | Given a case of 500,000 that started as `APPROVED`, when a trader who did not create it settles it, then 200 and the history is `CREATED`, `SETTLED` | test `a trader settles a case of a colleague` (red at Step 2) |
+| S19 (round 0) | happy | Given a pending case, when approved with malformed JSON, another content type or `{"reason":""}`, then 200 `APPROVED` and the note is null | test `approving ignores a body` (red at Step 2) |
+| S20 (round 0) | interaction | Given a pending case whose desk has since changed its fee tiers, when approved with an `X-As-Of` earlier than its creation, then the fee is the one confirmed at creation, and `APPROVED` follows `CREATED` in the answer and in a later `GET`, each with its own time | test `an approval keeps the fee and the order of events` (red at Step 2) |
 
 ## Steps
 
 - [ ] **Step 1: Write the failing tests.** `case-life.spec.ts` covers S4's table without HTTP too. The races send
-  real parallel requests and read the stored events.
+  real parallel requests and read the stored events. S9 also asserts the message for an unknown case, else it is green before the code.
 
-- [ ] **Step 2: Run them and see them fail.** `pnpm test:unit case-life; pnpm test:api case-actions case-races`.
+- [ ] **Step 2: Run them and see them fail.** `pnpm --filter @otc/api run test:unit case-life; pnpm test:api case-actions case-races`.
   Expected: fail, 404.
 
 - [ ] **Step 3: Implement the life of a case.** `nextStatus` as one table with an exhaustive check.
-  Command: `pnpm test:unit case-life`. Expected: pass.
+  Command: `pnpm --filter @otc/api run test:unit case-life`. Expected: pass.
 
 - [ ] **Step 4: Implement the actions.** One path for all four, in a transaction: lock the case within the team
   (404), whose case it is (403), the state (409), for an approval `lockForTrade` and `requirePossible` without the case itself
   (422), then `append`. All answer 200, not Nest's 201. Approving ignores a body. The fee is not computed again.
+  For S15 `requireClient` takes the `User`, and `CaseStore` gets one method that looks an id up without the team and without a
+  lock, only after a `null`; `find` and `lock` keep their signatures (task 08 uses them). Both controllers share the 404 of a case.
   Command: `pnpm test:api case-actions case-races`. Expected: pass.
 
 - [ ] **Step 5: Commit.**
@@ -70,11 +80,11 @@ pnpm test:api case-actions
 ok=0; for i in 1 2 3 4 5; do pnpm test:api case-races || { ok=1; break; }; done; echo "last $ok"; test "$ok" -eq 0
 ```
 
-Expected: exit 0, every test S1 to S13 passed; five runs of the races in a row pass, `last 0`.
+Expected: exit 0, every test S1 to S20 passed; five runs of the races in a row pass, `last 0`.
 
 ## Done when
 
-- Every move of the product works and is in the history, and no other does (S1–S4).
-- Who may act follows role, creator and team, in the contract's order (S5–S9).
-- An approval counts only when the trade is still possible (S10, S11), and simultaneous acts leave one
-  winner and a kept limit (S12, S13).
+- Every move of the product works and is in the history, and no other does (S1–S4, S18–S20).
+- Who may act follows role, creator and team, in the contract's order (S5–S9, S14, S15).
+- An approval counts only when the trade is still possible (S10, S11, S16), and simultaneous acts leave one
+  winner and a kept limit (S12, S13, S17).

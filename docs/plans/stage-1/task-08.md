@@ -42,12 +42,12 @@ same list, all of it, as a CSV file that is safe to open in a spreadsheet.
 
 - [ ] **Step 2: Write the failing tests and see them fail.** Notes and final states are written through
   `CaseStore.append` in the test's setup, because the actions come with task 09.
-  Command: `pnpm test:unit case-list-query; pnpm test:api case-list case-export`. Expected: fail, 404.
+  Command: `pnpm --filter @otc/api run test:unit case-list-query; pnpm test:api case-list case-export`. Expected: fail, 404.
 
 - [ ] **Step 3: Implement the query.** One function turns the validated query and the person's team into the
   condition that list, count and export share. The search escapes `\`, `%` and `_`. Items and total come from
   one repeatable-read transaction.
-  Command: `pnpm test:unit case-list-query && pnpm test:api case-list`. Expected: pass.
+  Command: `pnpm --filter @otc/api run test:unit case-list-query && pnpm test:api case-list`. Expected: pass.
 
 - [ ] **Step 4: Implement the export.** Columns and order of the contract, D10 for line ends and typed text. The
   file name carries the date of the request (`otc-cases-2027-03-10.csv`). The last note comes with the same
