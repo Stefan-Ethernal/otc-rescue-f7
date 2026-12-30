@@ -44,28 +44,28 @@ same list, all of it, as a CSV file that is safe to open in a spreadsheet.
 
 ## Steps
 
-- [ ] **Step 1: Check the slots of task 07.** `grep -n "CaseListService\|CaseActionsService" apps/api/src/cases/cases.module.ts`.
+- [x] **Step 1: Check the slots of task 07.** `grep -n "CaseListService\|CaseActionsService" apps/api/src/cases/cases.module.ts`.
   Expected: both are registered, so this task and task 09 of the same wave leave `cases.module.ts` alone.
 
-- [ ] **Step 2: Write the failing tests and see them fail.** Notes and final states are written through
+- [x] **Step 2: Write the failing tests and see them fail.** Notes and final states are written through
   `CaseStore.append` in the test's setup, because the actions come with task 09.
   Command: `pnpm --filter @otc/api run test:unit case-list-query; pnpm test:api case-list case-export`. Expected: fail, 404 (the export without a session already answers 401, so S11 asks for the list first).
 
-- [ ] **Step 3: Implement the query.** One function turns the validated query and the person's team into the
+- [x] **Step 3: Implement the query.** One function turns the validated query and the person's team into the
   condition that list, count and export share. The search escapes `\`, `%` and `_`. Items and total come from
   one repeatable-read transaction. The offset is computed without leaving the safe integers; at or past `total` the page is empty without a query.
   Command: `pnpm --filter @otc/api run test:unit case-list-query && pnpm test:api case-list`. Expected: pass.
 
-- [ ] **Step 4: Implement the export.** Columns and order of the contract, D10 for line ends and typed text. The
+- [x] **Step 4: Implement the export.** Columns and order of the contract, D10 for line ends and typed text. The
   file name carries the date of the request (`otc-cases-2027-03-10.csv`). The last note comes with the same
   query, not with one query per case.
   Command: `pnpm test:api case-export`. Expected: pass.
 
-- [ ] **Step 5: Look at the plan of the queries.** Load `sql:query-review`. Fill a scratch database with 20,000
+- [x] **Step 5: Look at the plan of the queries.** Load `sql:query-review`. Fill a scratch database with 20,000
   cases and read `EXPLAIN (ANALYZE, BUFFERS)` of the first page, a search and a deep page, as a trader and as an administrator.
   Expected: each under 100 ms; a missing index becomes a migration in this PR and a deviation.
 
-- [ ] **Step 6: Commit.**
+- [x] **Step 6: Commit.**
 
   ```bash
   git add apps/api
