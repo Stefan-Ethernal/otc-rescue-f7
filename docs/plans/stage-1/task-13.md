@@ -58,33 +58,33 @@ waits for an approver. Whoever acts knows what they decide, and learns when some
 
 ## Steps
 
-- [ ] **Step 1: Write the failing tests.** `allowed-actions.test.ts` is a table over role, creator and status. S6 uses
+- [x] **Step 1: Write the failing tests.** `allowed-actions.test.ts` is a table over role, creator and status. S6 uses
   two browser contexts.
 
-- [ ] **Step 2: Run them and see them fail.** `pnpm --filter @otc/web test:unit allowed-actions case approvals; pnpm build && pnpm test:e2e case approvals`.
+- [x] **Step 2: Run them and see them fail.** `pnpm --filter @otc/web test:unit allowed-actions case approvals; pnpm build && pnpm test:e2e case approvals`.
   Expected: fail, the slots are empty.
 
-- [ ] **Step 3: Implement the case.** Load `react:react-component`. On top the number, the status in words and what
+- [x] **Step 3: Implement the case.** Load `react:react-component`. On top the number, the status in words and what
   happens next; then the facts (client with jurisdiction and consent, trade, desk, fee, creator), the actions, the
   history. `justCreated` shows one success notice and is cleared, so a reload does not repeat it. The page asks
   again when the window gets the focus, not only when it becomes visible; so does the list of the pending cases.
   Command: `pnpm --filter @otc/web test:unit case allowed-actions`. Expected: pass.
 
-- [ ] **Step 4: Implement the dialogs.** Each repeats amount, client and desk, says what the act means and that it
+- [x] **Step 4: Implement the dialogs.** Each repeats amount, client and desk, says what the act means and that it
   is final where it is, and names the act on the button. A rejection, a settlement and a cancellation have their
   field with a counter of the 500 characters. The destructive ones look different and are never the default. After
   409 the case is loaded and the dialog closes with what happened.
   Command: `pnpm --filter @otc/web test:unit case && pnpm build && pnpm test:e2e case`. Expected: pass.
 
-- [ ] **Step 5: Implement the approvals.** The API lists newest first; the page loads every page of the pending
+- [x] **Step 5: Implement the approvals.** The API lists newest first; the page loads every page of the pending
   cases and shows the oldest on top. Each leads to the case, where the decision is made with all facts. The
   navigation in the frame shows how many wait for this person.
   Command: `pnpm --filter @otc/web test:unit approvals && pnpm build && pnpm test:e2e approvals`. Expected: pass.
 
-- [ ] **Step 6: Look at it.** Load `react:a11y-audit`. Screenshots of every status, dialog and failure at both widths and
+- [x] **Step 6: Look at it.** Load `react:a11y-audit`. Screenshots of every status, dialog and failure at both widths and
   schemes in a `mktemp -d` directory; fix what looks unfinished. Command: `pnpm check`. Expected: exit 0.
 
-- [ ] **Step 7: Commit.**
+- [x] **Step 7: Commit.**
 
   ```bash
   git add apps/web e2e

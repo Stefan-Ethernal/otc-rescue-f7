@@ -4,3 +4,12 @@
 - The case of the late 401 is added to the test `a sign-out that fails late brings nobody back` in `frame.test.tsx`, where that test is. Why: conflict of round 0. Approved by: main session.
 - Decided (class 3): the case and the pending list are loaded again on the window's `focus` too. Evidence: TanStack Query listens only to `visibilitychange`, so moving between two visible windows would reload nothing. Undo: remove the listener.
 - Decided (class 4): the test server answers the question for pending cases with an empty page unless a test says otherwise. Evidence: the frame asks it for every approver, and a request without a handler fails a test. Undo: a handler in each test.
+- Decided (class 4): the page judges an action by the case's history, not by the answer alone. Evidence: S11, S23, S24. Undo: `Outcome` in `case.tsx`.
+- Decided (class 4): after a lost answer the case is loaded at once, so a counted action shows without repeating it. Evidence: S11. Undo: the `refetch` in `send`.
+- Decided (class 4): when a colleague makes the action impossible, the dialog closes and the page's notice repeats what was typed; if it is still possible, the dialog stays with a warning. Evidence: S17. Undo: `isAsking` in `case.tsx`.
+- Decided (class 4): the pending list is also loaded every minute. Evidence: the header never remounts, so the number would go stale. Undo: `refetchInterval` in `queries.ts`.
+- Decided (class 4): the list is read again, up to three times, when its total changes between pages. Evidence: S20. Undo: `MAX_READINGS`.
+- Decided (class 4): a late 401 also asks again while the current answer is still unknown. Evidence: another tab may just have signed in. Undo: `isReplaced` in `session.tsx`.
+- Decided (class 4): on a phone a link under the status leads to the actions, which come after the facts. Evidence: screenshots. Undo: `LinkToActions`.
+- Decided (class 4): S13 is two tests, one per colour scheme. Evidence: as one test it exceeded its 90 s limit. Undo: merge them.
+- For task 14: `several refusals lead to signing in once` in `session.test.tsx` failed once in a full run on a busy machine and passed in six later runs; look for the cause when it fails again. Why: seen in task 13. Approved by: main session.
