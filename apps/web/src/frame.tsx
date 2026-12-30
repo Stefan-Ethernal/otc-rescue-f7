@@ -1,7 +1,7 @@
 import type { Role, User } from '@otc/contract';
 import { Component, type ReactNode, Suspense, useState } from 'react';
 import { Link, Navigate, Outlet, useLocation } from 'react-router';
-import { NetworkFailure } from './lib/api';
+import { isUnanswered } from './lib/api';
 import { signInAddress } from './lib/return-to';
 import { SignedIn, useSession, useSessionState } from './lib/session';
 import { failureWords, roleWords, teamName } from './lib/words';
@@ -159,7 +159,7 @@ function Header() {
   };
 
   // Without an answer nobody knows whether the session is over.
-  const isUnconfirmed = failure instanceof NetworkFailure;
+  const isUnconfirmed = isUnanswered(failure);
   return (
     <header className="border-b border-line bg-surface">
       <div className="mx-auto flex min-h-16 max-w-6xl items-center gap-3 px-4 py-2 sm:px-6 lg:gap-8">

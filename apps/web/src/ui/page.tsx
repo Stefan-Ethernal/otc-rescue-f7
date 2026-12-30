@@ -29,6 +29,8 @@ export function usePageTitle(title: string, focusKey?: string | number): Ref<HTM
   useEffect(() => {
     if (lastFocusKey.current === focusKey) return;
     lastFocusKey.current = focusKey;
+    // Someone who types into a filter, which leads to another page, goes on typing.
+    if (document.activeElement?.matches('input, select, textarea')) return;
     heading.current?.focus({ preventScroll: isBack });
   }, [focusKey, isBack]);
 
@@ -41,7 +43,10 @@ export interface PageProps {
   lead?: ReactNode;
   /** Buttons that belong to the whole page. */
   actions?: ReactNode;
-  /** Leads back to the heading when it changes, like the number of the page of a list. */
+  /**
+   * Leads back to the heading when it changes, like the number of the page of a list, unless the
+   * person is in a field.
+   */
   focusKey?: string | number;
   children?: ReactNode;
 }

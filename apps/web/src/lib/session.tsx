@@ -12,7 +12,7 @@ import {
 } from 'react';
 import { useLocation } from 'react-router';
 import { z } from 'zod';
-import { isNotSignedIn, NetworkFailure, onNotSignedIn, request } from './api';
+import { isNotSignedIn, isUnanswered, onNotSignedIn, request } from './api';
 import { createQueryClient } from './queries';
 import { userShape } from './shapes';
 
@@ -53,7 +53,7 @@ const ASK_AGAIN_MS = 60_000;
 /** Tells the other tabs `signed-in` or `signed-out`, never who. */
 const TABS = 'otc-rescue-session';
 
-async function askForSession(client: QueryClient): Promise<Answer> {
+async function askForSession(client: QueryClient, onLeft: () => void): Promise<Answer> {
   try {
     return { user: await request(SESSION, userShape) };
   } catch (error) {
@@ -61,7 +61,9 @@ async function askForSession(client: QueryClient): Promise<Answer> {
     const last = client.getQueryData<Answer>(sessionKey);
     if (!last) return { user: null, reason: 'not-yet' };
     if (!last.user) return last;
-    return { user: null, reason: last.isLeaving ? 'left' : 'ended' };
+    if (!last.isLeaving) return { user: null, reason: 'ended' };
+    onLeft();
+    return { user: null, reason: 'left' };
   }
 }
 
@@ -73,10 +75,12 @@ async function askForSession(client: QueryClient): Promise<Answer> {
 export function SessionProvider({ children }: { children: ReactNode }) {
   // The session has a cache of its own, because what a person loaded goes when the person does.
   const [client] = useState(() => new QueryClient());
+  const otherTabs = useRef<BroadcastChannel>(null);
+  const tellSignedOut = useCallback(() => otherTabs.current?.postMessage('signed-out'), []);
   const { data, error, isFetching, refetch } = useQuery(
     {
       queryKey: sessionKey,
-      queryFn: () => askForSession(client),
+      queryFn: () => askForSession(client, tellSignedOut),
       networkMode: 'always',
       retry: false,
       staleTime: Infinity,
@@ -101,9 +105,17 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     },
     [client],
   );
+  /** By the time a sign-out has failed, the session may be over or another person's. */
+  const markLeaving = useCallback(
+    (userId: string | undefined) => {
+      client.setQueryData<Answer>(sessionKey, (current) =>
+        current?.user && current.user.id === userId ? { ...current, isLeaving: true } : current,
+      );
+    },
+    [client],
+  );
   const forget = useCallback(() => void client.resetQueries({ queryKey: sessionKey }), [client]);
 
-  const otherTabs = useRef<BroadcastChannel>(null);
   useEffect(() => {
     const channel = new BroadcastChannel(TABS);
     channel.onmessage = ({ data: news }: MessageEvent<unknown>) => {
@@ -142,16 +154,14 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         try {
           await request(SESSION, z.undefined(), { method: 'DELETE' });
         } catch (failure) {
-          if (failure instanceof NetworkFailure && data?.user) {
-            await settle({ user: data.user, isLeaving: true });
-          }
+          if (isUnanswered(failure)) markLeaving(data?.user?.id);
           if (!isNotSignedIn(failure)) throw failure;
         }
         await settle({ user: null, reason: 'left' });
-        otherTabs.current?.postMessage('signed-out');
+        tellSignedOut();
       },
     };
-  }, [ask, data, error, isFetching, settle]);
+  }, [ask, data, error, isFetching, markLeaving, settle, tellSignedOut]);
 
   return <SessionActionsContext value={actions}>{children}</SessionActionsContext>;
 }

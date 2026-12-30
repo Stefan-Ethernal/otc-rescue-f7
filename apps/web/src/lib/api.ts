@@ -44,11 +44,27 @@ export class NetworkFailure extends Error {
   }
 }
 
-/** Whether the API itself refused, so that nothing was done. Any other failure leaves that open. */
+/**
+ * Whether it is unknown what became of the request: no answer came, or one that cannot be read, which
+ * may be that of a proxy.
+ */
+export function isUnanswered(error: unknown): boolean {
+  return (
+    error instanceof NetworkFailure ||
+    (error instanceof ApiFailure && error.code === 'UNREADABLE_ANSWER')
+  );
+}
+
+/**
+ * Whether the API itself refused, so that nothing was done. Any other failure leaves that open. So does
+ * a 401: the session is checked before anything else, so when a request is repeated, it does not say
+ * whether the first attempt was carried out.
+ */
 export function isRefusal(error: unknown): boolean {
   return (
     error instanceof ApiFailure &&
     error.code !== 'UNREADABLE_ANSWER' &&
+    error.status !== 401 &&
     error.status >= 400 &&
     error.status < 500
   );

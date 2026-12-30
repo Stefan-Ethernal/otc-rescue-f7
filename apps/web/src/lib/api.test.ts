@@ -149,6 +149,7 @@ it('the details of a refusal are read, and those of another failure are empty', 
 it('only an error of the API itself is a refusal', async () => {
   const outcomes: [() => Response, boolean][] = [
     [() => refusal(422, 'CONSENT_EXPIRED'), true],
+    [() => refusal(401, 'NOT_SIGNED_IN'), false],
     [() => refusal(500, 'INTERNAL_ERROR'), false],
     [() => HttpResponse.html('<title>Not found</title>', { status: 404 }), false],
     [() => HttpResponse.json({ error: 'x' }, { status: 400 }), false],

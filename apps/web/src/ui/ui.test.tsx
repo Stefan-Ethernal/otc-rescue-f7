@@ -116,11 +116,12 @@ it('the last page leads back only, and a page after it leads to the last one', (
 });
 
 function List() {
-  const [query] = useSearchParams();
+  const [query, setQuery] = useSearchParams();
   const page = Number(query.get('page') ?? 1);
   return (
     <Page title="Cases" focusKey={page}>
       <Link to={`/cases?page=${page}&status=PENDING`}>Only pending</Link>
+      <Field label="Search" onChange={({ target }) => setQuery({ q: target.value })} />
       <Pagination page={page} pageSize={20} total={57} hrefOf={(to) => `/cases?page=${to}`} />
     </Page>
   );
@@ -143,6 +144,12 @@ it('turning the page leads to its top', async () => {
   expect(heading).toHaveFocus();
   // jsdom has no layout: a browser scrolls to what gets the focus, unless it is told not to.
   expect(focus).not.toHaveBeenCalledWith({ preventScroll: true });
+
+  const search = screen.getByLabelText('Search');
+  await userEvent.type(search, 'al');
+  expect(screen.getByText('1 to 20 of 57')).toBeVisible();
+  expect(search).toHaveFocus();
+  expect(search).toHaveValue('al');
 });
 
 beforeEach(() => {

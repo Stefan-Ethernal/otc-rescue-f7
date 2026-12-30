@@ -1,18 +1,34 @@
 import type { User } from '@otc/contract';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw/http';
 import { BrowserRouter, Link, Route, Routes, useLocation } from 'react-router';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { App } from './app';
 import { Frame, SessionGate } from './frame';
 import { SessionProvider } from './lib/session';
 import { Page } from './ui/page';
-import { adam, nadia, nora, notSignedIn, refusal, sessionOf, startTestServer } from './test-server';
+import {
+  adam,
+  nadia,
+  nora,
+  notSignedIn,
+  refusal,
+  sami,
+  sessionOf,
+  startTestServer,
+} from './test-server';
 
 const server = startTestServer();
 
 beforeEach(() => window.history.replaceState(null, '', '/cases'));
+
+/** What another tab of the application says and hears. */
+function openOtherTab(): BroadcastChannel {
+  const channel = new BroadcastChannel('otc-rescue-session');
+  onTestFinished(() => channel.close());
+  return channel;
+}
 
 describe('each role sees its own navigation', () => {
   it.each<[User, string, string[]]>([
@@ -47,6 +63,11 @@ describe('signing out tells the truth', () => {
 
   it.each([
     ['no answer', () => HttpResponse.error(), 'Signing out was not confirmed'],
+    [
+      'a page of a proxy',
+      () => HttpResponse.html('<title>Bad gateway</title>', { status: 502 }),
+      'Signing out was not confirmed',
+    ],
     ['a failure', () => refusal(500, 'INTERNAL_ERROR'), 'You are still signed in'],
   ])('after %s she is told so and can try again', async (_name, answer, title) => {
     server.use(sessionOf(nora), http.delete('/api/session', answer));
@@ -72,11 +93,49 @@ describe('signing out tells the truth', () => {
       'Do not leave this computer before it says “You are signed out.”',
     );
 
+    const otherTab = openOtherTab();
+    const news = new Promise((resolve) => {
+      otherTab.onmessage = ({ data }: MessageEvent<unknown>) => resolve(data);
+    });
     server.use(sessionOf(null));
     window.dispatchEvent(new Event('focus'));
     expect(await screen.findByRole('heading', { name: 'Sign in' })).toBeVisible();
     expect(within(screen.getByRole('main')).getByText('You are signed out.')).toBeVisible();
     expect(window.location.search).toBe('');
+    expect(await news).toBe('signed-out');
+  });
+
+  it.each([
+    ['signed-out', null, 'Sign in'],
+    ['signed-in', sami, 'Cases'],
+  ])('a sign-out that fails late brings nobody back: %s', async (news, person, title) => {
+    let fail: () => void = () => undefined;
+    const failed = new Promise<void>((resolve) => (fail = resolve));
+    server.use(
+      sessionOf(nora),
+      http.delete('/api/session', async () => {
+        await failed;
+        return HttpResponse.error();
+      }),
+    );
+    const fetch = vi.spyOn(globalThis, 'fetch');
+    render(<App />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Sign out' }));
+    const signingOut: unknown = fetch.mock.results.at(-1)?.value;
+
+    // Without a person the server stays out of reach, so nothing puts a wrong name right again.
+    server.use(person ? sessionOf(person) : http.get('/api/session', () => HttpResponse.error()));
+    openOtherTab().postMessage(news);
+    await waitFor(() => expect(screen.queryByText('Nora Lind')).not.toBeInTheDocument());
+    expect(await screen.findByRole('heading', { level: 1, name: title })).toBeVisible();
+
+    await act(async () => {
+      fail();
+      await expect(signingOut).rejects.toBeInstanceOf(Error);
+    });
+    await userEvent.tab(); // whatever the failure leads to has happened by then
+    expect(screen.queryByText('Nora Lind')).not.toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 1, name: title })).toBeVisible();
   });
 });
 
