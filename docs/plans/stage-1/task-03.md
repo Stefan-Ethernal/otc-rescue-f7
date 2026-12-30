@@ -126,7 +126,7 @@ pnpm --filter @otc/api run test:unit domain --reporter=verbose
 grep -rnE "from '(@nestjs|@prisma|pg)|Date\.now|new Date\(\)" apps/api/src/domain --include='*.ts' --exclude='*.spec.ts'; test $? -eq 1
 ```
 
-Expected: exit 0 with every test S1 to S24 listed as passed; the search finds nothing, so the rules
+Expected: exit 0 with every test S1 to S26 listed as passed; the search finds nothing, so the rules
 depend on no framework, no database and no real clock.
 
 ## Done when
@@ -152,4 +152,15 @@ no value may contain a line break, so a record that spans lines is always wrong,
 - [ ] **Step 7: Check the lines inside a record that spans lines.** `parseCsv` stays general (S11). In `readClientFile`, when a
   record spans lines and one of its later physical lines gives five values on its own, its first line is an unclosed quote and
   the later lines are read one by one; otherwise it stays one error at its first line (S19). Write S24 first and see it fail.
+  Command: `pnpm --filter @otc/api run test:unit csv client-file`. Expected: pass.
+
+**Security review, findings 1 and 2.** A spreadsheet that splits at `;` can still turn typed text into a formula (D10 is
+extended in the index), and a huge wrong file costs work after its 1,000th client.
+
+| Id | Kind | Given / When / Then | Proof |
+| --- | --- | --- | --- |
+| S25 | negative | Given `x;=1+1`, `x\n=1+1`, `x\t@A1`, `x; "=1` and `x;＝1`, when made safe, then an apostrophe stands before the formula character; `a;b`, `a-b` and `a; b=1` do not change | test `typed text is no formula after a separator either` (red at Step 8) |
+| S26 | negative | Given a wrong line after the 1,000th client, when read, then its only reason is the limit | test `a line after the 1,000th client is not examined further` (red at Step 8) |
+
+- [ ] **Step 8: Extend the protection and stop examining after the limit.** Write S25 and S26 first and see them fail.
   Command: `pnpm --filter @otc/api run test:unit csv client-file`. Expected: pass.

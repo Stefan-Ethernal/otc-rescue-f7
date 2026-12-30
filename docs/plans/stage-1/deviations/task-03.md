@@ -17,3 +17,5 @@
 - For task 09: `toHundredths` refuses negative numbers and more than two decimals, so cast sums to scale 2. Why: it reads stored amounts only. Approved by: main session.
 - For task 08: `toCsv` does not call `asSpreadsheetText`; apply it to the four typed columns of D10. Why: it cannot know which columns are typed. Approved by: main session.
 - The task file has a Plan revision: a record that spans lines is examined line by line, so that an unclosed quote does not hide mistakes below it (S24). Why: review finding 1, `spec/product.md` wants every wrong line. Approved by: docs/brief.md (decide yourself).
+- D10 also protects a formula character that follows `;`, tab, CR or LF inside a typed text (S25). Why: security review finding 1, spreadsheets with `;` as separator split there. Approved by: docs/brief.md (decide yourself).
+- Decided (class 3): a line after the 1,000th client gets only the reason of the limit (S26). Evidence: security review finding 2, a 5 MB file would cost half a million full checks. Undo: examine every line.

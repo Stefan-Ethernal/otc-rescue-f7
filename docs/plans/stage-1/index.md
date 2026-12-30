@@ -86,7 +86,9 @@ Task 01 copies these into `DECISIONS.md` with their reasons.
   `case-` and a counter padded to four digits; gaps are possible.
 - **D10 Export.** LF line ends, no byte order mark from the API; the UI adds the mark when it saves the
   file, so that spreadsheets read UTF-8. `client`, `desk`, `createdBy` and `note` get a leading `'`
-  when they start with `=`, `+`, `-`, `@`, tab, CR, LF or the full-width forms of the first four.
+  when they start with `=`, `+`, `-`, `@`, tab, CR, LF or the full-width forms of the first four, and before one of these
+  eight characters inside the text when it follows `;`, tab, CR or LF (spaces and quotes between them allowed), because
+  a spreadsheet may split there.
 - **D11 Import.** A leading byte order mark, CRLF and blank lines are accepted. One error entry per
   wrong line, its reasons joined with `; `; a record that spans lines counts by its first line. Wrong:
   another header, another number of fields, broken quoting, invalid UTF-8, a blank or padded value, a
