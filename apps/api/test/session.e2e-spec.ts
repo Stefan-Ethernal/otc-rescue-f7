@@ -438,9 +438,11 @@ describe('session (e2e)', () => {
     const right = await linesOf(() => signIn(NORA.email, 'nora-demo'));
     const cookie = cookieOf(right.response);
     const withCookie = { 'X-As-Of': TEST_TIME, Cookie: cookie };
+    const foreign = { ...withCookie, Origin: 'https://evil.example' };
     const steps = [
       right,
       await linesOf(() => app.http().post('/api/probe/csv').set(withCookie)),
+      await linesOf(() => app.http().delete('/api/session').set(foreign)),
       await linesOf(() => app.http().delete('/api/session').set(withCookie)),
       await linesOf(() => signIn(NORA.email, 'a-wrong-one')),
       await linesOf(() => signIn('nobody.here@otc.example', 'a-wrong-one')),
@@ -448,10 +450,13 @@ describe('session (e2e)', () => {
     await statusesOf(4, () => signIn(NORA.email, 'a-wrong-one'));
     steps.push(await linesOf(() => signIn(NORA.email, 'nora-demo')));
 
-    expect(steps.map(({ response }) => response.status)).toEqual([200, 403, 204, 401, 401, 429]);
+    expect(steps.map(({ response }) => response.status)).toEqual([
+      200, 403, 403, 204, 401, 401, 429,
+    ]);
     expect(steps.map(({ lines }) => lines)).toEqual([
       ['user-nora signed in'],
       ['user-nora may not POST /api/probe/csv'],
+      ['Refused DELETE /api/session from a page of another origin'],
       ['user-nora signed out'],
       ['A wrong password was given for user-nora'],
       ['A wrong password was given for an unknown address'],
