@@ -95,6 +95,6 @@ nothing tests that a person without a team is refused instead of seeing everybod
 | S18 | negative | Given Adam, when an import succeeds, then the log has one line with `user-adam` and both counts; when it is refused with 422, no such line; no line holds a client's name | test `an import is logged with its person and counts` (red at Step 6) |
 | S19 | negative | Given a trader whose team was taken away in the database, when `GET /api/clients`, then 500 without any client | test `a person without a team sees no clients` (red at Step 6) |
 
-- [ ] **Step 6: Log imports and test the closed door.** One line after the commit of the transaction. Tests first; S19 is seen red by
+- [x] **Step 6: Log imports and test the closed door.** One line after the commit of the transaction. Tests first; S19 is seen red by
   removing the refusal for a moment.
   Command: `pnpm check`. Expected: exit 0.
