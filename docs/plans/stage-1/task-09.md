@@ -37,7 +37,7 @@ that an approval is still possible. Of two people who act at the same moment, on
 | S9 | negative | Given a case of the other team, when any action is tried, then 404 like an unknown id | test `cases of the other team cannot be acted on` (red at Step 2) |
 | S10 | negative | Given a pending case, when approved after the consent ended, after the cutoff, or with the limit used up (the test lowers the desk's `openLimit` in the database, because no route can bring this about), then 422 with the code and every reason; the case stays `PENDING` and its history unchanged; approved the next morning it works | test `an approval is checked at its own moment` (red at Step 2) |
 | S11 | interaction | Given a pending case that fills the desk's limit exactly, when approved, then it is not counted twice (D7) | test `a case does not stand in its own way` (red at Step 2) |
-| S12 | interaction | Given one pending case, when approve, reject and cancel arrive at once, ten times over, then exactly one is 200 and the rest 409, and one event is added; only a cancellation that follows the approval is a second 200, because an approved case can be cancelled | test `only one of two people succeeds` (red at Step 2) |
+| S12 | interaction | Given one pending case, when approve, reject and cancel arrive at once, ten times over, then exactly one is 200 and the rest 409, and one event is added; an approval and a cancellation that met cannot both succeed either | test `only one of two people succeeds` (red at Step 2) |
 | S13 | interaction | Given approvals and creations on one desk at once, when all end, then no deadlock, and the open sum is within the limit | test `approvals and new cases share the limit` (red at Step 2) |
 | S14 (round 0) | negative | Given requests with two faults, when sent, then the earlier check answers. A trader cancelling a colleague's settled case gets 403 `FORBIDDEN`, not 409. Approving a colleague's settled case after the cutoff gets 409, not 422. Approving one's own pending case after the cutoff gets 403 `OWN_CASE`, not 422 | test `the first failed check answers` (red at Step 2) |
 | S15 (round 0) | negative | Given a case or client of the other team, when a person of this team reads the case, acts on it, or uses the client for eligibility or creation, then the 404 is unchanged and one warning has the user id and the requested id. An id that exists nowhere, or is malformed (`case-0001%00`, `%0A`), gives the same 404 and no such warning | test `a refused look at the other team is logged` (red at Step 2), spying on `Logger.prototype.warn` |
@@ -88,3 +88,16 @@ Expected: exit 0, every test S1 to S20 passed; five runs of the races in a row p
 - Who may act follows role, creator and team, in the contract's order (S5–S9, S14, S15).
 - An approval counts only when the trade is still possible (S10, S11, S16), and simultaneous acts leave one
   winner and a kept limit (S12, S13, S17).
+
+## Plan revision
+
+**Problem** (main session): an approved case can be cancelled, so an approval and a cancellation sent at the same moment both succeed, one
+after the other, although `spec/product.md` says that two people who act at the same moment cannot both succeed.
+
+| Id | Kind | Given / When / Then | Proof |
+| --- | --- | --- | --- |
+| S21 | interaction | Given a pending case whose row the test holds locked, when an approval and a cancellation arrive, wait for it (seen in `pg_blocking_pids`) and the test lets go, then exactly one is 200, the other 409 `INVALID_STATE` saying that somebody else has just acted on the case, and one event is added; when the cancellation is sent after the approval was answered, it is 200 | test `an approval and a cancellation that meet do not both succeed` (red at Step 6) |
+
+- [ ] **Step 6: Judge an act by the state its sender could know.** Read the case before the transaction (without a lock), then lock it; when an
+  event was added in between, answer 409. S12 becomes strict again for requests that meet; its loop keeps the ten rounds.
+  Command: `pnpm check`, then the five runs of `case-races` from Verify. Expected: exit 0, `last 0`.
