@@ -35,14 +35,15 @@ clone. What does not hold is fixed here.
 | S6 | negative | Given five scratch changes, one at a time and reverted (a field dropped, a field added, approving answers 201, money without decimals, a role let in), when `check:contract` runs, then it fails each time and names the place | live: `pnpm check:contract; echo $?` → not 0, five times |
 | S7 | interaction | Given a clone in which Adam imported `client-99`, when `pnpm start` runs again, then there are 13 clients; when `pnpm db:reset` runs again, then the 12 of the seed | live: `pnpm check:clone` → `restart keeps data: ok`, `second reset: ok` |
 | S8 | negative | Given the application broken in scratch (the team left out of a query; an approver may decide their own case), one at a time and reverted, when `roles.spec.ts` runs, then it fails | live: `pnpm build && pnpm test:e2e roles; echo $?` → not 0, twice |
-| S9 | negative | Given a matrix that is empty, lacks a sentence of the spec, cites a test that does not exist or has a result other than `passed`, when checked, then it fails and names the row | live: `pnpm check:acceptance; echo $?` → not 0 for each |
+| S9 | negative | Given a matrix that is empty, lacks a bullet or a sentence in a paragraph of the spec, cites a test that does not exist or has a result other than `passed`, when checked, then it fails and names the row | live: `pnpm check:acceptance; echo $?` → not 0 for each |
 
 ## Steps
 
 - [ ] **Step 1: Write the matrix.** Go through `spec/product.md` and `spec/api.md` sentence by sentence. For each
   requirement one row in `docs/acceptance.md`: a quoted fragment of the spec, the exact title of the test or the
   command that proves it, the result. A row without a proof gets a test in this task. `acceptance-check.mjs` reads
-  bullets, numbered rules, table rows and routes of both files and works as S9 says.
+  bullets, numbered rules, table rows, routes and the sentences of the paragraphs of both files. Each must be matched
+  by a quoted fragment or be listed in the matrix as `no requirement`; it fails as S9 says.
   Command: `pnpm check:acceptance`. Expected: it fails and lists what is still missing.
 
 - [ ] **Step 2: Write the two journeys.** `journey.spec.ts` and `roles.spec.ts`, against the application as built.

@@ -29,7 +29,7 @@ components the page tasks build on. After it, a page task touches only its own p
 
   ```ts
   // api.ts: throws ApiFailure for an error answer, NetworkFailure when no answer came
-  // the schema parses the body; a 401 of a signed-in person leads to signing in
+  // the schema parses the body, a 204 being undefined (z.undefined() for signing out); a 401 of a signed-in person leads to signing in
   export function api<T>(path: string, schema: z.ZodType<T>, init?: { method?: string; json?: unknown; csv?: Blob }): Promise<T>;
   export function download(path: string): Promise<{ bytes: ArrayBuffer; fileName: string }>; // same failures
   export class ApiFailure extends Error { readonly status: number; readonly code: string; readonly details: unknown }
@@ -72,7 +72,7 @@ Clients, Import. `/` leads to `/cases`. A route the role may not use shows `not-
 | S8 | happy | Given widths of 390 and 1280 px in light and dark, when sign-in and frame are shown, then nothing scrolls sideways and axe finds no violation | test `sign-in and frame are accessible at both widths` (red at Step 2) |
 | S9 | happy | Given each reason code and a desk of the seed, when put into words, then the sentence has the desk's number, currency or time and no code | test `every reason has words` (red at Step 2) |
 | S10 | interaction | Given `test:api` and `test:e2e` started at the same moment, when both end, then both pass | live: `pnpm check` → exit 0 |
-| S11 | negative | Given an answer that is not JSON, lacks a field, or is an HTML page of a proxy, when read, then a failure with words, not a crash; the team names equal those of the seed | test `an answer of another shape is a failure` (red at Step 2) |
+| S11 | negative | Given an answer that is not JSON, lacks a field, or is an HTML page of a proxy, when read, then a failure with words, not a crash; a 204 to signing out is a success; the team names equal those of the seed | test `an answer of another shape is a failure` (red at Step 2) |
 
 ## Steps
 

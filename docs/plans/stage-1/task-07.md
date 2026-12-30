@@ -103,7 +103,7 @@ the actions use.
 ```bash
 pnpm check
 pnpm test:api eligibility case-creation
-for i in 1 2 3 4 5; do pnpm test:api case-concurrency || break; done; echo "last $?"
+ok=0; for i in 1 2 3 4 5; do pnpm test:api case-concurrency || { ok=1; break; }; done; echo "last $ok"; test "$ok" -eq 0
 ```
 
 Expected: exit 0, every test S1 to S13 passed; five runs of the concurrency tests in a row pass, `last 0`.

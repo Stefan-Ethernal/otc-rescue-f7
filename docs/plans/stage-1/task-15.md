@@ -9,7 +9,7 @@ missing. `REPORT.md` is written last, after everything else is on `main`.
 **Touches:**
 
 - Create: `REPORT.md`, `docs/architecture.md`
-- Modify: `DECISIONS.md`, `README.md`, `CLAUDE.md`, `.env.example` (only if a variable is missing)
+- Modify: `docs/plans/stage-1/deviations/*.md` (the marks of Step 1), `DECISIONS.md`, `README.md`, `CLAUDE.md`, `.env.example` (only if a variable is missing)
 
 **Interfaces:**
 
@@ -37,13 +37,14 @@ the clock; where a new rule, route, field or screen goes; how the schema is chan
 ## Steps
 
 - [ ] **Step 1: Bring the decisions up to date.** Read every `deviations/task-NN.md`; fold what shapes the product or the
-  code into `DECISIONS.md`, correct the decisions of task 01 that turned out otherwise, and end every bullet with
+  code into `DECISIONS.md`, correct the decisions of task 01 that turned out otherwise, and end every bullet (one
+  physical line each) with
   `[folded: <heading of DECISIONS.md>]` or `[process only]`.
   Command: `grep -hE '^- ' docs/plans/stage-1/deviations/*.md | grep -vE '\[(folded: .+|process only)\]$'`.
   Expected: no output.
 
 - [ ] **Step 2: Write the architecture and refresh `README.md` and `CLAUDE.md`.** Load `core:clear-writing`. Every command in
-  them is run once as written.
+  them is run once as written, and every path is written from the root of the repository (`.claude/ethernal.json`).
   Command: `pnpm check:fast`. Expected: exit 0.
 
 - [ ] **Step 3: Run everything once more on the merged state.** `git fetch origin && git merge origin/main`, commit, then
@@ -74,8 +75,8 @@ the clock; where a new rule, route, field or screen goes; how the schema is chan
 ```bash
 test "$(tail -n 1 REPORT.md)" = "STATUS: STAGE 1 DONE" && echo last-line-ok
 docs="README.md CLAUDE.md REPORT.md docs/architecture.md"
-grep -ohE '(^|`|&& |; |\$ )pnpm [a-z][a-z0-9:-]*' $docs | sed 's/.*pnpm //' | sort -u | tee /tmp/otc-commands | while read -r s; do case "$s" in install|exec|dlx) ;; *) node -e "process.exit(require('./package.json').scripts['$s']?0:1)" || echo "missing script $s";; esac; done
-grep -ohE '`((apps|packages|e2e|spec|docs|scripts)/[^` *{<]+|[A-Za-z.-]+\.(md|json|yaml))`' $docs | tr -d '`' | sort -u | tee /tmp/otc-paths | while read -r p; do test -e "$p" || echo "missing path $p"; done
+grep -ohE '(^|`|&& |; |\$ )([A-Z_]+=[^ ]+ )*pnpm [a-z][a-z0-9:-]*' $docs | sed 's/.*pnpm //' | sort -u | tee /tmp/otc-commands | while read -r s; do case "$s" in install|exec|dlx) ;; *) node -e "process.exit(require('./package.json').scripts['$s']?0:1)" || echo "missing script $s";; esac; done
+grep -ohE '`((apps|packages|e2e|spec|docs|scripts|\.claude|\.github)/[^` *{<]+|[A-Za-z.-]+\.(md|json|yaml))`' $docs | tr -d '`' | sort -u | tee /tmp/otc-paths | while read -r p; do test -e "$p" || echo "missing path $p"; done
 test -s /tmp/otc-commands && test -s /tmp/otc-paths && echo candidates-ok
 ```
 

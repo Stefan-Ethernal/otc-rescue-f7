@@ -67,7 +67,7 @@ that an approval is still possible. Of two people who act at the same moment, on
 ```bash
 pnpm check
 pnpm test:api case-actions
-for i in 1 2 3 4 5; do pnpm test:api case-races || break; done; echo "last $?"
+ok=0; for i in 1 2 3 4 5; do pnpm test:api case-races || { ok=1; break; }; done; echo "last $ok"; test "$ok" -eq 0
 ```
 
 Expected: exit 0, every test S1 to S13 passed; five runs of the races in a row pass, `last 0`.

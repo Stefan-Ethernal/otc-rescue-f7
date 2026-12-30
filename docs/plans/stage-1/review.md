@@ -72,5 +72,5 @@ nobody is available and a plan may not run on `disagree`.
 ## Execution deviations
 
 Not kept here: each task's deviations live in `deviations/task-NN.md` (heading `# Task NN
-deviations`, one `- <deviation>. Why: <why>. Approved by: <who>.` bullet each), written by the
+deviations`, one `- <deviation>. Why: <why>. Approved by: <who>.` bullet each, on one physical line), written by the
 executing session, so parallel tasks do not conflict.

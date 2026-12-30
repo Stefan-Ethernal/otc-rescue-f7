@@ -24,7 +24,7 @@ the tasks of the next wave fill, so that they do not touch the same file.
 
 - Consumes: `DbService`, `seedDatabase`, `createTestDatabase`, `verifyPassword`, `hashPassword` (02),
   `isLocked` (03), `readConfig`, `configureApp` (01).
-- Produces: `ApiError`, the request decorators, `text(max)`, `queryValue(schema)`, `startTestApp()`, the module slots, as in the
+- Produces: `ApiError`, the request decorators, `text(max)`, `queryValue(schema)`, `startTestApp(options?)`, the module slots, as in the
   index. With `queryValue` a missing or empty parameter becomes `undefined`, a repeated one is invalid (D5). `TestApp.as(userId, asOf?)` signs that seed user in and returns a
   supertest agent whose requests carry `X-As-Of`; the default is the index's test time.
 

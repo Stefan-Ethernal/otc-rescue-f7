@@ -65,12 +65,12 @@ phone that opens the application over plain HTTP.
 
 - [ ] **Step 4: Implement the choice of a desk.** The two groups in the order of the answer; the cheapest is
   marked in words. Reasons with `reasonWords`, one per line. The time of the check is shown.
-  Command: `pnpm test:unit new-request`. Expected: the tests of S7, S9, S10, S11 pass.
+  Command: `pnpm test:unit new-request`. Expected: the tests of S9, S10 and S11 pass.
 
 - [ ] **Step 5: Implement the confirmation.** Everything the case will hold, in one place, with the button that
   names the act (`Create the case`). An outstanding answer offers
   `Try again`, which is safe and says so.
-  Command: `pnpm test:unit draft && pnpm build && pnpm test:e2e new-request`. Expected: pass.
+  Command: `pnpm test:unit draft new-request && pnpm build && pnpm test:e2e new-request`. Expected: pass.
 
 - [ ] **Step 6: Look at it.** Load `react:a11y-audit`. Screenshots of each step and state at both widths and schemes
   in a `mktemp -d` directory; fix what looks unfinished. Command: `pnpm check`. Expected: exit 0.
