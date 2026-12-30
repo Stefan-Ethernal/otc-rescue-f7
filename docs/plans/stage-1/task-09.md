@@ -111,6 +111,6 @@ after the other, although `spec/product.md` says that two people who act at the 
 | S24 | interaction | Given one person whose two cancellations meet, then one 200, one 409 whose message starts "You have just acted on this case" | test `a double click is told as one` (red at Step 7 with the fixed text) |
 | S25 | negative | Given a trader and an approver whose team was taken away in the database, when they read a case or act on it, then 500 and no case, never every team's | test `a person without a team sees no case` (red at Step 7) |
 
-- [ ] **Step 7: Close them.** One function turns a `User` into the team that `CaseStore` filters by: an administrator's is every team, anybody
+- [x] **Step 7: Close them.** One function turns a `User` into the team that `CaseStore` filters by: an administrator's is every team, anybody
   else without a team is an error (as in `clients.service.ts`); `cases.controller.ts` and `case-actions.service.ts` use it.
   Command: `pnpm check`, then the five runs of `case-races` from Verify. Expected: exit 0, `last 0`.
