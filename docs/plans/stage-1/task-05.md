@@ -149,3 +149,39 @@ Workflow section says; its blockers and majors are fixed before the PR is ready.
 - Each role sees its own application, and is told about the rest (S4, S5, S16, S20); nothing leaks to the next person (S7, S12, S13).
 - Errors say what to do (S3, S9, S11, S14, S18, S19, S21), both suites run side by side (S10), and the frame is accessible in both widths and schemes (S8).
 - The UX review ran on real screens and has no open blocker or major.
+
+## Plan revision
+
+**Problem** (code, security and UX review of round 1). Paths are under `apps/web/src/`.
+
+| Id | Kind | Given / When / Then | Proof |
+| --- | --- | --- | --- |
+| S22 | negative | Given Nora in two tabs, when she signs out in one, also while `/api/session` does not answer the other, then the other at once shows "You are signed out.", no name and nothing she loaded, and signing in there does not lead to her page; when Sami signs in in one, the other shows nothing until the server has answered | test `signing out reaches every tab` (Playwright, red at Step 8) |
+| S23 | negative | Given a page that throws, when shown, then it says so and offers to reload; when the person then follows a link, also to the same path with another query, then the page works again | test `a page that broke recovers on navigation` (red at Step 8) |
+| S24 | negative | Given a request that hangs, when its time is over, then it is not repeated; one that failed to connect is repeated twice | test `a hanging request is not repeated` (red at Step 8) |
+| S25 | interaction | Given an open page whose session ends by time, when a minute has passed, then it leads to signing in without a touch | test `an unattended page signs itself out` (red at Step 8) |
+| S26 | interaction | Given a list with pages, when the page changes, then the heading has the focus and is in view; when only a filter changes, the focus stays | test `turning the page leads to its top` (red at Step 8) |
+| S27 | negative | Given the built application, when pages load, then no `securitypolicyviolation` is raised | extended smoke test (red at Step 8) |
+
+- [ ] **Step 8: Close the gaps.** Tests first, then:
+  - `lib/session.tsx`: a `BroadcastChannel` without personal data tells the other tabs of a sign-out (they become `left`, without
+    asking) and of a sign-in (they reset the session query); the session is asked for again every minute, also in the
+    background, and on a new `pathname`, not on every `location.key`.
+  - `frame.tsx`: the error boundary clears itself when `location.key` changes (a prop, not its React key). After a
+    `NetworkFailure` the failed sign-out is titled "Signing out was not confirmed" and says not to leave the computer before
+    "You are signed out." is there; after a 500 the present title stays (S12). On the phone the current place has a mark
+    besides its colour, and the role line wraps instead of being cut at 320 px. The administrator's place is named "Import clients".
+  - `lib/api.ts`: `NetworkFailure` has `timedOut: boolean`; `isRefusal(error: unknown): boolean` is true only when the API's own
+    error body with a status of 400 to 499 was read, and the comment of `ApiFailure` says that `UNREADABLE_ANSWER` proves nothing.
+  - `lib/shapes.ts` (or the entry): `z.config({ jitless: true })` before the first schema parses.
+  - `ui/page.tsx`: `focusKey?: string | number`, which focuses the heading again when it changes; `ui/pagination.tsx` names it.
+  - `ui/notice.tsx`: `info` and `success` are read out although they arrive filled: one permanent `role="status"` region in the
+    frame and on the sign-in page takes their text; `Notice` takes `ref` and `tabIndex`.
+  - `pages/sign-in.tsx`: a locked address is titled "This address is locked" and says that after 5 wrong passwords it stays locked
+    for 15 minutes, counted from the fifth, and that until then the right password is refused too. One line below the button in every state: "Forgot
+    your password or need an account? Ask the person who looks after OTC Rescue at your firm." With a `returnTo` other than
+    `/cases`, a notice says "Sign in to open the page you were sent." A button shows and hides the password (`aria-pressed`,
+    44 px on a phone). A field's error goes as soon as it has a value.
+  - `pages/not-found.tsx`: traders and approvers are told of the cases of their team, an administrator of every case.
+
+  Command: `pnpm check`. Expected: exit 0.
