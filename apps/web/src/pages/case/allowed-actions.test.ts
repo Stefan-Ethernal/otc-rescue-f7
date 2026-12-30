@@ -1,0 +1,65 @@
+import type { Case, CaseStatus, Role, User } from '@otc/contract';
+import { describe, expect, it } from 'vitest';
+import { allowedActions, type CaseAction, whyNot } from './allowed-actions';
+
+function person(id: string, role: Role): User {
+  const teamId = role === 'ADMIN' ? null : 'team-north';
+  return { id, name: id, email: `${id}@otc.example`, role, teamId };
+}
+
+function caseOf(creator: string, status: CaseStatus): Case {
+  return {
+    id: 'case-0001',
+    status,
+    teamId: 'team-north',
+    clientId: 'client-03',
+    clientName: 'Copperfield Assets',
+    side: 'BUY',
+    asset: 'BTC',
+    currency: 'EUR',
+    amount: '600000.00',
+    deskId: 'desk-quarry',
+    deskName: 'Quarry Lane Markets',
+    feePct: '0.40',
+    feeAmount: '2400.00',
+    createdAt: '2027-03-10T09:00:00.000Z',
+    createdBy: { id: creator, name: creator },
+    events: [],
+  };
+}
+
+const own = 'Me';
+const other = 'Nora';
+
+describe('only possible actions are offered', () => {
+  it.each<[Role, string, CaseStatus, CaseAction[], RegExp]>([
+    ['TRADER', own, 'PENDING', ['cancel'], /^An approver of team North/],
+    ['TRADER', other, 'PENDING', [], /approver of team North.*Only Nora.*can cancel/],
+    ['TRADER', own, 'APPROVED', ['settle', 'cancel'], /^nobody else$/],
+    ['TRADER', other, 'APPROVED', ['settle'], /^Only Nora.*can cancel/],
+    ['APPROVER', own, 'PENDING', ['cancel'], /another approver of team North/],
+    ['APPROVER', other, 'PENDING', ['approve', 'reject', 'cancel'], /^nobody else$/],
+    ['APPROVER', own, 'APPROVED', ['settle', 'cancel'], /^nobody else$/],
+    ['APPROVER', other, 'APPROVED', ['settle', 'cancel'], /^nobody else$/],
+    ['ADMIN', other, 'PENDING', [], /only look.*approver of team North/],
+    ['ADMIN', other, 'APPROVED', [], /only look.*trader or an approver of team North/],
+  ])('%s, case of %s, %s', (role, creator, status, actions, sentence) => {
+    const user = person(own, role);
+    const c = caseOf(creator, status);
+    expect(allowedActions(user, c)).toEqual(actions);
+    expect(whyNot(user, c) ?? 'nobody else').toMatch(sentence);
+  });
+
+  it.each<CaseStatus>(['REJECTED', 'SETTLED', 'CANCELLED'])(
+    '%s is final for everybody',
+    (status) => {
+      for (const role of ['TRADER', 'APPROVER', 'ADMIN'] as const) {
+        for (const creator of [own, other]) {
+          const c = caseOf(creator, status);
+          expect(allowedActions(person(own, role), c)).toEqual([]);
+          expect(whyNot(person(own, role), c)).toBeNull();
+        }
+      }
+    },
+  );
+});

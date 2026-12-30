@@ -2,6 +2,7 @@ import type { Role, User } from '@otc/contract';
 import { Component, type ReactNode, Suspense, useState } from 'react';
 import { Link, Navigate, Outlet, useLocation } from 'react-router';
 import { isUnanswered } from './lib/api';
+import { usePendingCases } from './lib/queries';
 import { signInAddress } from './lib/return-to';
 import { SignedIn, useSession, useSessionState } from './lib/session';
 import { failureWords, roleWords, teamName } from './lib/words';
@@ -241,11 +242,29 @@ function Navigation({ role }: { role: Role }) {
                   <path d={icon} />
                 </svg>
                 {label}
+                {to === '/approvals' && <WaitingCount />}
               </Link>
             </li>
           ))}
       </ul>
     </nav>
+  );
+}
+
+/** How many cases wait for this approver. Nothing while that is unknown, and nothing instead of 0. */
+function WaitingCount() {
+  const { user } = useSession();
+  const { data = [] } = usePendingCases();
+  const count = data.filter(({ createdBy }) => createdBy.id !== user.id).length;
+  if (count === 0) return null;
+  return (
+    <>
+      {' ' /* between the words of the link's name; it takes no room on the screen */}
+      <span className="rounded-full bg-accent px-1.5 text-xs leading-5 font-semibold text-on-accent tabular-nums max-lg:absolute max-lg:top-1.5 max-lg:left-1/2 max-lg:ml-1.5">
+        {`${count} `}
+        <span className="sr-only">waiting for your decision</span>
+      </span>
+    </>
   );
 }
 

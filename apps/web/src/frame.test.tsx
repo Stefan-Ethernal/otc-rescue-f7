@@ -46,6 +46,80 @@ describe('each role sees its own navigation', () => {
   });
 });
 
+/** Pending cases by their number and creator, as the API lists them. */
+function pendingCases(...creators: User[]) {
+  const items = creators.map(({ id, name }, index) => ({
+    id: `case-000${index + 1}`,
+    status: 'PENDING',
+    teamId: 'team-north',
+    clientId: 'client-03',
+    clientName: 'Copperfield Assets',
+    side: 'BUY',
+    asset: 'BTC',
+    currency: 'EUR',
+    amount: '600000.00',
+    deskId: 'desk-quarry',
+    deskName: 'Quarry Lane Markets',
+    feePct: '0.40',
+    feeAmount: '2400.00',
+    createdAt: '2027-03-10T09:00:00.000Z',
+    createdBy: { id, name },
+  }));
+  return http.get('/api/cases', () =>
+    HttpResponse.json({ items, total: items.length, page: 1, pageSize: 100 }),
+  );
+}
+
+describe('the navigation counts what waits', () => {
+  it('without her own cases, and the name of the link says what the number means', async () => {
+    server.use(sessionOf(nadia), pendingCases(nora, nadia, nora));
+    render(<App />);
+    expect(
+      await screen.findByRole('link', { name: 'Approvals 2 waiting for your decision' }),
+    ).toBeVisible();
+  });
+
+  it.each([nora, adam])('nobody else is asked to decide: $name', async (person) => {
+    const asked = vi.fn<() => void>();
+    server.use(
+      sessionOf(person),
+      http.get('/api/cases', () => {
+        asked();
+        return refusal(500, 'INTERNAL_ERROR');
+      }),
+    );
+    render(<App />);
+    await screen.findByRole('navigation', { name: 'Main' });
+    await userEvent.click(screen.getByRole('link', { name: 'Cases' }));
+    expect(screen.queryByRole('link', { name: /Approvals/ })).not.toBeInTheDocument();
+    expect(asked).not.toHaveBeenCalled();
+  });
+});
+
+describe('the navigation works without the count', () => {
+  it.each([
+    ['nothing waits', pendingCases()],
+    ['only her own case waits', pendingCases(nadia)],
+    ['the count cannot be loaded', http.get('/api/cases', () => refusal(500, 'INTERNAL_ERROR'))],
+  ])('%s', async (_name, answer) => {
+    server.use(sessionOf(nadia), answer);
+    const fetch = vi.spyOn(globalThis, 'fetch');
+    render(<App />);
+    const link = await screen.findByRole('link', { name: 'Approvals' });
+    await waitFor(() =>
+      expect(fetch).toHaveBeenCalledWith(
+        expect.stringContaining('status=PENDING'),
+        expect.anything(),
+      ),
+    );
+    await act(() => Promise.allSettled(fetch.mock.results.map(({ value }) => value as unknown)));
+    expect(link).toHaveAccessibleName('Approvals');
+    await userEvent.click(link);
+    expect(await screen.findByRole('heading', { level: 1, name: 'Approvals' })).toBeVisible();
+    expect(screen.getByRole('link', { name: 'Approvals' })).toBeVisible();
+  });
+});
+
 describe('signing out tells the truth', () => {
   it('a session that is already over is signed out like any other', async () => {
     server.use(
@@ -106,16 +180,18 @@ describe('signing out tells the truth', () => {
   });
 
   it.each([
-    ['signed-out', null, 'Sign in'],
-    ['signed-in', sami, 'Cases'],
-  ])('a sign-out that fails late brings nobody back: %s', async (news, person, title) => {
+    ['no answer', 'signed-out', null, 'Sign in', () => HttpResponse.error()],
+    ['no answer', 'signed-in', sami, 'Cases', () => HttpResponse.error()],
+    ['a 401', 'signed-in', sami, 'Cases', () => notSignedIn()],
+  ])('a sign-out that fails late brings nobody back: %s, %s', async (...row) => {
+    const [_failure, news, person, title, answer] = row;
     let fail: () => void = () => undefined;
     const failed = new Promise<void>((resolve) => (fail = resolve));
     server.use(
       sessionOf(nora),
       http.delete('/api/session', async () => {
         await failed;
-        return HttpResponse.error();
+        return answer();
       }),
     );
     const fetch = vi.spyOn(globalThis, 'fetch');
@@ -125,15 +201,20 @@ describe('signing out tells the truth', () => {
 
     // Without a person the server stays out of reach, so nothing puts a wrong name right again.
     server.use(person ? sessionOf(person) : http.get('/api/session', () => HttpResponse.error()));
-    openOtherTab().postMessage(news);
+    const otherTab = openOtherTab();
+    const heard = vi.fn<(news: unknown) => void>();
+    otherTab.onmessage = ({ data }: MessageEvent<unknown>) => heard(data);
+    otherTab.postMessage(news);
     await waitFor(() => expect(screen.queryByText('Nora Lind')).not.toBeInTheDocument());
     expect(await screen.findByRole('heading', { level: 1, name: title })).toBeVisible();
 
     await act(async () => {
       fail();
-      await expect(signingOut).rejects.toBeInstanceOf(Error);
+      await Promise.allSettled([signingOut]);
     });
+    await new Promise((resolve) => setTimeout(resolve)); // for the body of an answer
     await userEvent.tab(); // whatever the failure leads to has happened by then
+    expect(heard).not.toHaveBeenCalled();
     expect(screen.queryByText('Nora Lind')).not.toBeInTheDocument();
     expect(screen.getByRole('heading', { level: 1, name: title })).toBeVisible();
   });

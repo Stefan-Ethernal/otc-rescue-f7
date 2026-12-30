@@ -43,9 +43,17 @@ export function sessionOf(user: User | null) {
   return http.get('/api/session', () => (user ? HttpResponse.json(user) : notSignedIn()));
 }
 
-/** A server on the network of a test file; a request without a handler fails the test. */
+/** The frame asks for the pending cases of every approver, whatever the test is about. */
+const noPendingCases = http.get('/api/cases', () =>
+  HttpResponse.json({ items: [], total: 0, page: 1, pageSize: 100 }),
+);
+
+/**
+ * A server on the network of a test file; a request without a handler fails the test. No case is
+ * pending unless a test says otherwise.
+ */
 export function startTestServer() {
-  const server = setupServer();
+  const server = setupServer(noPendingCases);
   beforeAll(() => server.listen({ onUnhandledFrame: 'error' }));
   afterEach(() => server.resetHandlers());
   afterAll(() => server.close());

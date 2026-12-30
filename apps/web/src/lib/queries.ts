@@ -1,7 +1,8 @@
-import type { Client, Desk } from '@otc/contract';
+import type { CasePage, CaseSummary, Client, Desk } from '@otc/contract';
 import { QueryClient, useQuery, type UseQueryResult } from '@tanstack/react-query';
+import { useEffect } from 'react';
 import { api, NetworkFailure } from './api';
-import { clientsShape, desksShape } from './shapes';
+import { casePageShape, clientsShape, desksShape } from './shapes';
 
 const MAX_REPEATS = 2;
 
@@ -29,4 +30,63 @@ export function useDesks(): UseQueryResult<Desk[]> {
 
 export function useClients(): UseQueryResult<Client[]> {
   return useQuery({ queryKey: ['clients'], queryFn: () => api('/api/clients', clientsShape) });
+}
+
+/**
+ * Loads again when the window gets the focus. TanStack Query does so only when the page becomes
+ * visible, so moving between two windows beside each other would show nothing new.
+ */
+export function useReloadOnFocus(refetch: UseQueryResult['refetch']): void {
+  useEffect(() => {
+    const reload = () => void refetch({ cancelRefetch: false });
+    window.addEventListener('focus', reload);
+    return () => window.removeEventListener('focus', reload);
+  }, [refetch]);
+}
+
+export const pendingCasesKey = ['cases', 'pending'];
+
+/** The most that the API gives at once. */
+const PAGE_SIZE = 100;
+const MAX_READINGS = 3;
+const COUNT_AGAIN_MS = 60_000;
+
+/** Every pending case the approver may see, the oldest first. */
+export function usePendingCases(): UseQueryResult<CaseSummary[]> {
+  const query = useQuery({
+    queryKey: pendingCasesKey,
+    queryFn: loadPendingCases,
+    refetchInterval: COUNT_AGAIN_MS,
+  });
+  useReloadOnFocus(query.refetch);
+  return query;
+}
+
+async function loadPendingCases(): Promise<CaseSummary[]> {
+  let cases = new Map<string, CaseSummary>();
+  // A case that comes or goes between two pages moves the others, so one could be missing.
+  for (let reading = 1; reading <= MAX_READINGS; reading += 1) {
+    const { items, isWhole } = await readPendingCases();
+    cases = items;
+    if (isWhole) break;
+  }
+  return [...cases.values()].toReversed(); // the API gives the newest first
+}
+
+/** Reads one page after the other. It is whole when nothing changed meanwhile. */
+async function readPendingCases(): Promise<{ items: Map<string, CaseSummary>; isWhole: boolean }> {
+  const items = new Map<string, CaseSummary>();
+  const totals = new Set<number>();
+  let page: CasePage;
+  let number = 1;
+  do {
+    page = await api(
+      `/api/cases?status=PENDING&pageSize=${PAGE_SIZE}&page=${number}`,
+      casePageShape,
+    );
+    for (const item of page.items) items.set(item.id, item);
+    totals.add(page.total);
+    number += 1;
+  } while (page.items.length === PAGE_SIZE);
+  return { items, isWhole: totals.size === 1 && items.size === page.total };
 }
