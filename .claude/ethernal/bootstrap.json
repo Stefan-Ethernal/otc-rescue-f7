@@ -1,0 +1,95 @@
+{
+  "schemaVersion": 1,
+  "renderedWith": "0.18.1",
+  "answers": {
+    "tier": "full",
+    "plugins": [
+      "typescript",
+      "nestjs",
+      "react",
+      "sql"
+    ],
+    "superpowers": false,
+    "marketplace": "github",
+    "profile": "standard",
+    "gateFast": null,
+    "gateFull": null,
+    "gateFastQuiet": null,
+    "gateFullQuiet": null,
+    "sourceGlobs": [],
+    "onEdit": [],
+    "requiredChecks": [
+      "ci-ok",
+      "pr-title"
+    ],
+    "authGlobs": [
+      "**/auth/**",
+      "**/*auth*",
+      "**/*session*",
+      "**/*sign-in*",
+      "**/*signin*",
+      "**/*login*",
+      "**/*password*",
+      "**/*guard*",
+      "**/*permission*",
+      "**/*role*",
+      "**/*access*",
+      "**/*import*"
+    ],
+    "merge": "auto",
+    "signedCommits": false,
+    "delivery": "pr",
+    "deliveryBranch": "new",
+    "issues": {
+      "trackers": [
+        "github"
+      ],
+      "jiraKeys": []
+    },
+    "protectedBranches": [
+      "main"
+    ],
+    "commitScopes": [],
+    "model": "default",
+    "effort": "default",
+    "mcp": false,
+    "stackPlanned": {
+      "frontend": "react",
+      "backend": "NestJS",
+      "database": null,
+      "testing": null,
+      "orm": null,
+      "language": "typescript",
+      "kind": "service",
+      "router": null,
+      "migrations": null
+    },
+    "layout": "workspace",
+    "packageManager": "pnpm",
+    "gitHook": false,
+    "ciGate": true,
+    "dependabot": false,
+    "secretsHygiene": true,
+    "release": "none",
+    "releaseTriggers": [
+      "release-please",
+      "tag",
+      "dispatch"
+    ],
+    "releaseBranches": [
+      "main"
+    ],
+    "dockerRegistries": [
+      "ghcr"
+    ],
+    "dockerPlatforms": [
+      "linux/amd64",
+      "linux/arm64"
+    ],
+    "dockerImage": "example/otc-rescue",
+    "cosign": false,
+    "journal": true,
+    "records": false,
+    "manual": false
+  }
+}

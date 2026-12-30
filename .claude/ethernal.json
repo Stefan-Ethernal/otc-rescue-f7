@@ -1,0 +1,33 @@
+{
+  "schemaVersion": 1,
+  "authGlobs": [
+    "**/auth/**",
+    "**/*auth*",
+    "**/*session*",
+    "**/*sign-in*",
+    "**/*signin*",
+    "**/*login*",
+    "**/*password*",
+    "**/*guard*",
+    "**/*permission*",
+    "**/*role*",
+    "**/*access*",
+    "**/*import*"
+  ],
+  "protectedBranches": [
+    "main"
+  ],
+  "requiredChecks": [
+    "ci-ok",
+    "pr-title"
+  ],
+  "issues": {
+    "trackers": [
+      "github"
+    ],
+    "jiraKeys": []
+  },
+  "models": {
+    "preset": "strong"
+  }
+}
