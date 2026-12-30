@@ -18,3 +18,4 @@
 - Decided (class 4): "Next: n cases wait for your decision" appears only after the person's own approval or rejection, and leaves out the case just decided. Evidence: Step 8; the list may be stale. Undo: `NextToDecide` in `case.tsx`.
 - Decided (class 4): if any refusal reason does not pass by itself (such as no agreement), only rejecting is suggested. Evidence: waiting would not help. Undo: `nextStepWords` in `action-dialog.tsx`.
 - Decided (class 4): the link's hidden text is "number of cases not known". Evidence: Step 8 leaves the wording open. Undo: `WaitingCount` in `frame.tsx`.
+- Decided (class 4): a component test may take 20 seconds. Evidence: with every suite running side by side, tests of finished pages hit the limit of 5 seconds and passed alone. Undo: the default in `vite.config.ts`.
