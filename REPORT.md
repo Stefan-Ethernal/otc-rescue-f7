@@ -1,7 +1,7 @@
 # Report: stage 1
 
 OTC Rescue is finished as `spec/product.md` describes it. All four parts of the verification below passed on
-30 December 2026, on commit `@COMMIT@`; the commits after it change documents only.
+30 December 2026, on commit `f9b43f2` of pull request 16; later commits change documents only.
 
 ## What was built
 
@@ -38,6 +38,9 @@ variables; only `DATABASE_URL` is required. `README.md` says what to do before r
 
 ## How to run the tests
 
+The user of `DATABASE_URL` needs the right to create databases. `pnpm check:contract` and `pnpm check:clone` also need
+`psql`, and the second one `curl` and a free port 3000.
+
 | Command                 | What it proves                                                                            | Time here        |
 | ----------------------- | ----------------------------------------------------------------------------------------- | ---------------- |
 | `pnpm check`            | build, lint, types, unit tests with coverage, API tests on a real database, browser tests | about 4 minutes  |
@@ -50,7 +53,16 @@ these for each pull request and for `main`.
 
 ## What was verified
 
-@RESULTS@
+| Check                   | Result                                                                                      |
+| ----------------------- | ------------------------------------------------------------------------------------------- |
+| `pnpm check`            | passed in 3.9 minutes: 505 unit tests (175 API, 330 pages), 128 API tests, 88 browser tests |
+| `pnpm check:contract`   | passed in 12 seconds: 15 routes, 11 error codes                                             |
+| `pnpm check:clone`      | passed in 21 seconds, 10 of them to the first answer                                        |
+| `pnpm check:acceptance` | passed: 126 parts of the specification in 82 rows                                           |
+
+The roles were tested as nine people. Over the API each sees exactly the clients and cases of their team. On the
+screen the five that stand for the roles and teams opened every page, and a trader, an approver and an administrator
+were offered exactly the actions that the product allows them.
 
 Each change was also reviewed for its code and, where it touched security, by a second reviewer; the finished
 application had a security review of the whole, without a finding above "low". These reviewers were AI agents,

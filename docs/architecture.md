@@ -39,7 +39,8 @@ is how the tests meet closed desks and ended consents.
 ## Locks
 
 A transaction that changes something locks rows in one order: case, desk, client. The import locks clients by
-their id. Two transactions therefore never wait for each other in a circle, and a desk's limit cannot be
+their id, after an advisory lock that lets one import run at a time. Signing in takes an advisory lock per email
+address and none of the others. Two transactions therefore never wait for each other in a circle, and a desk's limit cannot be
 exceeded by two requests at once. A change that needs a further lock has to find its place in this order.
 
 A repeated request to create a case is recognized by its `requestId` and gets the case that exists.
@@ -50,7 +51,7 @@ A repeated request to create a case is recognized by its `requestId` and gets th
 | --- | --- |
 | a rule for desks | `apps/api/src/domain/desk-rules.ts`, its code in `packages/contract/`, its words in `apps/web/src/lib/words.ts` |
 | a route | a controller of its subject, with the roles that may use it; a row in the contract check |
-| a query for clients or cases | through the function that limits it to the reader's team (`DECISIONS.md`, D16) |
+| a query for clients or cases | limited to the reader's team (`DECISIONS.md`, D16) as `teamSeenBy` in `apps/api/src/cases/case-store.ts` and `visibleTo` in `apps/api/src/cases/case-list-query.ts` and `apps/api/src/clients/clients.service.ts` do it |
 | a field of the JSON | the Zod schema or the service, `packages/contract/`, `apps/web/src/lib/shapes.ts`, `scripts/contract-check.ts` |
 | a page | `apps/web/src/pages/`, its address in `apps/web/src/routes.tsx` |
 | a column or a table | `apps/api/src/prisma/contract.prisma`, then `pnpm db:plan`; the README has the steps |

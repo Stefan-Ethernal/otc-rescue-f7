@@ -17,18 +17,18 @@ and a case follows it until it is settled. `spec/product.md` says what it does a
 - `apps/api/`: the NestJS service; `src/configure-app.ts` holds the security headers and serves the
   build of `apps/web`, `src/config.ts` reads the environment;
   `src/db/` holds the client, the seed and the passwords
-- `apps/api/src/prisma/`: `contract.prisma` is the schema; `contract.json` and `contract.d.ts` are
+- `apps/api/src/prisma/`: `contract.prisma` is the schema; `apps/api/src/prisma/contract.json` and its `contract.d.ts` are
   emitted from it. `apps/api/migrations/`: planned by Prisma, never edited once merged
 - `apps/web/`: the React application
 - `packages/contract/`: the types of the API's JSON, without runtime code
 - `e2e/`: Playwright tests; `support/app.ts` starts one server per worker
 - `DECISIONS.md`: what the specification leaves open, and how it was settled
 - `.github/`: GitHub workflows, the ruleset and the PR template
-- `docs/`: `architecture.md`, `acceptance.md` (the proof for each sentence of `spec/`), the brief and the plan
+- `docs/`: `docs/architecture.md`, `docs/acceptance.md` (the proof for each sentence of `spec/`), the brief and the plan
 - `scripts/`: the three checks from outside, see Commands
 - `REPORT.md`: what was built, how it was verified and what is missing
 - `spec/`: the product, the contract of its API and the seed data; never edited
-- `.claude/`: Claude Code settings, the core plugin's `ethernal.json`, `rules/`
+- `.claude/`: Claude Code settings, the core plugin's `.claude/ethernal.json`, `rules/`
 
 ## Commands
 
@@ -47,7 +47,8 @@ and a case follows it until it is settled. `spec/product.md` says what it does a
 
 - `pnpm check:acceptance`: each sentence of `spec/` has a test that exists; run it after renaming a test
 - `pnpm check:contract`: calls every route and compares it with `spec/api.md`
-- `pnpm check:clone`: the README's three commands in a fresh clone; commit first, port 3000 must be free
+- `pnpm check:clone`: the README's three commands in a fresh clone; commit first, port 3000 must be free;
+  needs `psql` and `curl`, the contract check only `psql`
 
 ## Verification
 

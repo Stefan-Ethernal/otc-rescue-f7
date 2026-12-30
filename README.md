@@ -76,6 +76,9 @@ The API tests create databases of their own beside the one in `DATABASE_URL`, an
 user of `DATABASE_URL` needs the right to create databases for that, and only for running the tests; the data
 of that database is never touched.
 
+`pnpm check:contract` and `pnpm check:clone` create databases of their own in the same way. Both need `psql`, and
+`pnpm check:clone` also needs `curl`.
+
 The browser tests need Chromium once: `pnpm --filter @otc/e2e exec playwright install chromium`.
 
 One suite or one file, with the path as seen from its package:
