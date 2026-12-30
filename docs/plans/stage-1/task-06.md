@@ -46,23 +46,23 @@ sees the clients they may see, and an administrator's file is taken whole or not
 
 ## Steps
 
-- [ ] **Step 1: Write the failing tests.** Load `nestjs:nest-e2e-test`; its Testcontainers part does not apply
+- [x] **Step 1: Write the failing tests.** Load `nestjs:nest-e2e-test`; its Testcontainers part does not apply
   (no Docker), `startTestApp` gives the real database. S5 compares the whole client table before and after.
 
-- [ ] **Step 2: Run them and see them fail.** `pnpm test:api desks clients client-import session`. Expected: 404 instead
+- [x] **Step 2: Run them and see them fail.** `pnpm test:api desks clients client-import session`. Expected: 404 instead
   of the answers, and no log line for S17.
 
-- [ ] **Step 3: Implement desks and clients.** The team is part of the query, never a filter afterwards; an
+- [x] **Step 3: Implement desks and clients.** The team is part of the query, never a filter afterwards; an
   administrator has none. Money of a desk is written with two decimals, tiers included. Sort with `byName`.
   Command: `pnpm test:api desks clients`. Expected: pass.
 
-- [ ] **Step 4: Implement the import.** In one transaction: an advisory lock for imports, the known teams and
+- [x] **Step 4: Implement the import.** In one transaction: an advisory lock for imports, the known teams and
   clients, `readClientFile`, and on success one set-based upsert in the order of the ids (not a statement
   per client). The message of the 422 says how many lines are wrong, that nothing was imported
   and what to do next; `details.errors` has at most the first 10,000 entries. Then the warning of S17 in the error filter.
   Command: `pnpm test:api client-import session`. Expected: pass.
 
-- [ ] **Step 5: Commit.**
+- [x] **Step 5: Commit.**
 
   ```bash
   git add apps/api
