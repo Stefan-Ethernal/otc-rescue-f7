@@ -7,3 +7,7 @@
 - Decided (class 4): the body schemas are in `case-actions.controller.ts`. Evidence: `case-schemas.ts` is not in Touches. Undo: move them.
 - Decided (class 4): each successful action is logged with user and case id, never the note. Evidence: creation does the same. Undo: remove one line in `case-actions.service.ts`.
 - For task 13: a cancellation sent after a colleague's approval was stored succeeds, one that met it gets 409, so show the case that the answer returns; a 409 message says in words what state the case is in, and a 403 for a colleague's case names its creator. Why: how task 09 built it. Approved by: main session.
+- Decided (class 4): when the event in between is the sender's own, such as a double click, the 409 says "You have just acted" instead of "Somebody else". Evidence: the other text would be untrue. Undo: one fixed text in `overtaken`.
+- Decided (class 4): the desk lock of an approval has a test of its own. Evidence: without the lock every other test still passed. Undo: merge it into the test of S13.
+- For task 13: on a 409, load the case again and show its new state. Why: how task 09 built it. Approved by: main session.
+- For task 15: `REPORT.md` says that the API judges an act by what is stored when the request arrives, not by what the sender's screen showed: a cancellation from an outdated screen succeeds when the approval was stored before. Why: `spec/api.md` has no field for the state a person saw. Approved by: main session.

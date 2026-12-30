@@ -98,6 +98,6 @@ after the other, although `spec/product.md` says that two people who act at the 
 | --- | --- | --- | --- |
 | S21 | interaction | Given a pending case whose row the test holds locked, when an approval and a cancellation arrive, wait for it (seen in `pg_blocking_pids`) and the test lets go, then exactly one is 200, the other 409 `INVALID_STATE` saying that somebody else has just acted on the case, and one event is added; when the cancellation is sent after the approval was answered, it is 200 | test `an approval and a cancellation that meet do not both succeed` (red at Step 6) |
 
-- [ ] **Step 6: Judge an act by the state its sender could know.** Read the case before the transaction (without a lock), then lock it; when an
+- [x] **Step 6: Judge an act by the state its sender could know.** Read the case before the transaction (without a lock), then lock it; when an
   event was added in between, answer 409. S12 becomes strict again for requests that meet; its loop keeps the ten rounds.
   Command: `pnpm check`, then the five runs of `case-races` from Verify. Expected: exit 0, `last 0`.
