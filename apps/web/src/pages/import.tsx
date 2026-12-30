@@ -16,35 +16,44 @@ import {
   useState,
 } from 'react';
 import { api, ApiFailure, importErrors, isRefusal } from '../lib/api';
+import { useClients } from '../lib/queries';
 import { importResultShape } from '../lib/shapes';
 import { failureWords } from '../lib/words';
 import { Button, ButtonLink } from '../ui/button';
 import { FieldFrame } from '../ui/field';
 import { Notice } from '../ui/notice';
 import { Page, Section } from '../ui/page';
+import { type ClientLine, HEADER, readClientFile, writeClientFile } from './import/client-file';
+import { quotedName, withoutTurns } from './import/foreign-text';
+import { ChangeList, type Changes, changesOf, countOf, NoPreview, Preview } from './import/preview';
 
-const HEADER = 'id,name,jurisdiction,consentExpiresOn,teamId';
 const EXAMPLE = 'client-90,Marlow Trading,DE,2028-12-31,team-north';
 /** What the API accepts, which it calls 5 MB. */
 const MAX_BYTES = 5 * 1024 * 1024;
 
 const IMPORT = ['import-clients'];
 
-type ImportRun = MutationState<ImportResult, Error, File>;
+interface Upload {
+  readonly file: File;
+  /** What the person confirmed; `null` for a file that has no preview. */
+  readonly changes: Changes | null;
+}
+
+type ImportRun = MutationState<ImportResult, Error, Upload>;
 
 /** Imports a file. The clients are loaded anew however it ends, also when the page is left meanwhile. */
 function useImport() {
   const queries = useQueryClient();
   const { mutate } = useMutation({
     mutationKey: IMPORT,
-    mutationFn: (csv: File) =>
-      api('/api/clients/import', importResultShape, { method: 'POST', csv }),
+    mutationFn: ({ file }: Upload) =>
+      api('/api/clients/import', importResultShape, { method: 'POST', csv: file }),
     onSettled: () => queries.invalidateQueries({ queryKey: ['clients'] }),
     gcTime: Infinity, // so that the result is still there for someone who comes back to the page
   });
-  return (file: File) => {
+  return (upload: Upload) => {
     // Asked here, because a second press can come before the page has changed.
-    if (queries.isMutating({ mutationKey: IMPORT }) === 0) mutate(file);
+    if (queries.isMutating({ mutationKey: IMPORT }) === 0) mutate(upload);
   };
 }
 
@@ -72,10 +81,11 @@ function choiceOf(files: readonly File[]): Choice {
     return { file: null, problem: `You dropped ${files.length} files. Drop only one.` };
   }
   if (file.size === 0) {
-    return { file: null, problem: `“${file.name}” is empty. Choose a file with clients in it.` };
+    const problem = `${quotedName(file)} is empty. Choose a file with clients in it.`;
+    return { file: null, problem };
   }
   if (file.size > MAX_BYTES) {
-    const problem = `“${file.name}” is larger than 5 MB, which is the limit. Choose a smaller file.`;
+    const problem = `${quotedName(file)} is larger than 5 MB, which is the limit. Choose a smaller file.`;
     return { file: null, problem };
   }
   return { file };
@@ -85,24 +95,63 @@ function choiceOf(files: readonly File[]): Choice {
 function fileToKeep(run: ImportRun | undefined): File | null {
   if (!run?.variables) return null;
   const isKept = run.status === 'pending' || (run.error !== null && isOutcomeUnknown(run.error));
-  return isKept ? run.variables : null;
+  return isKept ? run.variables.file : null;
 }
+
+/** The clients of the file, or `null` when the page cannot read them. */
+async function linesOf(file: File): Promise<ClientLine[] | null> {
+  try {
+    return readClientFile(await file.arrayBuffer());
+  } catch {
+    return null; // Sending it fails in the same way, and then the page says what to do.
+  }
+}
+
+/** What happens between pressing Import and sending the file. */
+type Check =
+  | { readonly status: 'running' }
+  | { readonly status: 'ready'; readonly file: File; readonly changes: Changes }
+  | { readonly status: 'failed'; readonly file: File; readonly error: unknown };
 
 export default function Import() {
   const lastImport = useLastImport();
   const startImport = useImport();
+  const { refetch: loadClients } = useClients();
   const [choice, setChoice] = useState<Choice | null>(null);
+  const [check, setCheck] = useState<Check | null>(null);
   const field = useRef<HTMLInputElement>(null);
   const result = useFocusOnResult(lastImport);
 
   const isRunning = lastImport?.status === 'pending';
+  const isChecking = check?.status === 'running';
   const file = choice ? choice.file : fileToKeep(lastImport);
+
+  const send = (upload: Upload) => {
+    setCheck(null);
+    setChoice(null);
+    startImport(upload);
+  };
+
+  const preview = async (chosen: File) => {
+    setCheck({ status: 'running' });
+    const lines = await linesOf(chosen);
+    if (!lines || lines.length === 0) {
+      // The API refuses what cannot be read here, and a file without clients changes nothing.
+      send({ file: chosen, changes: null });
+      return;
+    }
+    const { data: clients, error } = await loadClients();
+    setCheck(
+      clients && !error
+        ? { status: 'ready', file: chosen, changes: changesOf(lines, clients) }
+        : { status: 'failed', file: chosen, error },
+    );
+  };
 
   const submit = (event: SubmitEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (file) {
-      startImport(file);
-      setChoice(null);
+      void preview(file);
     } else {
       setChoice(choiceOf([]));
       field.current?.focus();
@@ -123,19 +172,51 @@ export default function Import() {
             ref={field}
             file={file}
             problem={choice?.file === null ? choice.problem : undefined}
-            isDisabled={isRunning}
+            isDisabled={isRunning || isChecking}
             onChoose={(files) => setChoice(choiceOf(files))}
           />
-          <Button type="submit" busy={isRunning} busyText="Importing…" className="max-sm:w-full">
+          <Button
+            type="submit"
+            busy={isRunning || isChecking}
+            busyText={isRunning ? 'Importing…' : 'Checking…'}
+            className="max-sm:w-full"
+          >
             Import
           </Button>
         </form>
       </Section>
+      {check?.status === 'ready' && (
+        <Preview
+          file={check.file}
+          changes={check.changes}
+          onCancel={() => setCheck(null)}
+          onConfirm={() => send(check)}
+        />
+      )}
+      {check?.status === 'failed' && (
+        <NoPreview
+          file={check.file}
+          error={check.error}
+          onCancel={() => setCheck(null)}
+          onRetry={() => void preview(check.file)}
+        />
+      )}
       {lastImport && (
         // The name of a file can be long and without a space. The margin counts when the result gets the
         // focus: the page then scrolls on until the first wrong lines are in sight, too.
-        <div className="wrap-anywhere **:[[tabindex]]:scroll-mb-[45vh]">
-          <ImportOutcome key={lastImport.submittedAt} run={lastImport} ref={result} />
+        <div className="grid gap-4 wrap-anywhere **:[[tabindex]]:scroll-mb-[45vh]">
+          {choice?.file && (
+            <div>
+              <h2 className="text-lg font-semibold">Previous import</h2>
+              <p className="text-quiet">The file you chose now has not been sent yet.</p>
+            </div>
+          )}
+          <ImportOutcome
+            key={lastImport.submittedAt}
+            run={lastImport}
+            isStillChosen={choice === null}
+            ref={result}
+          />
         </div>
       )}
     </Page>
@@ -159,7 +240,7 @@ const columns: readonly { name: string; meaning: ReactNode }[] = [
   {
     name: 'id',
     meaning:
-      'The code of the client. An id from the list of clients changes that client, a new one adds a client.',
+      'The code of the client. An id from the list of clients changes that client. For a new client, choose an id that is not in the list yet.',
   },
   { name: 'name', meaning: 'The name of the client. Put it in "quotes" if it contains a comma.' },
   { name: 'jurisdiction', meaning: 'The country, as two capital letters such as DE.' },
@@ -180,6 +261,9 @@ const columns: readonly { name: string; meaning: ReactNode }[] = [
 function Code({ children }: { children: ReactNode }) {
   return <code className="font-mono text-[0.9em] font-medium">{children}</code>;
 }
+
+const DATE_ADVICE =
+  'Format the column consentExpiresOn as text before you type dates, or the spreadsheet may rewrite them.';
 
 function FileRules() {
   return (
@@ -203,19 +287,58 @@ function FileRules() {
         ))}
       </dl>
       <p>
+        A line replaces the client’s name, country and consent, so give all of them, also when only
+        one has changed.
+      </p>
+      <p>In a spreadsheet: {DATE_ADVICE} Save the file as “CSV UTF-8”, with commas.</p>
+      <p>
         A file can have up to 1,000 clients. It is imported as a whole or not at all: if any line is
         wrong, nothing changes, and you see every wrong line here.
       </p>
-      <div>
-        <a
-          download="clients-template.csv"
-          href={`data:text/csv;charset=utf-8,${encodeURIComponent(`${HEADER}\n`)}`}
-          className="inline-flex min-h-11 items-center font-medium text-accent underline underline-offset-4 md:min-h-10"
-        >
+      <div className="flex flex-wrap gap-x-6">
+        <SaveLink fileName="clients-template.csv" csv={`${HEADER}\n`}>
           Save an empty template
-        </a>
+        </SaveLink>
+        <SaveCurrentClients />
       </div>
     </>
+  );
+}
+
+function SaveCurrentClients() {
+  const { data: clients, isError } = useClients();
+  if (!clients) {
+    return isError ? (
+      <p className="py-2 text-quiet">
+        The current clients could not be loaded, so they cannot be saved.
+      </p>
+    ) : null;
+  }
+  if (clients.length === 0) return null;
+  return (
+    <SaveLink fileName="clients.csv" csv={writeClientFile(clients)}>
+      Save the current clients as a file
+    </SaveLink>
+  );
+}
+
+function SaveLink({
+  fileName,
+  csv,
+  children,
+}: {
+  fileName: string;
+  csv: string;
+  children: string;
+}) {
+  return (
+    <a
+      download={fileName}
+      href={`data:text/csv;charset=utf-8,${encodeURIComponent(csv)}`}
+      className="inline-flex min-h-11 items-center font-medium text-accent underline underline-offset-4 md:min-h-10"
+    >
+      {children}
+    </a>
   );
 }
 
@@ -223,7 +346,7 @@ function FileRules() {
 function BrokenAtCommas({ text }: { text: string }) {
   return text.split(/(?<=,)/).map((value) => (
     <Fragment key={value}>
-      {value}
+      <span className="whitespace-nowrap">{value}</span>
       <wbr />
     </Fragment>
   ));
@@ -254,6 +377,10 @@ function FilePicker({ ref, file, problem, isDisabled, onChoose }: FilePickerProp
 
   return (
     <div className="w-full">
+      {/* Always there, because a screen reader ignores a live region that arrives filled. */}
+      <span aria-live="assertive" className="sr-only">
+        {problem}
+      </span>
       <FieldFrame label="CSV file with the clients" error={problem}>
         {(control) => (
           <div
@@ -283,7 +410,7 @@ function FilePicker({ ref, file, problem, isDisabled, onChoose }: FilePickerProp
             <output className="min-w-0 max-sm:w-full">
               {file ? (
                 <>
-                  <span className="font-medium wrap-anywhere">{file.name}</span>{' '}
+                  <bdi className="font-medium wrap-anywhere">{withoutTurns(file.name)}</bdi>{' '}
                   <span className="text-quiet">({sizeWords(file.size)})</span>
                 </>
               ) : (
@@ -316,12 +443,16 @@ function sizeWords(bytes: number): string {
 
 interface ImportOutcomeProps {
   run: ImportRun;
+  /** Nothing else was chosen since, so an import of unknown outcome can go again at once. */
+  isStillChosen: boolean;
   ref: Ref<HTMLDivElement>;
 }
 
-function ImportOutcome({ run: { data, error, variables: file }, ref }: ImportOutcomeProps) {
-  const name = `“${file?.name}”`;
-  if (data) return <Imported result={data} name={name} ref={ref} />;
+function ImportOutcome({ run, isStillChosen, ref }: ImportOutcomeProps) {
+  const { data, error, variables: upload } = run;
+  if (!upload) return null;
+  const name = quotedName(upload.file);
+  if (data) return <Imported result={data} changes={upload.changes} name={name} ref={ref} />;
   if (!error) return null;
 
   if (isUnreadableFile(error)) {
@@ -339,8 +470,12 @@ function ImportOutcome({ run: { data, error, variables: file }, ref }: ImportOut
         kind="warning"
         title="It is not known whether the clients were imported"
       >
-        No clear answer came back for {name}. Check your connection and press Import again. The file
-        is still chosen, and importing the same file twice does no harm.
+        {`No clear answer came back for ${name}. Check your connection and `}
+        {isStillChosen
+          ? 'press Import again. The file is still chosen, and '
+          : `choose ${name} again to import it once more: `}
+        importing the same file twice does no harm. If the first try worked, the clients that it
+        added now count as updated.
       </Notice>
     );
   }
@@ -349,10 +484,14 @@ function ImportOutcome({ run: { data, error, variables: file }, ref }: ImportOut
     <div className="grid gap-4">
       <Notice ref={ref} tabIndex={-1} kind="danger" title={`${name} was not imported`}>
         <p>{failureWords(error)}</p>
+        {errors.some(({ message }) => /consentExpiresOn .* is not a date/.test(message)) && (
+          <p className="mt-2">{DATE_ADVICE}</p>
+        )}
         {isHeaderWrong(errors) && (
           <p className="mt-2">
-            Is it a CSV file? In a spreadsheet program, save the table as “CSV UTF-8”, with commas
-            between the values. Or start from the empty template above.
+            The other lines were not checked yet. Is it a CSV file? In a spreadsheet program, save
+            the table as “CSV UTF-8”, with commas between the values. Or start from the empty
+            template above.
           </p>
         )}
       </Notice>
@@ -368,11 +507,12 @@ function isHeaderWrong(errors: readonly ImportLineError[]): boolean {
 
 interface ImportedProps {
   result: ImportResult;
+  changes: Changes | null;
   name: string;
   ref: Ref<HTMLDivElement>;
 }
 
-function Imported({ result: { created, updated }, name, ref }: ImportedProps) {
+function Imported({ result: { created, updated }, changes, name, ref }: ImportedProps) {
   if (created + updated === 0) {
     return (
       <Notice ref={ref} tabIndex={-1} kind="warning" title={`${name} has no clients`}>
@@ -381,20 +521,50 @@ function Imported({ result: { created, updated }, name, ref }: ImportedProps) {
       </Notice>
     );
   }
+  // The API only counts. When its numbers differ, the preview was out of date and names nobody.
+  const confirmed =
+    changes?.added.length === created && changes.changed.length + changes.unchanged === updated
+      ? changes
+      : null;
+  const changedCount = confirmed ? confirmed.changed.length : updated;
   return (
-    <Notice
-      ref={ref}
-      tabIndex={-1}
-      kind="success"
-      title="The clients were imported"
-      action={
-        <ButtonLink kind="secondary" to="/clients">
-          See the clients
-        </ButtonLink>
-      }
-    >
-      {`${clientsWere(created, 'new')} added. ${clientsWere(updated, 'existing')} updated. The file was ${name}.`}
-    </Notice>
+    <>
+      <Notice
+        ref={ref}
+        tabIndex={-1}
+        kind="success"
+        title="The clients were imported"
+        action={
+          <ButtonLink kind="secondary" to="/clients">
+            See the clients
+          </ButtonLink>
+        }
+      >
+        {`${clientsWere(created, 'new')} added. ${clientsWere(changedCount, 'existing')} updated. The file was ${name}.`}
+      </Notice>
+      {confirmed ? (
+        <ImportedClients changes={confirmed} />
+      ) : (
+        <p>
+          Someone else imported clients at the same time, so this page cannot name the ones that
+          your file added. Look for them in the list of clients.
+        </p>
+      )}
+    </>
+  );
+}
+
+function ImportedClients({ changes }: { changes: Changes }) {
+  const { added, changed, unchanged } = changes;
+  return (
+    <Section title="What the file did">
+      {added.length + changed.length > 0 && <ChangeList changes={changes} />}
+      {unchanged > 0 && (
+        <p className="text-quiet">
+          {`${countOf(unchanged, 'client was', 'clients were')} already as in the file.`}
+        </p>
+      )}
+    </Section>
   );
 }
 
@@ -405,6 +575,7 @@ function clientsWere(count: number, kind: string): string {
 }
 
 function WrongLines({ errors }: { errors: readonly ImportLineError[] }) {
+  const isHeaderMessage = isHeaderWrong(errors);
   return (
     <Section title="What to correct">
       <p className="text-quiet">
@@ -430,7 +601,9 @@ function WrongLines({ errors }: { errors: readonly ImportLineError[] }) {
                 <th scope="row" className="py-2 pr-4 font-semibold whitespace-nowrap tabular-nums">
                   {line}
                 </th>
-                <td className="py-2">{message}</td>
+                <td className="py-2">
+                  {isHeaderMessage ? <BrokenAtCommas text={message} /> : withoutTurns(message)}
+                </td>
               </tr>
             ))}
         </tbody>

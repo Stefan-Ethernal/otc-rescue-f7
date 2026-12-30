@@ -77,10 +77,16 @@ function NoClients() {
 }
 
 function SearchableClients({ clients }: { clients: readonly Client[] }) {
+  // Only an administrator sees the ids, and needs them for a file.
+  const searchesIds = useSession().user.role === 'ADMIN';
   const [search, setSearch] = useState('');
   const field = useRef<HTMLInputElement>(null);
   const wanted = search.trim().toLocaleLowerCase('en');
-  const found = clients.filter(({ name }) => name.toLocaleLowerCase('en').includes(wanted));
+  const found = clients.filter(({ id, name }) =>
+    (searchesIds ? [name, id] : [name]).some((text) =>
+      text.toLocaleLowerCase('en').includes(wanted),
+    ),
+  );
 
   const clear = () => {
     setSearch('');
@@ -94,7 +100,7 @@ function SearchableClients({ clients }: { clients: readonly Client[] }) {
           <Field
             ref={field}
             type="search"
-            label="Search by client name"
+            label={searchesIds ? 'Search by client name or id' : 'Search by client name'}
             autoComplete="off"
             value={search}
             onChange={({ target }) => setSearch(target.value)}
@@ -110,14 +116,14 @@ function SearchableClients({ clients }: { clients: readonly Client[] }) {
         <ClientTable clients={found} />
       ) : (
         <EmptyState
-          title={`No client has “${search.trim()}” in the name`}
+          title={`No client has “${search.trim()}” in the name${searchesIds ? ' or id' : ''}`}
           action={
             <Button kind="secondary" onClick={clear}>
               Clear the search
             </Button>
           }
         >
-          Check the spelling, or search for a part of the name.
+          Check the spelling, or search for a part of it.
         </EmptyState>
       )}
     </div>

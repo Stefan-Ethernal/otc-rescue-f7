@@ -79,6 +79,21 @@ it('an administrator sees both teams', async () => {
   expect(within(rowOf('Foxglove')).getByRole('cell', { name: /client-06$/ })).toBeVisible();
 });
 
+it('an administrator finds a client by its id', async () => {
+  await openClients(adam, alder, foxglove);
+  const field = screen.getByRole('searchbox', { name: 'Search by client name or id' });
+  await userEvent.type(field, 'CLIENT-06');
+  expect(names()).toEqual(['Foxglove Industries']);
+  await userEvent.type(field, '6');
+  expect(screen.getByText('No client has “CLIENT-066” in the name or id')).toBeVisible();
+});
+
+it('the search of a trader says nothing about ids', async () => {
+  await openClients(nora, alder, copperfield);
+  await userEvent.type(search(), 'client-01');
+  expect(screen.getByText('No client has “client-01” in the name')).toBeVisible();
+});
+
 it('the link carries the exact client', async () => {
   await openClients(nadia, {
     ...alder,
