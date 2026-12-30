@@ -7,3 +7,11 @@
 - For task 11: in component and unit commands use `pnpm --filter @otc/web test:unit <filter>`; a filter at the root also goes to the API and fails there. Why: conflict of round 0 of task 10. Approved by: main session.
 - For task 12: in component and unit commands use `pnpm --filter @otc/web test:unit <filter>`; a filter at the root also goes to the API and fails there. Why: conflict of round 0 of task 10. Approved by: main session.
 - For task 13: in component and unit commands use `pnpm --filter @otc/web test:unit <filter>`; a filter at the root also goes to the API and fails there. Why: conflict of round 0 of task 10. Approved by: main session.
+- Decided (class 3): the administrator's list also shows each client's id, as "Id for imports"; traders and approvers never see it. Evidence: a consent can only be renewed by a file that gives the id, and a wrong id adds a client nobody can delete. Undo: remove that column in `clients.tsx`.
+- Decided (class 3): a running or finished import is still shown when Adam comes back to the page, until he signs out or reloads. Evidence: S8 and S11; a refusal that arrives while he is elsewhere would otherwise be lost. Undo: use the state of `useMutation` instead of `useLastImport`.
+- Decided (class 3): a 500 counts as "not known whether imported", as a lost answer does. Evidence: `isRefusal` in `lib/api.ts`. Undo: `isOutcomeUnknown` in `import.tsx`.
+- Decided (class 4): the choice is kept only when the outcome is unknown; after a refusal or a success the file has to be chosen again. Evidence: a file edited on disk can no longer be read (S12). Undo: `fileToKeep`.
+- Decided (class 4): every result gets the focus, not only the errors. Evidence: on a phone it is below the button. Undo: `useFocusOnResult`.
+- Decided (class 4): the file field is visually hidden inside a "Choose a file" label, and the page shows the name and size itself. Evidence: the browser's own text cannot follow a dropped file. Undo: `FilePicker`.
+- For task 14: a Playwright test that changes clients restores the seed in `afterEach` with `resetData`. Why: the tests of a worker share one database. Approved by: main session.
+- For task 15: dropping a file is proven in jsdom only, not with a real drag, and no screen reader was used. Why: not verified in task 10. Approved by: main session.

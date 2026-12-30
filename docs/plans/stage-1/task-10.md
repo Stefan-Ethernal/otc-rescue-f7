@@ -49,26 +49,26 @@ in one go.
 
 ## Steps
 
-- [ ] **Step 1: Write the failing tests.** Component tests with MSW for the states, Playwright for S4, S5, S7 and S9.
+- [x] **Step 1: Write the failing tests.** Component tests with MSW for the states, Playwright for S4, S5, S7 and S9.
 
-- [ ] **Step 2: Run them and see them fail.** `pnpm --filter @otc/web test:unit clients import; pnpm build && pnpm test:e2e clients import`.
+- [x] **Step 2: Run them and see them fail.** `pnpm --filter @otc/web test:unit clients import; pnpm build && pnpm test:e2e clients import`.
   Expected: fail, the slots are empty.
 
-- [ ] **Step 3: Implement the clients.** Load `react:react-component`. A table on a wide screen, cards on a phone.
+- [x] **Step 3: Implement the clients.** Load `react:react-component`. A table on a wide screen, cards on a phone.
   Loading, empty, no match and error states. Days with `formatDay`. The empty search result offers to clear it.
   Command: `pnpm --filter @otc/web test:unit clients`. Expected: pass.
 
-- [ ] **Step 4: Implement the import.** Before the upload the page shows the header line, one example line (on the page only, never in the template), the
+- [x] **Step 4: Implement the import.** Before the upload the page shows the header line, one example line (on the page only, never in the template), the
   rules in short and that a file is taken whole or not at all, and offers a template to save. A native file field
   with a drop area; the chosen name and size are shown. The body is the file as it is, `text/csv`. Errors come
   as a table under a summary that has the focus. An empty file is caught before it is sent; a wrong header on
   line 1 also gets the advice to choose a CSV file saved as UTF-8 or to start from the template.
   Command: `pnpm --filter @otc/web test:unit import && pnpm build && pnpm test:e2e clients import`. Expected: pass.
 
-- [ ] **Step 5: Look at it.** Load `react:a11y-audit`. Screenshots of every state at both widths and schemes in a
+- [x] **Step 5: Look at it.** Load `react:a11y-audit`. Screenshots of every state at both widths and schemes in a
   `mktemp -d` directory; fix what looks unfinished. Command: `pnpm check`. Expected: exit 0.
 
-- [ ] **Step 6: Commit.**
+- [x] **Step 6: Commit.**
 
   ```bash
   git add apps/web e2e
