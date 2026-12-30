@@ -1,0 +1,38 @@
+{
+  "teams": [
+    {"id": "team-north", "name": "North"},
+    {"id": "team-south", "name": "South"}
+  ],
+  "users": [
+    {"id": "user-nora", "name": "Nora Lind", "email": "nora.lind@otc.example", "role": "TRADER", "teamId": "team-north", "password": "nora-demo"},
+    {"id": "user-niels", "name": "Niels Aro", "email": "niels.aro@otc.example", "role": "TRADER", "teamId": "team-north", "password": "niels-demo"},
+    {"id": "user-nadia", "name": "Nadia Berg", "email": "nadia.berg@otc.example", "role": "APPROVER", "teamId": "team-north", "password": "nadia-demo"},
+    {"id": "user-noah", "name": "Noah Vance", "email": "noah.vance@otc.example", "role": "APPROVER", "teamId": "team-north", "password": "noah-demo"},
+    {"id": "user-sami", "name": "Sami Okoye", "email": "sami.okoye@otc.example", "role": "TRADER", "teamId": "team-south", "password": "sami-demo"},
+    {"id": "user-selma", "name": "Selma Ruiz", "email": "selma.ruiz@otc.example", "role": "TRADER", "teamId": "team-south", "password": "selma-demo"},
+    {"id": "user-sofia", "name": "Sofia Marsh", "email": "sofia.marsh@otc.example", "role": "APPROVER", "teamId": "team-south", "password": "sofia-demo"},
+    {"id": "user-silas", "name": "Silas Thorn", "email": "silas.thorn@otc.example", "role": "APPROVER", "teamId": "team-south", "password": "silas-demo"},
+    {"id": "user-adam", "name": "Adam Frost", "email": "adam.frost@otc.example", "role": "ADMIN", "teamId": null, "password": "adam-demo"}
+  ],
+  "desks": [
+    {"id": "desk-quarry", "name": "Quarry Lane Markets", "min": "100000.00", "max": "4000000.00", "currencies": ["EUR", "USD", "CHF"], "perimeter": ["DE", "FR", "NL", "CH"], "feeTiers": [{"upTo": "500000.00", "feePct": "0.50"}, {"upTo": "4000000.00", "feePct": "0.40"}], "hasAgreement": true, "timezone": "Europe/Berlin", "cutoff": "17:00", "openLimit": "500000000.00"},
+    {"id": "desk-tidewater", "name": "Tidewater Exchange", "min": "50000.00", "max": "1000000.00", "currencies": ["GBP", "EUR", "USD"], "perimeter": ["GB", "DE", "FR", "NL"], "feeTiers": [{"upTo": "250000.00", "feePct": "0.60"}, {"upTo": "1000000.00", "feePct": "0.45"}], "hasAgreement": true, "timezone": "Europe/London", "cutoff": "16:30", "openLimit": "3000000.00"},
+    {"id": "desk-saltmarsh", "name": "Saltmarsh Brokerage", "min": "250000.00", "max": "5000000.00", "currencies": ["USD", "EUR"], "perimeter": ["US", "GB", "DE", "SG"], "feeTiers": [{"upTo": "1000000.00", "feePct": "0.35"}, {"upTo": "5000000.00", "feePct": "0.25"}], "hasAgreement": true, "timezone": "America/New_York", "cutoff": "16:00", "openLimit": "500000000.00"},
+    {"id": "desk-ironwood", "name": "Ironwood Settlement", "min": "100000.00", "max": "3000000.00", "currencies": ["USD", "SGD", "EUR"], "perimeter": ["SG", "US", "DE"], "feeTiers": [{"upTo": "1000000.00", "feePct": "0.40"}, {"upTo": "3000000.00", "feePct": "0.30"}], "hasAgreement": true, "timezone": "Asia/Singapore", "cutoff": "18:00", "openLimit": "9000000.00"},
+    {"id": "desk-larkspur", "name": "Larkspur Trading House", "min": "100000.00", "max": "1500000.00", "currencies": ["CHF", "EUR"], "perimeter": ["CH", "DE", "FR"], "feeTiers": [{"upTo": "750000.00", "feePct": "0.40"}, {"upTo": "1500000.00", "feePct": "0.30"}], "hasAgreement": false, "timezone": "Europe/Zurich", "cutoff": "17:30", "openLimit": "5000000.00"}
+  ],
+  "clients": [
+    {"id": "client-01", "name": "Alder Quay Group", "jurisdiction": "DE", "consentExpiresOn": "2028-12-31", "teamId": "team-north"},
+    {"id": "client-02", "name": "Bramble & Finch", "jurisdiction": "DE", "consentExpiresOn": "2027-03-10", "teamId": "team-north"},
+    {"id": "client-03", "name": "Copperfield Assets", "jurisdiction": "FR", "consentExpiresOn": "2028-06-30", "teamId": "team-north"},
+    {"id": "client-04", "name": "Dunmore Reserve", "jurisdiction": "NL", "consentExpiresOn": "2028-12-31", "teamId": "team-north"},
+    {"id": "client-05", "name": "Eastmoor Foundation", "jurisdiction": "GB", "consentExpiresOn": "2028-12-31", "teamId": "team-south"},
+    {"id": "client-06", "name": "Foxglove Industries", "jurisdiction": "GB", "consentExpiresOn": "2026-06-30", "teamId": "team-south"},
+    {"id": "client-07", "name": "Glenrowan AG", "jurisdiction": "CH", "consentExpiresOn": "2028-12-31", "teamId": "team-north"},
+    {"id": "client-08", "name": "Hollis Park Group", "jurisdiction": "US", "consentExpiresOn": "2028-12-31", "teamId": "team-south"},
+    {"id": "client-09", "name": "Isolde Shipping", "jurisdiction": "SG", "consentExpiresOn": "2026-11-15", "teamId": "team-south"},
+    {"id": "client-10", "name": "Jessamine Energy", "jurisdiction": "JP", "consentExpiresOn": "2028-12-31", "teamId": "team-north"},
+    {"id": "client-11", "name": "Kestrel Maritime", "jurisdiction": "DE", "consentExpiresOn": "2028-12-31", "teamId": "team-south"},
+    {"id": "client-12", "name": "Larch & Lowe", "jurisdiction": "GB", "consentExpiresOn": "2028-12-31", "teamId": "team-north"}
+  ]
+}
