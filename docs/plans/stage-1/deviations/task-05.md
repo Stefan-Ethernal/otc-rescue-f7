@@ -41,3 +41,5 @@
 - For task 12: prove in Playwright that turning the page brings its heading into view; jsdom has no layout. The text of an `info` or `success` `Notice` is in the document twice, so look inside `main`. Why: how task 05 built it. Approved by: main session.
 - For task 13: the text of an `info` or `success` `Notice` is in the document twice (the notice and the live region), so look inside `main` in tests; inside an open `Dialog` use `warning` or `danger`, or move the focus to the notice. Why: how task 05 built it. Approved by: main session.
 - Step 9 closes the findings of the second round. Why: 3 major and 1 minor (code), 1 low (security). Approved by: main session.
+- Decided (class 4): `isRefusal` is false for every 401, not only `NOT_SIGNED_IN`. Evidence: a 401 says nothing of an earlier attempt. Undo: compare the code instead.
+- Decided (class 3): marking a sign-out as unconfirmed does not cancel a session request in flight; when that one answers for the same person, a later 401 reads "Your session has ended". Evidence: the request may bring the news of another person. Undo: `cancelQueries` in `markLeaving`.

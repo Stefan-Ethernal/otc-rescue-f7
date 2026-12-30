@@ -196,6 +196,6 @@ Workflow section says; its blockers and majors are fixed before the PR is ready.
 | S31 | negative | Given signing out answered by a proxy's HTML page (502), then it is told like a missing answer | row in `signing out tells the truth` (red at Step 9) |
 | S32 | negative | Given a sign-out whose answer was lost and a 401 after it, then the other tabs are told too | extended `a sign-out that arrived without an answer still counts as one` (red at Step 9) |
 
-- [ ] **Step 9: Close them.** `signOut` never writes a captured person back, only marks the current answer when it is still theirs; the
+- [x] **Step 9: Close them.** `signOut` never writes a captured person back, only marks the current answer when it is still theirs; the
   heading does not take the focus from an `input`, `select` or `textarea`.
   Command: `pnpm check`. Expected: exit 0.
