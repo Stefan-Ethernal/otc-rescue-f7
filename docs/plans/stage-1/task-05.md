@@ -36,7 +36,8 @@ components the page tasks build on. After it, a page task touches only its own p
   export class NetworkFailure extends Error {}
   export function importErrors(error: unknown): ImportLineError[];       // [] when it is another failure
   export function deskReasons(error: unknown): IneligibilityReason[];    // [] when it is another failure
-  // shapes.ts: a Zod schema per response, each `satisfies z.ZodType<…>` of @otc/contract
+  // shapes.ts: a Zod schema per response, each `satisfies z.ZodType<…>` of @otc/contract; only the one for errors has
+  // `code: z.string()`, because a 500 carries `INTERNAL_ERROR`, which `ErrorCode` does not have
   // session.tsx
   export function useSession(): { user: User; signOut: () => Promise<void> };
   // queries.ts (TanStack Query)
@@ -73,16 +74,29 @@ Clients, Import. `/` leads to `/cases`. A route the role may not use shows `not-
 | S9 | happy | Given each reason code and a desk of the seed, when put into words, then the sentence has the desk's number, currency or time and no code | test `every reason has words` (red at Step 2) |
 | S10 | interaction | Given `test:api` and `test:e2e` started at the same moment, when both end, then both pass | live: `pnpm check` → exit 0 |
 | S11 | negative | Given an answer that is not JSON, lacks a field, or is an HTML page of a proxy, when read, then a failure with words, not a crash; a 204 to signing out is a success; the team names equal those of the seed | test `an answer of another shape is a failure` (red at Step 2) |
+| S12 (round 0) | negative | Given a page of Nora's, when she signs out and the answer is 401, then she is signed out like after a 204; when no answer comes or it is a 500, then the page says she is still signed in and offers to try again | test `signing out tells the truth` (red at Step 2) |
+| S13 (round 0) | interaction | Given Nora's page in one tab, when Sami signs in in another tab and Nora's tab gets the focus, then it shows Sami's name and navigation and nothing Nora loaded | test `a tab follows the person of the session` (red at Step 2) |
+| S14 (round 0) | negative | Given a link is opened, when `GET /api/session` gets no answer or a 500, then the page says so and offers to try again at the same address, and does not show signing in | test `an unreachable server is not a missing session` (red at Step 2) |
+| S15 (round 0) | negative | Given `returnTo` is missing, empty, `/<tab>/evil.example`, `/cases/../sign-in`, `/sign-in?returnTo=%2Fcases` or `/api/cases/export`, when signing in, then `/cases` opens; `/cases?q=a%26b#x` is kept whole | test `returnTo is judged as the browser reads it` (red at Step 2) |
+| S16 (round 0) | negative | Given Adam, when he opens `/cases/new` or `/approvals`, then the page says who may; given Nora, `/cases/new` opens the new request, not a case called `new` | test `an administrator is told who may create and approve` (red at Step 2) |
+| S17 (round 0) | interaction | Given two requests that answer 401 at once, when signing in opens, then it opens once and `returnTo` is the page, not `/sign-in`; a 401 `WRONG_CREDENTIALS` never counts as an ended session | test `several refusals lead to signing in once` (red at Step 2) |
+| S18 (round 0) | happy | Given a browser west of UTC, when `2027-03-10`, a moment and `999999999999.99` are formatted, then the day stays 10 Mar 2027, the moment names its zone, and no digit of the money changes | test `days, moments and money keep their value` (red at Step 2) |
+| S19 (round 0) | negative | Given `PAST_CUTOFF` on a Saturday morning, when put into words, then the sentence is also true at the weekend | test `a closed desk is explained at the weekend too` (red at Step 2) |
+| S20 (round 0) | negative | Given a signed-in person, when an unknown address is opened, then the page says so and leads to the cases; when she opens `/sign-in`, then she gets to `returnTo` or `/cases` | test `an address without a page leads on` (red at Step 2) |
+| S21 (round 0) | negative | Given an empty address or password, when signing in, then the field says what is missing, gets the focus, and nothing is sent | test `an empty field is named before sending` (red at Step 2) |
 
 ## Steps
 
 - [ ] **Step 1: Write the failing tests.** First see that Playwright loads the API's `seed.ts` with its JSON contract; if it does not,
-  seed through the compiled `apps/api/dist`. Component tests with MSW for S3, S4, S9, S11; Playwright for S1, S2 and
-  S5 to S8. In `e2e/support/app.ts` each worker now gets a database of its own (suite `e2e`, prepared by the global
+  run `apps/api/dist/db/reset.js` as a child process with the worker's `DATABASE_URL`. Component tests with MSW for S3, S4, S9,
+  S11, S12, S14, S15, S17 to S19 and S21; Playwright for S1, S2, S5 to S8, S13, S16 and S20 (S6 with `asOf` 8 hours later; the
+  emptied cache of S7 also in a component test with a query of its own). `startServer` becomes
+  `startServer(options: { databaseUrl: string; cwd?: string })`; databases are named by `workerIndex`. `smoke.spec.ts` signs in
+  first and collects console errors over a reload of `/cases`, since Chromium logs the 401 of someone not signed in. In `e2e/support/app.ts` each worker now gets a database of its own (suite `e2e`, prepared by the global
   setup), a server with `TEST_CLOCK=1`, pages that send the index's test time, and the fixtures
   `signIn`, `apiAs` and `resetData`; `asOf(time)` changes the time for one test.
 
-- [ ] **Step 2: Run them and see them fail.** `pnpm test:unit web; pnpm build && pnpm test:e2e sign-in`.
+- [ ] **Step 2: Run them and see them fail.** `pnpm --filter @otc/web run test:unit; pnpm build && pnpm test:e2e sign-in`.
   Expected: fail, there is no sign-in page.
 
 - [ ] **Step 3: Design the tokens and components.** Load `react:react-component` and `typescript:ts-conventions`.
@@ -91,14 +105,16 @@ Clients, Import. `/` leads to `/cases`. A route the role may not use shows `not-
   money, targets of at least 44 px on a phone. Native `button`, `input`, `select` and `dialog`. A status is a
   word and a colour, never a colour alone. `Field` ties label, hint and error together. `Dialog` returns the
   focus. `Notice` has the kinds info, success, warning and danger and is announced.
-  Command: `pnpm test:unit ui`. Expected: pass.
+  jsdom has no `showModal`: `ui.test.tsx` stubs it, and the first page task with a dialog proves the focus in the browser.
+  Command: `pnpm --filter @otc/web run test:unit src/ui`. Expected: pass.
 
 - [ ] **Step 4: Implement library, frame and routes.** Pages are loaded lazily; the slots show their title and
   a short text only. Queries are not repeated after an `ApiFailure`; mutations are never repeated by the
   library. The query cache is emptied on signing in and out, and a page restored by Back asks for the session
   again. An error boundary offers to reload. Every page sets the document title and moves the focus to its
   heading on navigation; a skip link leads to the content. On a phone the navigation is reachable with a thumb.
-  Command: `pnpm test:unit web`. Expected: pass.
+  The frame asks for the session again when the tab gets the focus and on navigation (S6, S13).
+  Command: `pnpm --filter @otc/web run test:unit`. Expected: pass.
 
 - [ ] **Step 5: Implement signing in.** One line says what the product is for. The button shows that it works
   and cannot be pressed twice; password managers work (`autocomplete`). The demonstration passwords are not
@@ -123,13 +139,13 @@ pnpm check
 pnpm test:e2e sign-in --reporter=list
 ```
 
-Expected: exit 0 (S10); every test S1 to S8 listed as passed (S9 and S11 in the unit run). `core:pr` then runs the UX
+Expected: exit 0 (S10); every Playwright test of Step 1 listed as passed (the others in the unit run). `core:pr` then runs the UX
 review of the sign-in page and the frame as each role, with the application started as the index's
 Workflow section says; its blockers and majors are fixed before the PR is ready.
 
 ## Done when
 
-- A link survives signing in and an ended session, and leads nowhere else (S1, S2, S6).
-- Each role sees its own application, and is told about the rest (S4, S5); nothing leaks to the next person (S7).
-- Errors say what to do (S3, S9, S11), both suites run side by side (S10), and the frame is accessible in both widths and schemes (S8).
+- A link survives signing in and an ended session, and leads nowhere else (S1, S2, S6, S15, S17).
+- Each role sees its own application, and is told about the rest (S4, S5, S16, S20); nothing leaks to the next person (S7, S12, S13).
+- Errors say what to do (S3, S9, S11, S14, S18, S19, S21), both suites run side by side (S10), and the frame is accessible in both widths and schemes (S8).
 - The UX review ran on real screens and has no open blocker or major.
