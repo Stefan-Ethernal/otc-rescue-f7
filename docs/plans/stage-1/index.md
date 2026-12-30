@@ -155,7 +155,7 @@ in the same PR. Paths under `api/` mean `apps/api/`, under `web/` `apps/web/`.
 | `ApiError` | `api/src/http/api-error.ts`: `new ApiError(code: ErrorCode, message: string, details?: unknown)`; the status follows from the code | 04 | 06–09 |
 | Request decorators | `api/src/http/`: `@Public()`, `@Roles(...roles: Role[])`, `@CurrentUser()` → `User`, `@AsOf()` → `Date`, `@ValidBody(schema)`, `@ValidQuery(schema)`, `@CsvBody()` → `Buffer` | 04 | 06–09 |
 | Schemas | `api/src/http/schemas.ts`: `text(max: number)`, a Zod string without `U+0000`, 1 to `max` code points, not only spaces; `queryValue(schema)`, D5 for one query parameter | 04 | 07–09 |
-| `startTestApp(options?: { testClock?: boolean; verifyPassword?: typeof verifyPassword }): Promise<TestApp>` | `api/test/support/test-app.ts`, the test clock on by default: `{ db, http(), as(userId, asOf?), reset(), close() }` | 04 | 06–09 |
+| `startTestApp(options?: { testClock?: boolean; cookieSecure?: boolean; webRoot?: string; verifyPassword?: typeof verifyPassword }): Promise<TestApp>` | `api/test/support/test-app.ts`, the test clock on by default: `{ db, http(), as(userId, asOf?), reset(), close() }` | 04 | 06–09 |
 | Module slots | `api/src/{desks,clients,cases}/*.module.ts`, imported by `AppModule` | 04 | 06, 07 |
 | `CaseStore`, `TradeCheckService` | `api/src/cases/case-store.ts`, `trade-check.service.ts` (signatures in task 07; task 09 repeats what it needs) | 07 | 08, 09 |
 | `createCase(agent, overrides?: Partial<CreateCaseRequest>): Promise<Case>` | `api/test/support/cases.ts`: creates a case over HTTP | 07 | 08, 09 |

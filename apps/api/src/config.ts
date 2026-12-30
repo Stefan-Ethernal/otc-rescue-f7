@@ -1,3 +1,4 @@
+import type { FactoryProvider } from '@nestjs/common';
 import { z } from 'zod';
 
 export interface Config {
@@ -66,3 +67,11 @@ export function readConfig(env: NodeJS.ProcessEnv): Config {
     dbPoolMax: DB_POOL_MAX,
   };
 }
+
+/** The token of the settings: `@Inject(CONFIG) config: Config`. */
+export const CONFIG = Symbol('Config');
+
+export const configProvider: FactoryProvider<Config> = {
+  provide: CONFIG,
+  useFactory: () => readConfig(process.env),
+};
