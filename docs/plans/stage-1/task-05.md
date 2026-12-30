@@ -163,7 +163,7 @@ Workflow section says; its blockers and majors are fixed before the PR is ready.
 | S26 | interaction | Given a list with pages, when the page changes, then the heading has the focus and is in view; when only a filter changes, the focus stays | test `turning the page leads to its top` (red at Step 8) |
 | S27 | negative | Given the built application, when pages load, then no `securitypolicyviolation` is raised | extended smoke test (red at Step 8) |
 
-- [ ] **Step 8: Close the gaps.** Tests first, then:
+- [x] **Step 8: Close the gaps.** Tests first, then:
   - `lib/session.tsx`: a `BroadcastChannel` without personal data tells the other tabs of a sign-out (they become `left`, without
     asking) and of a sign-in (they reset the session query); the session is asked for again every minute, also in the
     background, and on a new `pathname`, not on every `location.key`.
