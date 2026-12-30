@@ -379,7 +379,8 @@ describe('database (e2e)', () => {
     const connections = () =>
       withClient(process.env['DATABASE_URL']!, async (client) => {
         const { rows } = await client.query<{ pid: number }>(
-          'SELECT pid FROM pg_stat_activity WHERE datname = $1',
+          `SELECT pid FROM pg_stat_activity
+           WHERE datname = $1 AND backend_type = 'client backend'`,
           [new URL(url).pathname.slice(1)],
         );
         return rows.length;

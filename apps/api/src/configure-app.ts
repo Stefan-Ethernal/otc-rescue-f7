@@ -35,6 +35,11 @@ export function configureApp(app: NestExpressApplication, webRoot: string = WEB_
     }),
   );
 
+  app.use('/api', (_request: Request, response: Response, next: NextFunction) => {
+    response.setHeader('Cache-Control', 'no-store');
+    next();
+  });
+
   if (!existsSync(join(webRoot, 'index.html'))) {
     new Logger('configureApp').warn('There is no web build, so only the API is served.');
     return;
