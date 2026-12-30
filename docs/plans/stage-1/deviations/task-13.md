@@ -13,3 +13,5 @@
 - Decided (class 4): on a phone a link under the status leads to the actions, which come after the facts. Evidence: screenshots. Undo: `LinkToActions`.
 - Decided (class 4): S13 is two tests, one per colour scheme. Evidence: as one test it exceeded its 90 s limit. Undo: merge them.
 - For task 14: `several refusals lead to signing in once` in `session.test.tsx` failed once in a full run on a busy machine and passed in six later runs; look for the cause when it fails again. Why: seen in task 13. Approved by: main session.
+- Two scenario rows and Step 8 were added after the reviews. Why: 1 major and 1 minor (code), 1 low (security), 10 minors (UX). Approved by: main session.
+- Decided (class 4): the case does not say whether the desk is open now, nor how much of its limit is left (UX minor 2), and the dialog's buttons are not sticky (UX minor 4). Evidence: the browser's clock is not the server's, the API gives no free limit, and the dialog scrolls. Undo: a field of the API; a sticky row.

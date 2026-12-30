@@ -55,6 +55,8 @@ waits for an approver. Whoever acts knows what they decide, and learns when some
 | S24 (round 0) | interaction | Given no answer came to an action, when the dialog is closed instead of repeated, or loading the case after a 409 fails too, then the page loads the case again or says its state is not certain, with `Try again` | test `an unclear action is not shown as undone` (red at Step 2) |
 | S25 (round 0) | negative | Given a text of 500 emoji, when sent, then it is accepted and the counter says 500; 501 are refused in the dialog | test `the counter counts like the API` (red at Step 2) |
 | S26 (round 0) | negative | Given the count cannot be loaded, or nothing waits, when Nadia looks at the navigation, then there is no number (no false 0), the links work, and otherwise the link's name says what the number means | test `the navigation works without the count` (red at Step 2) |
+| S27 (review) | interaction | Given a dialog that stayed open over a colleague's approval, when the answer to the action is lost or is a 409 and the case cannot be loaded again, then the page says that the state is not certain and names what is known, never that the action did not happen | component test `news does not hide an unclear action`, both cases (red at Step 8) |
+| S28 (review) | negative | Given an address whose number is no case number, such as a sentence, when opened, then its text appears nowhere on the page or in its title | component test `text in the address is not shown` (red at Step 8) |
 
 ## Steps
 
@@ -91,6 +93,22 @@ waits for an approver. Whoever acts knows what they decide, and learns when some
   git commit -m "feat(web): add the case, its actions and the approvals"
   ```
 
+## Plan revision (reviews of round 1)
+
+- [ ] **Step 8: Write the tests of S27 and S28 and see them fail, then implement them and the findings.**
+  - After a refusal the next step fits the action and the reason: closed, after the desk opens again; the limit, once
+    another open case there is settled, cancelled or rejected; the consent, once it is renewed. Only an approver is told
+    about rejecting.
+  - The approval dialog always has a line for the consent, also when it is loading or not known.
+  - The hours of a desk read `Berlin time`, as in a refusal.
+  - A settled case shows its reference on top, a cancelled one its reason. A rejected or cancelled one leads to a new
+    request, for traders and approvers.
+  - After a decision an approver is led to what still waits. The notice says that the creator sees the decision when
+    opening the case, and that no message is sent.
+  - A number that is not known shows `?` in the navigation with a hidden explanation (this replaces "no number" of
+    S26 for a failed count). Approvals speaks of cases, not of requests.
+  Command: `pnpm check`. Expected: exit 0. Commit: `fix(web): never call an unclear action undone`.
+
 ## Verify
 
 ```bash
@@ -98,7 +116,7 @@ pnpm check
 pnpm test:e2e case approvals --reporter=list
 ```
 
-Expected: exit 0, every test S1 to S26 passed. `core:pr` runs the UX review of the case in every status, the
+Expected: exit 0, every test S1 to S28 passed. `core:pr` runs the UX review of the case in every status, the
 dialogs and the approvals, as Nora, Nadia and Adam, with the application started as the index's Workflow
 section says.
 
@@ -106,5 +124,5 @@ section says.
 
 - Every action of the product can be done on the screen by those who may, and only by them (S1, S3, S4, S12, S14, S15, S21, S22).
 - The history is complete (S2), and typed text is safe (S9).
-- Failures, faster colleagues and lost answers end in the truth and a next step (S5–S8, S11, S17–S19, S23–S25).
+- Failures, faster colleagues and lost answers end in the truth and a next step (S5–S8, S11, S17–S19, S23–S25, S27, S28).
 - An approver sees what waits (S10, S16, S20, S26); both pages are accessible (S13); the UX review has no open blocker or major.
