@@ -1,0 +1,174 @@
+/** The JSON of the API, as `spec/api.md` describes it. Types only: there is no runtime code here. */
+
+export type Role = 'TRADER' | 'APPROVER' | 'ADMIN';
+
+export interface User {
+  id: string;
+  name: string;
+  email: string;
+  role: Role;
+  /** `null` for an administrator. */
+  teamId: string | null;
+}
+
+export interface Client {
+  id: string;
+  name: string;
+  jurisdiction: string;
+  /** A day, `YYYY-MM-DD`; consent is valid through the whole of it, in UTC. */
+  consentExpiresOn: string;
+  teamId: string;
+  consentValid: boolean;
+}
+
+export interface FeeTier {
+  upTo: string;
+  feePct: string;
+}
+
+/** Money and percentages are strings with two decimals. */
+export interface Desk {
+  id: string;
+  name: string;
+  min: string;
+  max: string;
+  currencies: string[];
+  /** The jurisdictions whose clients the desk takes. */
+  perimeter: string[];
+  /** The first tier whose `upTo` is at least the amount gives the fee. */
+  feeTiers: FeeTier[];
+  hasAgreement: boolean;
+  /** An IANA name such as `Europe/Berlin`. */
+  timezone: string;
+  /** `HH:mm` in the timezone of the desk. */
+  cutoff: string;
+  openLimit: string;
+}
+
+export type Side = 'BUY' | 'SELL';
+export type Asset = 'BTC' | 'ETH' | 'USDC';
+
+export interface TradeRequest {
+  clientId: string;
+  side: Side;
+  asset: Asset;
+  /** Three capital letters. */
+  currency: string;
+  /** Money in major units: up to 12 digits and up to two decimals. */
+  amount: string;
+}
+
+export interface CreateCaseRequest extends TradeRequest {
+  deskId: string;
+  /** A UUID that the caller makes once per confirmation. */
+  requestId: string;
+}
+
+export type IneligibilityReason =
+  | 'AMOUNT_BELOW_MIN'
+  | 'AMOUNT_ABOVE_MAX'
+  | 'CURRENCY_NOT_SUPPORTED'
+  | 'JURISDICTION_OUTSIDE_PERIMETER'
+  | 'NO_AGREEMENT'
+  | 'PAST_CUTOFF'
+  | 'OPEN_LIMIT_REACHED';
+
+export interface EligibleDesk {
+  deskId: string;
+  deskName: string;
+  feePct: string;
+  feeAmount: string;
+}
+
+export interface IneligibleDesk {
+  deskId: string;
+  deskName: string;
+  reasons: IneligibilityReason[];
+}
+
+export interface Eligibility {
+  /** ISO 8601 in UTC. */
+  asOf: string;
+  eligible: EligibleDesk[];
+  ineligible: IneligibleDesk[];
+}
+
+export type CaseStatus = 'PENDING' | 'APPROVED' | 'REJECTED' | 'SETTLED' | 'CANCELLED';
+export type CaseEventType = 'CREATED' | 'APPROVED' | 'REJECTED' | 'SETTLED' | 'CANCELLED';
+
+export interface Person {
+  id: string;
+  name: string;
+}
+
+export interface CaseEvent {
+  type: CaseEventType;
+  /** ISO 8601 in UTC. */
+  at: string;
+  by: Person;
+  /** The reason or the reference. */
+  note: string | null;
+}
+
+export interface Case {
+  id: string;
+  status: CaseStatus;
+  teamId: string;
+  clientId: string;
+  clientName: string;
+  side: Side;
+  asset: Asset;
+  currency: string;
+  /** Money and percentages have exactly two decimals. */
+  amount: string;
+  deskId: string;
+  deskName: string;
+  feePct: string;
+  feeAmount: string;
+  /** ISO 8601 in UTC. */
+  createdAt: string;
+  createdBy: Person;
+  /** Oldest first. */
+  events: CaseEvent[];
+}
+
+export type CaseSummary = Omit<Case, 'events'>;
+
+export interface CasePage {
+  items: CaseSummary[];
+  total: number;
+  page: number;
+  pageSize: number;
+}
+
+export interface ImportResult {
+  created: number;
+  updated: number;
+}
+
+export interface ImportLineError {
+  /** The header is line 1. */
+  line: number;
+  message: string;
+}
+
+export type ErrorCode =
+  | 'VALIDATION_ERROR'
+  | 'NOT_SIGNED_IN'
+  | 'WRONG_CREDENTIALS'
+  | 'FORBIDDEN'
+  | 'OWN_CASE'
+  | 'NOT_FOUND'
+  | 'INVALID_STATE'
+  | 'CONSENT_EXPIRED'
+  | 'DESK_INELIGIBLE'
+  | 'IMPORT_INVALID'
+  | 'TOO_MANY_ATTEMPTS';
+
+export interface ErrorBody {
+  code: ErrorCode;
+  /** For a person. */
+  message: string;
+  /** `{ reasons }` for `DESK_INELIGIBLE`, `{ errors }` for `IMPORT_INVALID`. */
+  details?: unknown;
+}

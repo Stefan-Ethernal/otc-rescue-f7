@@ -1,0 +1,28 @@
+{
+  "name": "otc-rescue",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@12.31.0",
+  "engines": {
+    "node": ">=24.11"
+  },
+  "scripts": {
+    "build": "pnpm --recursive run build",
+    "start": "pnpm build && exec node apps/api/dist/main.js",
+    "dev:web": "pnpm --filter @otc/web run dev",
+    "lint": "oxlint && prettier --check .",
+    "format": "prettier --write .",
+    "typecheck": "pnpm --recursive --no-bail run typecheck",
+    "test:unit": "pnpm --recursive --no-bail run test:unit",
+    "test:api": "pnpm --filter @otc/api run test:api",
+    "test:e2e": "pnpm --filter @otc/e2e run test:e2e",
+    "check:fast": "pnpm run --no-bail --workspace-concurrency=5 '/^(lint|typecheck|test:unit)$/'",
+    "check": "pnpm build && pnpm run --no-bail --workspace-concurrency=5 '/^(lint|typecheck|test:(unit|api|e2e))$/'"
+  },
+  "devDependencies": {
+    "oxlint": "^1.100.0",
+    "oxlint-tsgolint": "^7.1.2000",
+    "prettier": "^3.10.3",
+    "typescript": "^7.1.2"
+  }
+}

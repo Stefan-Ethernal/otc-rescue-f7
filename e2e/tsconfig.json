@@ -1,0 +1,11 @@
+{
+  "extends": "../tsconfig.base.json",
+  "compilerOptions": {
+    "module": "nodenext",
+    "lib": ["es2025", "dom", "dom.iterable"],
+    "types": ["node"],
+    "erasableSyntaxOnly": true,
+    "noEmit": true
+  },
+  "include": ["support", "tests", "playwright.config.ts"]
+}

@@ -1,0 +1,16 @@
+packages:
+  - apps/*
+  - packages/*
+  - e2e
+
+# Build scripts these packages do not need here. Named, so that an install never asks.
+allowBuilds:
+  '@prisma/orm-postgres': false
+  esbuild: false
+  prisma: false
+
+permissions:
+  '@prisma/orm-postgres':
+    skills: false
+  prisma:
+    skills: false

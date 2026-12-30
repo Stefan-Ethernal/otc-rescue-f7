@@ -1,0 +1,10 @@
+# Written by others: the product, the plan, the playbook's tools
+spec/
+docs/
+.claude/
+.github/
+# Generated
+pnpm-lock.yaml
+apps/api/src/prisma/contract.json
+apps/api/src/prisma/contract.d.ts
+migrations/
