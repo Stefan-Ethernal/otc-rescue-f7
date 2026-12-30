@@ -21,7 +21,9 @@ test('each person finds the clients to trade for', async ({ page, signIn }) => {
   await expect(page.getByRole('rowheader')).toHaveText(['Bramble & Finch']);
   // The consent ends on the day of the test and is valid until that day is over.
   await page.getByRole('link', { name: 'New request for Bramble & Finch' }).click();
-  await expect(page).toHaveURL('/cases/new?clientId=client-02');
+  // The page takes the client over and then out of the address, so only the choice stays to be seen.
+  await expect(page).toHaveURL(/\/cases\/new/);
+  await expect(page.getByLabel('Client')).toHaveValue('client-02');
 });
 
 test('clients and import are accessible at both widths', async ({ page, signIn }) => {
