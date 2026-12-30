@@ -1,0 +1,273 @@
+import type { APIRequestContext, Page } from '@playwright/test';
+import type { Case, CasePage, CaseSummary, CreateCaseRequest } from '@otc/contract';
+import { randomUUID } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
+import { expectAccessible } from '../support/accessibility.js';
+import { expect, test } from '../support/app.js';
+
+const main = (page: Page) => page.getByRole('main');
+const caseLinks = (page: Page) => main(page).getByRole('link', { name: /^case-/ });
+const rowOf = (page: Page, id: string) => main(page).getByRole('row').filter({ hasText: id });
+const search = (page: Page) => page.getByRole('searchbox');
+const status = (page: Page) => page.getByRole('combobox', { name: 'Status' });
+
+const smallTrade: Omit<CreateCaseRequest, 'requestId'> = {
+  clientId: 'client-01',
+  side: 'BUY',
+  asset: 'BTC',
+  currency: 'EUR',
+  amount: '100000',
+  deskId: 'desk-quarry',
+};
+
+async function create(
+  as: APIRequestContext,
+  trade: Partial<CreateCaseRequest> = {},
+): Promise<string> {
+  const data = { ...smallTrade, requestId: randomUUID(), ...trade };
+  const answer = await as.post('/api/cases', { data });
+  expect(answer.status(), await answer.text()).toBe(201);
+  return ((await answer.json()) as Case).id;
+}
+
+async function createMany(
+  as: APIRequestContext,
+  count: number,
+  trade: Partial<CreateCaseRequest> = {},
+): Promise<void> {
+  for (let made = 0; made < count; made += 1) await create(as, trade);
+}
+
+async function act(as: APIRequestContext, path: string, data?: unknown): Promise<void> {
+  const answer = await as.post(`/api/cases/${path}`, data === undefined ? {} : { data });
+  expect(answer.status(), await answer.text()).toBe(200);
+}
+
+/** A trade that a desk takes for a client of South. */
+const south = { clientId: 'client-11', deskId: 'desk-tidewater' };
+
+test.beforeEach(({ resetData }) => resetData());
+
+test('the newest cases are shown first', async ({ apiAs, asOf, page, signIn }) => {
+  const nora = await apiAs('user-nora');
+  const oldest = await create(nora);
+  await act(nora, `${oldest}/settle`, { reference: 'S-1' });
+  await asOf('2027-03-10T10:30:00Z');
+  const newest = await create(await apiAs('user-niels'), {
+    clientId: 'client-03',
+    side: 'SELL',
+    asset: 'ETH',
+    amount: '600000.5',
+  });
+  await asOf('2027-03-10T09:30:00Z');
+  const middle = await create(await apiAs('user-nora'));
+
+  await asOf('2027-03-10T11:00:00Z');
+  await signIn(page, 'user-nora');
+  await expect(caseLinks(page)).toHaveText([newest, middle, oldest]);
+  const row = rowOf(page, newest);
+  for (const fact of [
+    'Copperfield Assets',
+    'Sell ETH',
+    '600,000.50 EUR',
+    'Quarry Lane Markets',
+    'Waiting for approval',
+    '10 Mar 2027',
+    'Niels Aro',
+  ]) {
+    await expect(row).toContainText(fact);
+  }
+  await expect(rowOf(page, middle)).toContainText('Approved');
+  await expect(rowOf(page, oldest)).toContainText('Settled');
+
+  await row.click(); // in its middle: the whole row leads to the case
+  await expect(page).toHaveURL(`/cases/${newest}`);
+});
+
+test('a narrowed list can be sent as a link', async ({ apiAs, browser, page, signIn, baseURL }) => {
+  const nora = await apiAs('user-nora');
+  await createMany(nora, 21);
+  await create(nora, { clientId: 'client-03' });
+  await create(nora, { clientId: 'client-01', deskId: 'desk-tidewater' });
+
+  await signIn(page, 'user-nora');
+  await search(page).fill('alder');
+  await status(page).selectOption('Approved');
+  await page.getByRole('combobox', { name: 'Desk' }).selectOption('Quarry Lane Markets');
+  await expect(main(page)).toContainText('21 cases match');
+  await page.getByRole('link', { name: 'Next page' }).click();
+  await expect(caseLinks(page)).toHaveCount(1);
+  const ids = await caseLinks(page).allTextContents();
+
+  const context = await browser.newContext({
+    baseURL: baseURL!,
+    extraHTTPHeaders: { 'X-As-Of': '2027-03-10T09:00:00Z' },
+  });
+  const colleague = await context.newPage();
+  await colleague.goto(page.url());
+  await expect(colleague.getByRole('heading', { name: 'Sign in' })).toBeVisible();
+  await signIn(colleague, 'user-niels');
+  await expect(colleague).toHaveURL(page.url());
+  await expect(caseLinks(colleague)).toHaveText(ids);
+  await expect(search(colleague)).toHaveValue('alder');
+  await context.close();
+});
+
+test('turning the page leads to its top', async ({ apiAs, page, signIn }) => {
+  await createMany(await apiAs('user-nora'), 21);
+  await signIn(page, 'user-nora');
+  await page.getByRole('link', { name: 'Next page' }).click();
+  const heading = page.getByRole('heading', { level: 1, name: 'Cases' });
+  await expect(caseLinks(page)).toHaveCount(1);
+  await expect(heading).toBeFocused();
+  await expect(heading).toBeInViewport();
+});
+
+test('the file has the narrowed list, all pages', async ({ apiAs, page, signIn }) => {
+  const nora = await apiAs('user-nora');
+  await create(nora, { clientId: 'client-03' });
+  await createMany(nora, 30);
+  await signIn(page, 'user-nora');
+  await search(page).fill('  alder ');
+  const saving = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Save 30 cases as a file' }).click();
+  const file = await saving;
+  expect(file.suggestedFilename()).toBe('otc-cases-2027-03-10.csv');
+
+  const bytes = await readFile(await file.path());
+  expect([...bytes.subarray(0, 3)]).toEqual([0xef, 0xbb, 0xbf]);
+  const lines = bytes.subarray(3).toString().trimEnd().split('\n');
+  expect(lines[0]).toMatch(/^id,createdAt,status,client,/);
+  const { items } = (await (await nora.get('/api/cases?q=alder&pageSize=100')).json()) as CasePage;
+  expect(items).toHaveLength(30);
+  expect(lines.slice(1).map((line) => line.split(',')[0])).toEqual(items.map(({ id }) => id));
+  await expect(main(page)).toContainText('otc-cases-2027-03-10.csv');
+});
+
+test('an administrator sees the cases of both teams', async ({ apiAs, page, signIn }) => {
+  const north = await create(await apiAs('user-nora'));
+  const southern = await create(await apiAs('user-sami'), south);
+  await signIn(page, 'user-adam');
+  await expect(caseLinks(page)).toHaveText([southern, north]);
+  await expect(rowOf(page, north)).toContainText('Team North');
+  await expect(rowOf(page, southern)).toContainText('Team South');
+  await expect(page.getByRole('link', { name: 'New request' })).toHaveCount(0);
+});
+
+test('the search keeps what is typed', async ({ apiAs, page, signIn }) => {
+  await create(await apiAs('user-nora'));
+  await signIn(page, 'user-nora');
+  await expect(caseLinks(page)).toHaveCount(1);
+  const asked: string[] = [];
+  page.on('request', (request) => {
+    const url = new URL(request.url());
+    if (url.pathname.startsWith('/api/cases')) asked.push(url.searchParams.get('q') ?? '');
+  });
+  await search(page).pressSequentially('alder  quay');
+  await expect(search(page)).toHaveValue('alder  quay');
+  for (let step = 0; step < 5; step += 1) await page.keyboard.press('ArrowLeft');
+  await page.keyboard.type('xyz');
+  await expect(search(page)).toHaveValue('alder xyz quay');
+  await expect.poll(() => asked.at(-1)).toBe('alder xyz quay');
+
+  await search(page).fill('  quay  ');
+  await expect(caseLinks(page)).toHaveCount(1);
+  await expect(search(page)).toHaveValue('  quay  ');
+  await page.getByRole('button', { name: 'Save 1 case as a file' }).click();
+  await expect(main(page)).toContainText('otc-cases-2027-03-10.csv');
+  expect(asked.slice(-2)).toEqual(['quay', 'quay']); // the list and the file
+  expect(asked.filter((q) => q !== q.trim())).toEqual([]);
+});
+
+test('an address the API would refuse is repaired', async ({ apiAs, page, signIn }) => {
+  const id = await create(await apiAs('user-nora'));
+  await signIn(page, 'user-nora');
+  for (const query of [
+    'page=99999999999999999999',
+    'status=APPROVED&status=SETTLED',
+    'q=%00',
+    'q=alder&q=quay&deskId=desk-quarry&deskId=x',
+  ]) {
+    await page.goto(`/cases?${query}`);
+    await expect(caseLinks(page), query).toHaveText([id]);
+    const saving = page.waitForEvent('download');
+    await page.getByRole('button', { name: 'Save 1 case as a file' }).click();
+    expect((await saving).suggestedFilename(), query).toBe('otc-cases-2027-03-10.csv');
+  }
+});
+
+/** What no desk of the seed takes: twelve digits, and the longest names that an import accepts. */
+function largeCase(n: number): CaseSummary {
+  const statuses = ['PENDING', 'APPROVED', 'SETTLED', 'REJECTED', 'CANCELLED'] as const;
+  return {
+    id: `case-${String(n).padStart(4, '0')}`,
+    status: statuses[n % statuses.length]!,
+    teamId: n % 2 === 0 ? 'team-north' : 'team-south',
+    clientId: 'client-01',
+    clientName:
+      n % 2 === 0
+        ? 'Donaudampfschifffahrtselektrizitätenhauptbetriebswerkbauunterbeamtengesellschaft'.repeat(
+            2,
+          )
+        : 'The Honourable Company of Alder Quay, Bramble, Finch and Copperfield Asset Managers',
+    side: 'SELL',
+    asset: 'USDC',
+    currency: 'CHF',
+    amount: '999999999999.99',
+    deskId: 'desk-quarry',
+    deskName: 'Quarry Lane Markets and Settlement International',
+    feePct: '0.40',
+    feeAmount: '4000000000.00',
+    createdAt: '2027-03-10T09:00:00.000Z',
+    createdBy: { id: 'user-nora', name: 'Maximiliane Featherstonehaugh-Cholmondeley' },
+  };
+}
+
+async function showLargeCases(page: Page): Promise<void> {
+  const items = Array.from({ length: 20 }, (_, index) => largeCase(9999 - index));
+  await page.route(/\/api\/cases(\?|$)/, (route) =>
+    route.fulfill({ json: { items, total: 9999, page: 2, pageSize: 20 } satisfies CasePage }),
+  );
+}
+
+test('the list is accessible at both widths', async ({ page, signIn }) => {
+  test.slow(); // twelve screens, each with a whole axe run
+  await signIn(page, 'user-nora');
+  await showLargeCases(page);
+  for (const colorScheme of ['light', 'dark'] as const) {
+    await page.emulateMedia({ colorScheme });
+    for (const width of [390, 1280]) {
+      const where = `at ${width} px in ${colorScheme}`;
+      await page.setViewportSize({ width, height: 844 });
+      await page.goto('/cases?page=2');
+      await expect(caseLinks(page)).toHaveCount(20);
+      await expectAccessible(page, `The list ${where}`);
+    }
+  }
+  await page.unroute(/\/api\/cases(\?|$)/);
+  for (const colorScheme of ['light', 'dark'] as const) {
+    await page.emulateMedia({ colorScheme });
+    for (const width of [390, 1280]) {
+      const where = `at ${width} px in ${colorScheme}`;
+      await page.setViewportSize({ width, height: 844 });
+      await page.goto('/cases');
+      await expect(main(page)).toContainText('There are no cases yet');
+      await expectAccessible(page, `No case ${where}`);
+      await page.goto('/cases?q=nobody');
+      await expect(main(page)).toContainText('No case matches');
+      await expectAccessible(page, `No match ${where}`);
+    }
+  }
+});
+
+test('the list fits between phone and desk', async ({ page, signIn }) => {
+  test.slow(); // three long lists, each with a whole axe run
+  await signIn(page, 'user-adam');
+  await showLargeCases(page);
+  for (const width of [320, 768, 1024]) {
+    await page.setViewportSize({ width, height: 844 });
+    await page.goto('/cases?page=2');
+    await expect(caseLinks(page)).toHaveCount(20);
+    await expectAccessible(page, `The list at ${width} px`);
+  }
+});

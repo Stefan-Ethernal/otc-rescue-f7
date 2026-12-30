@@ -1,0 +1,369 @@
+import type { CasePage, CaseSummary, Desk } from '@otc/contract';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { http, HttpResponse } from 'msw/http';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { App } from '../../app';
+import { adam, nora, refusal, sessionOf, startTestServer } from '../../test-server';
+import '../cases'; // the application loads it on demand, which would count as waiting in the first test
+
+const server = startTestServer();
+
+const desk = (id: string, name: string): Desk => ({
+  id,
+  name,
+  min: '100000.00',
+  max: '4000000.00',
+  currencies: ['EUR'],
+  perimeter: ['DE'],
+  feeTiers: [{ upTo: '4000000.00', feePct: '0.40' }],
+  hasAgreement: true,
+  timezone: 'Europe/Berlin',
+  cutoff: '17:00',
+  openLimit: '9000000.00',
+});
+const quarry = desk('desk-quarry', 'Quarry Lane Markets');
+const tidewater = desk('desk-tidewater', 'Tidewater Exchange');
+
+/** Case number `n`; the even ones are pending at Quarry Lane, the odd ones settled at Tidewater. */
+function caseNumber(n: number): CaseSummary {
+  const isEven = n % 2 === 0;
+  return {
+    id: `case-${String(n).padStart(4, '0')}`,
+    status: isEven ? 'PENDING' : 'SETTLED',
+    teamId: 'team-north',
+    clientId: 'client-01',
+    clientName: isEven ? 'Alder Quay Group' : 'Bramble & Finch',
+    side: 'BUY',
+    asset: 'BTC',
+    currency: 'EUR',
+    amount: '600000.00',
+    deskId: isEven ? quarry.id : tidewater.id,
+    deskName: isEven ? quarry.name : tidewater.name,
+    feePct: '0.40',
+    feeAmount: '2400.00',
+    createdAt: '2027-03-10T09:00:00.000Z',
+    createdBy: { id: 'user-nora', name: 'Nora Lind' },
+  };
+}
+
+/** Fewer than the API gives, because jsdom is slow with long tables. */
+const PAGE_SIZE = 5;
+
+/** The newest first, as the API gives them. */
+const casesUpTo = (count: number) =>
+  Array.from({ length: count }, (_, index) => caseNumber(count - index));
+
+/** One page of the cases, narrowed like the API does it. */
+function pageOf(cases: readonly CaseSummary[], url: string): CasePage {
+  const query = new URL(url).searchParams;
+  const status = query.get('status');
+  const deskId = query.get('deskId');
+  const q = (query.get('q') ?? '').toLowerCase();
+  const page = Number(query.get('page') ?? 1);
+  const matches = cases.filter(
+    (one) =>
+      (status === null || one.status === status) &&
+      (deskId === null || one.deskId === deskId) &&
+      `${one.id}\n${one.clientName}`.toLowerCase().includes(q),
+  );
+  return {
+    items: matches.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE),
+    total: matches.length,
+    page,
+    pageSize: PAGE_SIZE,
+  };
+}
+
+const listOf = (cases: readonly CaseSummary[]) =>
+  http.get('/api/cases', ({ request }) => HttpResponse.json(pageOf(cases, request.url)));
+const desksAre = (...desks: Desk[]) => http.get('/api/desks', () => HttpResponse.json(desks));
+
+beforeEach(() => server.use(sessionOf(nora), desksAre(quarry, tidewater), listOf(casesUpTo(12))));
+
+async function open(address: string): Promise<void> {
+  window.history.replaceState(null, '', address);
+  render(<App />);
+  expect(await screen.findByRole('heading', { level: 1, name: 'Cases' })).toBeVisible();
+}
+
+const main = () => within(screen.getByRole('main'));
+const search = () => screen.getByRole('searchbox');
+const status = () => screen.getByRole('combobox', { name: 'Status' });
+const deskChoice = () => screen.getByRole('combobox', { name: 'Desk' });
+const address = () => window.location.pathname + window.location.search;
+const saveButton = (name: string | RegExp) => main().findByRole('button', { name });
+
+/** A door that requests wait at until it is opened. */
+function door() {
+  let open: () => void = () => undefined;
+  const opened = new Promise<void>((resolve) => (open = resolve));
+  return { opened, open: () => open() };
+}
+
+const csv = () =>
+  HttpResponse.text('id\n', {
+    headers: {
+      'Content-Type': 'text/csv',
+      'Content-Disposition': 'attachment; filename=otc-cases-2027-03-10.csv',
+    },
+  });
+
+/** jsdom cannot save a file; this counts how often the browser is told to. */
+function countSavedFiles() {
+  URL.createObjectURL = vi.fn<typeof URL.createObjectURL>(() => 'blob:test');
+  URL.revokeObjectURL = vi.fn<typeof URL.revokeObjectURL>();
+  return vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined);
+}
+
+it('a new filter starts at the first page', async () => {
+  await open('/cases?page=3');
+  expect(await main().findByText('12 cases, page 3 of 3')).toBeVisible();
+
+  await userEvent.type(search(), 'ald');
+  expect(await main().findByText('6 cases match, page 1 of 2')).toBeVisible();
+  expect(address()).toBe('/cases?q=ald');
+  act(() => window.history.back());
+  expect(await main().findByText('12 cases, page 3 of 3')).toBeVisible();
+  expect(address()).toBe('/cases?page=3');
+  expect(search()).toHaveValue('');
+
+  await userEvent.selectOptions(status(), 'Settled');
+  expect(await main().findByText('6 cases match, page 1 of 2')).toBeVisible();
+  expect(address()).toBe('/cases?status=SETTLED');
+});
+
+it('leaving the search ends what Back takes away at once', async () => {
+  await open('/cases');
+  await userEvent.type(search(), '0');
+  await userEvent.tab();
+  await userEvent.type(search(), '07');
+  expect(await main().findByText('1 case matches')).toBeVisible();
+  act(() => window.history.back());
+  await waitFor(() => expect(search()).toHaveValue('0'));
+  expect(address()).toBe('/cases?q=0');
+});
+
+it('the last search wins', async () => {
+  const slow = door();
+  const asked: string[] = [];
+  server.use(
+    http.get('/api/cases', async ({ request }) => {
+      const q = new URL(request.url).searchParams.get('q') ?? '';
+      asked.push(q);
+      if (q === '1') await slow.opened;
+      return HttpResponse.json(pageOf(casesUpTo(12), request.url));
+    }),
+  );
+  await open('/cases');
+  await userEvent.type(search(), '1');
+  await waitFor(() => expect(asked).toContain('1'));
+  await userEvent.type(search(), '2');
+  expect(await main().findByText('1 case matches')).toBeVisible();
+  slow.open();
+  await userEvent.click(search()); // whatever the late answer leads to has happened by then
+  expect(main().getByText('1 case matches')).toBeVisible();
+  expect(main().getAllByRole('link', { name: /^case-/ })).toHaveLength(1);
+});
+
+describe('a broken address is repaired', () => {
+  it('wrong values and an unknown desk', async () => {
+    const desks = door();
+    server.use(
+      http.get('/api/desks', async () => {
+        await desks.opened;
+        return HttpResponse.json([quarry, tidewater]);
+      }),
+    );
+    const seen = vi.fn<() => void>();
+    const watch = new MutationObserver(() => {
+      if (document.body.textContent.includes('No case matches')) seen();
+    });
+    watch.observe(document.body, { childList: true, characterData: true, subtree: true });
+    await open('/cases?status=NONE&page=-4&deskId=x');
+    desks.open();
+    expect(await main().findByText('12 cases, page 1 of 3')).toBeVisible();
+    expect(address()).toBe('/cases');
+    expect(deskChoice()).toHaveDisplayValue('Every desk');
+    expect(status()).toHaveDisplayValue('Every status');
+    watch.disconnect();
+    expect(seen).not.toHaveBeenCalled();
+  });
+
+  it('what is right in it stays', async () => {
+    await open('/cases?status=PENDING&status=NONE&deskId=desk-quarry&q=%00alder&page=2');
+    expect(await main().findByText('6 cases match, page 2 of 2')).toBeVisible();
+    await waitFor(() =>
+      expect(address()).toBe('/cases?status=PENDING&deskId=desk-quarry&q=alder&page=2'),
+    );
+    expect(search()).toHaveValue('alder');
+  });
+});
+
+describe('an empty list says why', () => {
+  it('no case at all', async () => {
+    server.use(listOf([]));
+    await open('/cases');
+    expect(await main().findByText('There are no cases yet')).toBeVisible();
+    expect(main().getByRole('link', { name: 'New request' })).toHaveAttribute('href', '/cases/new');
+    expect(main().queryByRole('button', { name: /^Save/ })).not.toBeInTheDocument();
+  });
+
+  it('no case at all, for an administrator', async () => {
+    server.use(sessionOf(adam), listOf([]));
+    await open('/cases');
+    expect(await main().findByText('There are no cases yet')).toBeVisible();
+    expect(main().getByText(/Traders and approvers create them/)).toBeVisible();
+    expect(main().queryByRole('link', { name: 'New request' })).not.toBeInTheDocument();
+  });
+
+  it('no match', async () => {
+    await open('/cases?q=nobody');
+    expect(await main().findByText('No case matches')).toBeVisible();
+    expect(main().getByRole('button', { name: 'Clear the filters' })).toBeVisible();
+  });
+
+  it('an error', async () => {
+    server.use(http.get('/api/cases', () => refusal(500, 'INTERNAL_ERROR', 'It is broken.')));
+    await open('/cases');
+    const alert = await main().findByRole('alert');
+    expect(alert).toHaveTextContent('The cases could not be loaded');
+    expect(alert).toHaveTextContent('It is broken.');
+    server.use(listOf(casesUpTo(2)));
+    await userEvent.click(within(alert).getByRole('button', { name: 'Try again' }));
+    expect(await main().findByText('2 cases')).toBeVisible();
+    expect(main().queryByRole('alert')).not.toBeInTheDocument();
+    expect(document.body).not.toHaveFocus();
+  });
+});
+
+it('the fields follow the address', async () => {
+  countSavedFiles();
+  const exported: string[] = [];
+  server.use(
+    http.get('/api/cases/export', ({ request }) => {
+      exported.push(new URL(request.url).search);
+      return csv();
+    }),
+  );
+  await open('/cases?q=alder&status=PENDING&deskId=desk-quarry');
+  const expectNarrowed = async () => {
+    expect(await main().findByText('6 cases match, page 1 of 2')).toBeVisible();
+    expect(search()).toHaveValue('alder');
+    expect(status()).toHaveDisplayValue('Waiting for approval');
+    expect(deskChoice()).toHaveDisplayValue('Quarry Lane Markets');
+  };
+  const expectEverything = async () => {
+    expect(await main().findByText('12 cases, page 1 of 3')).toBeVisible();
+    expect(search()).toHaveValue('');
+    expect(status()).toHaveDisplayValue('Every status');
+    expect(deskChoice()).toHaveDisplayValue('Every desk');
+  };
+  await expectNarrowed();
+  const navigation = within(screen.getByRole('navigation', { name: 'Main' }));
+  await userEvent.click(navigation.getByRole('link', { name: 'Cases' }));
+  await expectEverything();
+  await userEvent.click(await saveButton('Save 12 cases as a file'));
+  act(() => window.history.back());
+  await expectNarrowed();
+  await userEvent.click(await saveButton('Save 6 cases as a file'));
+  act(() => window.history.forward());
+  await expectEverything();
+  expect(exported).toEqual(['', '?status=PENDING&deskId=desk-quarry&q=alder']);
+});
+
+it('a page past the end leads back', async () => {
+  server.use(listOf(casesUpTo(8)));
+  await open('/cases?page=9');
+  expect(await main().findByText('There is no page 9')).toBeVisible();
+  expect(main().queryByText('No case matches')).not.toBeInTheDocument();
+  await userEvent.click(main().getByRole('link', { name: 'Go to the last page' }));
+  expect(await main().findByText('8 cases, page 2 of 2')).toBeVisible();
+  expect(address()).toBe('/cases?page=2');
+});
+
+it('the list works without the desks', async () => {
+  server.use(http.get('/api/desks', () => refusal(500, 'INTERNAL_ERROR')));
+  await open('/cases?deskId=desk-quarry');
+  expect(await main().findByText('6 cases match, page 1 of 2')).toBeVisible();
+  const alert = await main().findByRole('alert');
+  expect(alert).toHaveTextContent('The names of the desks could not be loaded');
+  expect(address()).toBe('/cases?deskId=desk-quarry');
+  expect(deskChoice()).toHaveValue('desk-quarry');
+
+  server.use(desksAre(quarry, tidewater));
+  await userEvent.click(within(alert).getByRole('button', { name: 'Try again' }));
+  await waitFor(() => expect(alert).not.toBeInTheDocument());
+  expect(deskChoice()).toHaveDisplayValue('Quarry Lane Markets');
+  expect(within(deskChoice()).getByRole('option', { name: 'Tidewater Exchange' })).toBeVisible();
+  expect(document.body).not.toHaveFocus();
+});
+
+describe('the button counts the list it saves', () => {
+  it('never the one before', async () => {
+    countSavedFiles();
+    const settled = door();
+    const exported: string[] = [];
+    server.use(
+      http.get('/api/cases', async ({ request }) => {
+        if (request.url.includes('SETTLED')) await settled.opened;
+        return HttpResponse.json(pageOf(casesUpTo(12), request.url));
+      }),
+      http.get('/api/cases/export', ({ request }) => {
+        exported.push(new URL(request.url).search);
+        return csv();
+      }),
+    );
+    await open('/cases');
+    expect(await saveButton('Save 12 cases as a file')).toBeVisible();
+    await userEvent.selectOptions(status(), 'Settled');
+    await userEvent.click(await saveButton('Save this list as a file'));
+    expect(main().queryByRole('button', { name: /12/ })).not.toBeInTheDocument();
+    expect(main().getAllByRole('link', { name: /^case-/ })).toHaveLength(PAGE_SIZE); // the list stays
+    expect(main().getByText('Loading the cases…')).toBeVisible();
+    await waitFor(() => expect(exported).toEqual(['?status=SETTLED']));
+    settled.open();
+    expect(await saveButton('Save 6 cases as a file')).toBeVisible();
+  });
+
+  it('a second press fetches no second file', async () => {
+    const files = countSavedFiles();
+    const answer = door();
+    let asked = 0;
+    server.use(
+      http.get('/api/cases/export', async () => {
+        asked += 1;
+        await answer.opened;
+        return csv();
+      }),
+    );
+    await open('/cases');
+    await userEvent.dblClick(await saveButton('Save 12 cases as a file'));
+    await userEvent.click(await saveButton('Saving…'));
+    answer.open();
+    expect(await main().findByText(/otc-cases-2027-03-10\.csv/)).toBeVisible();
+    expect(asked).toBe(1);
+    expect(files).toHaveBeenCalledTimes(1);
+  });
+});
+
+it('a failed export saves nothing', async () => {
+  const files = countSavedFiles();
+  server.use(http.get('/api/cases/export', () => refusal(500, 'INTERNAL_ERROR', 'It is broken.')));
+  await open('/cases');
+  await userEvent.click(await saveButton('Save 12 cases as a file'));
+  const alert = await main().findByRole('alert');
+  expect(alert).toHaveTextContent('No file was saved');
+  expect(alert).toHaveTextContent('It is broken.');
+  expect(files).not.toHaveBeenCalled();
+  expect(await saveButton('Save 12 cases as a file')).toHaveFocus();
+});
+
+it('clearing the filters keeps the focus', async () => {
+  await open('/cases?q=nobody&status=SETTLED');
+  await userEvent.click(await main().findByRole('button', { name: 'Clear the filters' }));
+  expect(await main().findByText('12 cases, page 1 of 3')).toBeVisible();
+  expect(address()).toBe('/cases');
+  expect(search()).toHaveValue('');
+  expect(screen.getByRole('main')).toContainElement(document.activeElement as HTMLElement);
+});
