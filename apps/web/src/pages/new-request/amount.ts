@@ -1,0 +1,63 @@
+import { formatMoney } from '../../lib/format';
+
+export type AmountReading =
+  /** With exactly two decimals, as the API answers it. */
+  | { readonly ok: true; readonly amount: string }
+  /** What is wrong and what to write, as a sentence. */
+  | { readonly ok: false; readonly problem: string };
+
+const MAX_DIGITS = 12;
+const APPROVAL_LIMIT = '500000.00';
+
+/** The spaces that a spreadsheet or a web page puts between thousands. */
+const WIDE_SPACES = /[\u00a0\u2009\u202f]/g;
+
+/** Digits, or groups of three with one kind of mark between them; then perhaps the decimals. */
+const AMOUNT = /^(\d+|\d{1,3}([, ])\d{3}(?:\2\d{3})*)(?:\.(\d+))?$/;
+
+/** Reads what a person typed. What could mean two things is refused, never guessed. */
+export function readAmount(typed: string): AmountReading {
+  const text = typed.replace(WIDE_SPACES, ' ').trim();
+  if (text === '') return problem('Enter the amount.');
+  if (/[^\d., ]/.test(text)) {
+    return problem(
+      'Write only digits, like 1,000,000.50, and no currency: that is chosen in its own field.',
+    );
+  }
+  const [, grouped, , decimals = ''] = AMOUNT.exec(text) ?? [];
+  const whole = grouped?.replace(/[, ]/g, '');
+  if (whole === undefined || /^0\d/.test(whole)) {
+    return problem(
+      'This amount is not clear. Commas or spaces go between thousands, and a point before the decimals: 1,000,000.50.',
+    );
+  }
+  if (decimals.length > 2) {
+    return problem(
+      'An amount has at most two digits after the point. For thousands use a comma: 12,000.',
+    );
+  }
+  if (whole.length > MAX_DIGITS) {
+    return problem(`An amount has at most ${MAX_DIGITS} digits before the point.`);
+  }
+  const amount = `${whole}.${decimals.padEnd(2, '0')}`;
+  if (hundredths(amount) === 0n) return problem('The amount must be more than zero.');
+  return { ok: true, amount };
+}
+
+function problem(sentence: string): AmountReading {
+  return { ok: false, problem: sentence };
+}
+
+function hundredths(amount: string): bigint {
+  return BigInt(amount.replace('.', ''));
+}
+
+/** Whether an approver must agree. The API decides; this only says so beforehand. */
+export function needsApproval(amount: string): boolean {
+  return hundredths(amount) > hundredths(APPROVAL_LIMIT);
+}
+
+/** `500,000.00 EUR`, up to which nobody has to agree. A line never ends inside it. */
+export function approvalLimit(currency?: string): string {
+  return formatMoney(APPROVAL_LIMIT, currency).replace(' ', '\u00a0');
+}

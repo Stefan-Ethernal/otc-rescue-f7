@@ -26,7 +26,7 @@ export function jurisdictionName(code: string): string {
 }
 
 /** `Europe/Berlin` as people say it: `Berlin time`. */
-function zoneWords(timezone: string): string {
+export function zoneWords(timezone: string): string {
   const city = timezone.split('/').at(-1) ?? timezone;
   return `${city.replaceAll('_', ' ')} time`;
 }
