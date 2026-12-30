@@ -16,10 +16,16 @@ import { EmptyState } from '../../ui/empty-state';
 import { Notice } from '../../ui/notice';
 import { Skeleton } from '../../ui/skeleton';
 import { Step } from './step';
-import { clientLabel, remedyWords, tradeWords } from './words';
+import { clientLabel, cutoffWords, remedyWords, tradeWords } from './words';
+
+export interface Search {
+  readonly trade: TradeRequest;
+  /** Tells a repeated search from the ones before it. */
+  readonly startedAt: number;
+}
 
 export interface DeskChoiceProps {
-  trade: TradeRequest;
+  search: Search;
   client: Client;
   clients: readonly Client[];
   desks: readonly Desk[];
@@ -27,17 +33,18 @@ export interface DeskChoiceProps {
   onChoose: (desk: EligibleDesk) => void;
 }
 
-/** Asks which desks can take the trade, each time it is opened. */
+/** Asks which desks can take the trade, anew for each search. */
 export function DeskChoice({
-  trade,
+  search,
   client,
   clients,
   desks,
   takesFocus,
   onChoose,
 }: DeskChoiceProps) {
+  const { trade } = search;
   const { data, error, isFetching, refetch } = useQuery({
-    queryKey: ['eligibility', trade],
+    queryKey: ['eligibility', search],
     queryFn: () => api('/api/eligibility', eligibilityShape, { method: 'POST', json: trade }),
     // An old answer is never shown again, and a new one never replaces what somebody is reading.
     gcTime: 0,
@@ -104,6 +111,10 @@ interface AnswerProps {
 
 function Answer({ data: { eligible, ineligible }, trade, client, desks, onChoose }: AnswerProps) {
   const lowestFee = eligible.length > 1 ? eligible[0]?.feeAmount : undefined;
+  const cutoffOf = (deskId: string) => {
+    const desk = desks.find(({ id }) => id === deskId);
+    return desk && `Takes trades until ${cutoffWords(desk)}`;
+  };
   return (
     <>
       {eligible.length === 0 ? (
@@ -122,6 +133,7 @@ function Answer({ data: { eligible, ineligible }, trade, client, desks, onChoose
                     Lowest fee
                   </span>
                 )}
+                <p className="w-full text-sm text-quiet">{cutoffOf(desk.deskId)}</p>
               </div>
               <p className="tabular-nums sm:text-right">
                 <span className="text-quiet">Fee </span>

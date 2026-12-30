@@ -1,4 +1,4 @@
-import type { CreateCaseRequest, TradeRequest } from '@otc/contract';
+import type { Client, CreateCaseRequest, Desk, TradeRequest } from '@otc/contract';
 import { useMutation } from '@tanstack/react-query';
 import { useState } from 'react';
 import { api } from '../../lib/api';
@@ -10,12 +10,19 @@ import { Button, ButtonLink } from '../../ui/button';
 import { Dialog } from '../../ui/dialog';
 import { Facts } from '../../ui/facts';
 import { Notice } from '../../ui/notice';
+import { needsApproval } from './amount';
 import type { Confirmation } from './draft';
+import { SameTrades } from './same-trades';
 import { Step } from './step';
-import { approvalWords, assetWords, sideWords } from './words';
+import { approvalWords, assetWords, cutoffWords, sideWords } from './words';
 
 export interface ConfirmStepProps {
   confirmation: Confirmation;
+  /** The client and the desk of the confirmation, once they are loaded. */
+  client: Client | undefined;
+  desk: Desk | undefined;
+  /** The request was sent, and no clear answer came back. */
+  isUnclear: boolean;
   takesFocus: boolean;
   /** Called before the request leaves, so that a reload in between finds the open question. */
   onSending: () => void;
@@ -29,10 +36,10 @@ export interface ConfirmStepProps {
 
 /** The last look before the case is created. After an unclear answer it asks to settle that first. */
 export function ConfirmStep(props: ConfirmStepProps) {
-  const { confirmation, takesFocus, onSending, onCreated, onFailed, onBack, onStartAnew } = props;
-  const { trade, desk, requestId } = confirmation;
+  const { confirmation, client, desk, isUnclear, takesFocus } = props;
+  const { onSending, onCreated, onFailed, onBack, onStartAnew } = props;
+  const { trade, requestId } = confirmation;
   const [isSending, setIsSending] = useState(false);
-  const [isUnclear, setIsUnclear] = useState(confirmation.isOutstanding);
   const [failures, setFailures] = useState<readonly unknown[]>([]);
   const { mutate } = useMutation({
     mutationFn: (json: CreateCaseRequest) => api('/api/cases', caseShape, { method: 'POST', json }),
@@ -43,12 +50,11 @@ export function ConfirmStep(props: ConfirmStepProps) {
     setIsSending(true);
     // These two are not called once the person has left the page: a late answer leads nowhere.
     mutate(
-      { ...trade, deskId: desk.deskId, requestId },
+      { ...trade, deskId: confirmation.desk.deskId, requestId },
       {
         onSuccess: ({ id }) => onCreated(id),
         onError: (error) => {
           setIsSending(false);
-          setIsUnclear(true);
           setFailures([...failures, error]);
           onFailed(error);
         },
@@ -63,8 +69,9 @@ export function ConfirmStep(props: ConfirmStepProps) {
       takesFocus={takesFocus || failures.length > 0}
     >
       {isUnclear && <UnclearNotice failure={failures.at(-1)} />}
-      <RequestFacts confirmation={confirmation} />
-      {!isUnclear && <Consequence trade={trade} />}
+      <RequestFacts confirmation={confirmation} desk={desk} />
+      {!isUnclear && <Consequence trade={trade} desk={desk} />}
+      {!isUnclear && client && <SameTrades trade={trade} clientName={client.name} />}
       {isUnclear ? (
         <SettleActions isSending={isSending} onRetry={send} onStartAnew={onStartAnew} />
       ) : (
@@ -90,9 +97,11 @@ export function ConfirmStep(props: ConfirmStepProps) {
 }
 
 function RequestFacts({
-  confirmation: { trade, clientName, desk },
+  confirmation: { trade, clientName, desk: offer },
+  desk,
 }: {
   confirmation: Confirmation;
+  desk: Desk | undefined;
 }) {
   return (
     <div className="max-w-3xl">
@@ -101,24 +110,34 @@ function RequestFacts({
           { label: 'Client', value: clientName },
           { label: 'Trade', value: `${sideWords[trade.side]} ${assetWords[trade.asset]}` },
           { label: 'Amount', value: formatMoney(trade.amount, trade.currency) },
-          { label: 'Desk', value: desk.deskName },
+          { label: 'Desk', value: offer.deskName },
           {
             label: 'Fee of the desk',
-            value: `${formatMoney(desk.feeAmount, trade.currency)} (${desk.feePct} %)`,
+            value: `${formatMoney(offer.feeAmount, trade.currency)} (${offer.feePct} %)`,
           },
+          ...(desk
+            ? [{ label: 'The desk takes trades', value: `until ${cutoffWords(desk)}` }]
+            : []),
         ]}
       />
     </div>
   );
 }
 
-function Consequence({ trade }: { trade: TradeRequest }) {
+function Consequence({ trade, desk }: { trade: TradeRequest; desk: Desk | undefined }) {
   const { user } = useSession();
   return (
     <div className="border-t border-line pt-4">
       <h3 className="font-semibold">What happens when you confirm</h3>
       <p className="mt-1 max-w-prose">
         {`The case is created. ${approvalWords(trade.amount, trade.currency, user.role)}`}
+        {desk &&
+          needsApproval(trade.amount) &&
+          ` The approval must come before ${cutoffWords(desk)}, or wait until the desk is open again.`}
+      </p>
+      <p className="mt-2 max-w-prose">
+        Your team sees the case. Once it is approved, somebody settles it with the reference of the
+        settlement, and that ends it. Until then you can cancel it.
       </p>
     </div>
   );
@@ -178,11 +197,19 @@ function SettleActions({ isSending, onRetry, onStartAnew }: SettleActionsProps) 
         onClose={() => setIsAsking(false)}
         actions={
           <>
-            <Button kind="secondary" onClick={() => setIsAsking(false)}>
+            <Button kind="quiet" onClick={() => setIsAsking(false)}>
               Go back
             </Button>
-            <Button kind="danger" onClick={onStartAnew}>
+            <Button kind="secondary" onClick={onStartAnew}>
               Start a new request
+            </Button>
+            <Button
+              onClick={() => {
+                setIsAsking(false);
+                onRetry();
+              }}
+            >
+              Try again
             </Button>
           </>
         }

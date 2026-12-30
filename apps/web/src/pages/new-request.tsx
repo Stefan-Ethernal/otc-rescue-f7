@@ -1,7 +1,7 @@
 import type { Client, Desk, EligibleDesk, TradeRequest } from '@otc/contract';
 import { useQueryClient, type UseQueryResult } from '@tanstack/react-query';
 import { type ReactNode, useEffect, useEffectEvent, useRef, useState } from 'react';
-import { useNavigate, useSearchParams } from 'react-router';
+import { useLocation, useNavigate, useSearchParams } from 'react-router';
 import { ApiFailure, deskReasons, isRefusal } from '../lib/api';
 import { useClients, useDesks } from '../lib/queries';
 import { useSession } from '../lib/session';
@@ -11,7 +11,7 @@ import { Notice } from '../ui/notice';
 import { Page } from '../ui/page';
 import { Skeleton } from '../ui/skeleton';
 import { ConfirmStep } from './new-request/confirmation';
-import { DeskChoice, Reasons } from './new-request/desk-choice';
+import { DeskChoice, Reasons, type Search } from './new-request/desk-choice';
 import {
   type Confirmation,
   deleteDraft,
@@ -29,15 +29,10 @@ import { Step } from './new-request/step';
 import { clientLabel } from './new-request/words';
 
 const HERE = '/cases/new';
+const ENTRY_FORM = 'new-request-entry';
 
 /** What takes the focus when it appears. Nothing does before the person has gone on. */
 type FocusPlace = 'entry' | 'desks' | 'confirmation' | 'refusal';
-
-interface Search {
-  readonly trade: TradeRequest;
-  /** Tells a repeated search from the one before it. */
-  readonly number: number;
-}
 
 interface Refused {
   readonly confirmation: Confirmation;
@@ -53,6 +48,7 @@ export default function NewRequest() {
   const desks = useDesks();
   const [draft, setDraft] = useState(() => readDraft(user.id));
   const [search, setSearch] = useState<Search | null>(null);
+  const [isUnclear, setIsUnclear] = useState(draft.confirmation?.isOutstanding ?? false);
   const [refused, setRefused] = useState<Refused | null>(null);
   const [focusPlace, setFocusPlace] = useState<FocusPlace | null>(null);
   const [isLinkUnknown, setIsLinkUnknown] = useState(false);
@@ -72,7 +68,7 @@ export default function NewRequest() {
   });
 
   const startSearch = (trade: TradeRequest | null) => {
-    setSearch(trade && { trade, number: (search?.number ?? 0) + 1 });
+    setSearch(trade && { trade, startedAt: performance.now() });
     setRefused(null);
     setFocusPlace(trade ? 'desks' : 'entry');
   };
@@ -92,6 +88,7 @@ export default function NewRequest() {
   };
   const startAnew = () => {
     keep({ entry, confirmation: null });
+    setIsUnclear(false);
     setSearch(null);
     setFocusPlace('entry');
   };
@@ -101,6 +98,7 @@ export default function NewRequest() {
   };
   const fail = (sent: Confirmation, error: unknown) => {
     keep(draftAfterFailure({ entry, confirmation: sent }, error));
+    setIsUnclear(!isRefusal(error));
     if (!isRefusal(error)) return;
     setRefused({ confirmation: sent, error });
     setSearch(null);
@@ -112,10 +110,13 @@ export default function NewRequest() {
   if (confirmation && (isOpen || !linked.isWaiting)) {
     const sent = { ...confirmation, isOutstanding: true };
     return (
-      <RequestPage isConfirming>
+      <RequestPage lead={isUnclear ? leads.unclear : leads.confirming}>
         <ConfirmStep
           key={confirmation.requestId}
           confirmation={confirmation}
+          client={clients.data?.find(({ id }) => id === confirmation.trade.clientId)}
+          desk={desks.data?.find(({ id }) => id === confirmation.desk.deskId)}
+          isUnclear={isUnclear}
           takesFocus={focusPlace === 'confirmation'}
           onSending={() => keep({ entry, confirmation: sent })}
           onCreated={finish}
@@ -138,14 +139,7 @@ export default function NewRequest() {
   const client = clients.data.find(({ id }) => id === search?.trade.clientId);
   return (
     <RequestPage>
-      {refused && (
-        <RefusalNotice
-          {...refused}
-          clients={clients.data}
-          desks={desks.data}
-          onSearch={() => startSearch(tradeOf(entry))}
-        />
-      )}
+      {refused && <RefusalNotice {...refused} clients={clients.data} desks={desks.data} />}
       {isLinkUnknown && (
         <Notice kind="info">
           The link names a client that is not among the clients of your team. Choose a client below.
@@ -153,6 +147,7 @@ export default function NewRequest() {
       )}
       <Step title="1. Enter the trade" takesFocus={focusPlace === 'entry'}>
         <EntryForm
+          id={ENTRY_FORM}
           entry={entry}
           clients={clients.data}
           desks={desks.data}
@@ -163,8 +158,8 @@ export default function NewRequest() {
       </Step>
       {search && client && (
         <DeskChoice
-          key={search.number}
-          trade={search.trade}
+          key={search.startedAt}
+          search={search}
           client={client}
           clients={clients.data}
           desks={desks.data}
@@ -176,16 +171,16 @@ export default function NewRequest() {
   );
 }
 
-function RequestPage({ isConfirming, children }: { isConfirming?: boolean; children?: ReactNode }) {
+const leads = {
+  entering:
+    'Find another desk for a trade that failed at our own firm. The request becomes a case when you confirm it in the last step. Before that, nothing is created.',
+  confirming: 'The request becomes a case when you confirm it.',
+  unclear: 'Your confirmation was sent, but no clear answer came back.',
+};
+
+function RequestPage({ lead = leads.entering, children }: { lead?: string; children?: ReactNode }) {
   return (
-    <Page
-      title="New request"
-      lead={
-        isConfirming
-          ? 'The request becomes a case when you confirm it.'
-          : 'Find another desk for a trade that failed at our own firm. The request becomes a case when you confirm it in the last step. Before that, nothing is created.'
-      }
-    >
+    <Page title="New request" lead={lead}>
       {children}
     </Page>
   );
@@ -206,10 +201,17 @@ function useLinkedClient(isReady: boolean, onLinked: (clientId: string) => void)
   const [query] = useSearchParams();
   const clientId = query.get('clientId');
   const isWaiting = clientId !== null;
-  const forget = () => void navigate(HERE, { replace: true });
+  const { key } = useLocation();
+  const forgottenKey = useRef<string>(null);
+  const forget = () => {
+    forgottenKey.current = key;
+    void navigate(HERE, { replace: true });
+  };
 
   const handOver = useEffectEvent(() => {
-    if (clientId !== null) onLinked(clientId);
+    // The address changes a moment after `forget`, and the link must not count in between.
+    if (clientId === null || forgottenKey.current === key) return;
+    onLinked(clientId);
     forget();
   });
   useEffect(() => {
@@ -250,11 +252,10 @@ function Loading({ clients, desks }: LoadingProps) {
 interface RefusalNoticeProps extends Refused {
   clients: readonly Client[];
   desks: readonly Desk[];
-  onSearch: () => void;
 }
 
 /** Why the confirmed request did not become a case. */
-function RefusalNotice({ confirmation, error, clients, desks, onSearch }: RefusalNoticeProps) {
+function RefusalNotice({ confirmation, error, clients, desks }: RefusalNoticeProps) {
   const { trade, desk, clientName } = confirmation;
   const notice = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -273,7 +274,7 @@ function RefusalNotice({ confirmation, error, clients, desks, onSearch }: Refusa
       title="No case was created"
       action={
         isDeskRefusal && (
-          <Button kind="secondary" onClick={onSearch}>
+          <Button kind="secondary" type="submit" form={ENTRY_FORM}>
             Search again
           </Button>
         )

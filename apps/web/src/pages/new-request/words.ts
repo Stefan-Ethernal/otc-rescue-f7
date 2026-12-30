@@ -1,6 +1,7 @@
 import type {
   Asset,
   Client,
+  Desk,
   IneligibilityReason,
   IneligibleDesk,
   Role,
@@ -8,7 +9,7 @@ import type {
   TradeRequest,
 } from '@otc/contract';
 import { formatDay, formatMoney } from '../../lib/format';
-import { jurisdictionName } from '../../lib/words';
+import { jurisdictionName, zoneWords } from '../../lib/words';
 import { approvalLimit, needsApproval } from './amount';
 
 export const sideWords: Record<Side, string> = { BUY: 'Buy', SELL: 'Sell' };
@@ -18,6 +19,8 @@ export const assetWords: Record<Asset, string> = {
   ETH: 'Ether (ETH)',
   USDC: 'USD Coin (USDC)',
 };
+
+const WAITING = 'waiting until open cases at the desk are settled';
 
 const list = new Intl.ListFormat('en-GB', { type: 'conjunction' });
 
@@ -51,6 +54,11 @@ export function approvalWords(amount: string, currency: string, role: Role): str
     : `An approver of your team must agree before the trade can go on, because the amount is above ${limit}.`;
 }
 
+/** `17:00, Berlin time`: when the desk stops taking trades for the day. */
+export function cutoffWords({ cutoff, timezone }: Desk): string {
+  return `${cutoff}, ${zoneWords(timezone)}`;
+}
+
 /** What the trader could do about a reason; `null` when nothing in this request would help. */
 const remedies: Record<IneligibilityReason, string | null> = {
   AMOUNT_BELOW_MIN: 'a larger amount',
@@ -59,11 +67,18 @@ const remedies: Record<IneligibilityReason, string | null> = {
   JURISDICTION_OUTSIDE_PERIMETER: null,
   NO_AGREEMENT: null,
   PAST_CUTOFF: 'searching again while the desk is open',
-  OPEN_LIMIT_REACHED: 'a smaller amount, or waiting until open cases at the desk are settled',
+  OPEN_LIMIT_REACHED: `a smaller amount, or ${WAITING}`,
 };
+
+/** Beside a limit of the amount, only what fits both: a full desk alone leaves two ways out. */
+function remedyFor(reason: IneligibilityReason, all: readonly IneligibilityReason[]) {
+  if (reason !== 'OPEN_LIMIT_REACHED') return remedies[reason];
+  if (all.includes('AMOUNT_ABOVE_MAX')) return remedies.AMOUNT_ABOVE_MAX;
+  return all.includes('AMOUNT_BELOW_MIN') ? WAITING : remedies.OPEN_LIMIT_REACHED;
+}
 
 /** `a larger amount and another currency`, or `null` when the desk is out of reach. */
 export function remedyWords({ reasons }: IneligibleDesk): string | null {
-  const helps = reasons.map((reason) => remedies[reason]).filter((remedy) => remedy !== null);
-  return helps.length === reasons.length ? list.format(helps) : null;
+  const helps = reasons.map((reason) => remedyFor(reason, reasons)).filter((each) => each !== null);
+  return helps.length === reasons.length ? list.format(new Set(helps)) : null;
 }

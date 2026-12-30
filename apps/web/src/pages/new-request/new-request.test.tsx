@@ -1,9 +1,10 @@
-import type { Client, Desk, Eligibility } from '@otc/contract';
+import type { CaseSummary, Client, Desk, Eligibility } from '@otc/contract';
 import { configure, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw/http';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../../app';
+import { formatMoment } from '../../lib/format';
 import { nora, refusal, sessionOf, startTestServer } from '../../test-server';
 
 const server = startTestServer();
@@ -75,6 +76,26 @@ const nobodyTakesIt: Eligibility = {
   ],
 };
 
+const sameTrade: CaseSummary = {
+  id: 'case-0007',
+  status: 'PENDING',
+  teamId: 'team-north',
+  clientId: 'client-03',
+  clientName: 'Copperfield Assets',
+  side: 'BUY',
+  asset: 'BTC',
+  currency: 'EUR',
+  amount: '600000.00',
+  deskId: 'desk-larkspur',
+  deskName: 'Larkspur Trading House',
+  feePct: '0.40',
+  feeAmount: '2400.00',
+  createdAt: '2027-03-10T08:00:00.000Z',
+  createdBy: { id: 'user-nadia', name: 'Nadia Berg' },
+};
+const casePage = (items: CaseSummary[]) =>
+  HttpResponse.json({ items, total: items.length, page: 1, pageSize: 100 });
+
 beforeEach(() => {
   sessionStorage.clear();
   window.history.replaceState(null, '', '/cases/new');
@@ -83,6 +104,7 @@ beforeEach(() => {
     sessionOf(nora),
     http.get('/api/desks', () => HttpResponse.json([larkspur, quarry])),
     http.get('/api/clients', () => HttpResponse.json([copperfield, foxglove])),
+    http.get('/api/cases', () => casePage([])),
   );
 });
 
@@ -104,11 +126,15 @@ async function enterTrade({ client = 'client-03', typed = '600,000' } = {}): Pro
   await userEvent.type(amount(), typed);
 }
 
-async function confirmWithQuarry(): Promise<void> {
+async function goToConfirmation(entry?: { typed: string }): Promise<void> {
   await openPage();
-  await enterTrade();
+  await enterTrade(entry);
   await press('Find a desk');
   await userEvent.click(await screen.findByRole('button', { name: 'Choose Quarry Lane Markets' }));
+}
+
+async function confirmWithQuarry(): Promise<void> {
+  await goToConfirmation();
   await press('Create the case');
 }
 
@@ -137,6 +163,23 @@ describe('a desk that became impossible is explained', () => {
     await press('Find a desk');
     expect(await screen.findByText('No desk can take this trade now')).toBeVisible();
     expect(screen.queryByText('No case was created')).not.toBeInTheDocument();
+  });
+
+  it('names a wrong field when searching again', async () => {
+    const details = { reasons: ['PAST_CUTOFF'] };
+    server.use(
+      search(() => HttpResponse.json(quarryTakesIt)),
+      http.post('/api/cases', () =>
+        HttpResponse.json({ code: 'DESK_INELIGIBLE', message: 'No.', details }, { status: 422 }),
+      ),
+    );
+    await confirmWithQuarry();
+    expect(await screen.findByRole('alert')).toHaveTextContent('No case was created');
+    await userEvent.clear(amount());
+    await press('Search again');
+    expect(amount()).toHaveFocus();
+    expect(amount()).toBeInvalid();
+    expect(screen.getByRole('alert')).toHaveTextContent('No case was created');
   });
 
   it('names a consent that ended', async () => {
@@ -227,6 +270,121 @@ describe('old results never belong to a new entry', () => {
     expect(screen.getByText('No desk can take this trade now')).toBeVisible();
     expect(screen.queryByRole('button', { name: /^Choose/ })).not.toBeInTheDocument();
   });
+});
+
+it('searching again asks again', async () => {
+  server.use(search(() => HttpResponse.json(quarryTakesIt)));
+  await openPage();
+  await enterTrade();
+  await press('Find a desk');
+  expect(await screen.findByRole('button', { name: /^Choose/ })).toBeVisible();
+  expect(screen.getByText(/Checked/)).toHaveTextContent(formatMoment(quarryTakesIt.asOf));
+
+  const later = '2027-03-10T17:00:00.000Z';
+  server.use(search(() => HttpResponse.json({ ...nobodyTakesIt, asOf: later })));
+  await press('Find a desk');
+  expect(await screen.findByText('No desk can take this trade now')).toBeVisible();
+  expect(screen.getByText(/Checked/)).toHaveTextContent(formatMoment(later));
+
+  server.use(search(() => HttpResponse.json(quarryTakesIt)));
+  await press('Find a desk');
+  expect(await screen.findByRole('button', { name: /^Choose/ })).toBeVisible();
+});
+
+describe('the desk says until when it takes trades', () => {
+  const deadline = 'The approval must come before 17:00, Berlin time';
+
+  it('in the choice and, above the limit, as the deadline of the approval', async () => {
+    server.use(search(() => HttpResponse.json(quarryTakesIt)));
+    await openPage();
+    await enterTrade();
+    await press('Find a desk');
+    expect(await screen.findByText('Takes trades until 17:00, Berlin time')).toBeVisible();
+    await press('Choose Quarry Lane Markets');
+    expect(screen.getByText('until 17:00, Berlin time')).toBeVisible();
+    expect(screen.getByText(new RegExp(deadline))).toBeVisible();
+    expect(screen.getByText(/you can cancel it/)).toHaveTextContent(/settle/);
+  });
+
+  it('without a deadline when no approval is needed', async () => {
+    server.use(search(() => HttpResponse.json(quarryTakesIt)));
+    await goToConfirmation({ typed: '500,000' });
+    expect(screen.getByText('until 17:00, Berlin time')).toBeVisible();
+    expect(screen.queryByText(new RegExp(deadline))).not.toBeInTheDocument();
+  });
+});
+
+describe('a case that is already there is named', () => {
+  it('with a link, and does not block', async () => {
+    let query = new URLSearchParams();
+    const others: CaseSummary[] = [
+      { ...sameTrade, id: 'case-0001', status: 'CANCELLED' },
+      { ...sameTrade, id: 'case-0002', side: 'SELL' },
+      { ...sameTrade, id: 'case-0003', asset: 'ETH' },
+      { ...sameTrade, id: 'case-0004', currency: 'USD' },
+      { ...sameTrade, id: 'case-0005', amount: '600000.01' },
+      { ...sameTrade, id: 'case-0006', clientId: 'client-33' },
+    ];
+    server.use(
+      search(() => HttpResponse.json(quarryTakesIt)),
+      http.get('/api/cases', ({ request }) => {
+        query = new URL(request.url).searchParams;
+        return casePage([
+          ...others,
+          sameTrade,
+          { ...sameTrade, id: 'case-0008', status: 'APPROVED' },
+        ]);
+      }),
+    );
+    await goToConfirmation();
+    const notice = await screen.findByRole('alert');
+    expect(
+      within(notice)
+        .getAllByRole('link')
+        .map(({ textContent }) => textContent),
+    ).toEqual(['case-0007', 'case-0008']);
+    expect(within(notice).getByRole('link', { name: 'case-0007' })).toHaveAttribute(
+      'href',
+      '/cases/case-0007',
+    );
+    expect(notice).toHaveTextContent('Waiting for approval');
+    expect(notice).toHaveTextContent('Nadia Berg');
+    expect(Object.fromEntries(query)).toEqual({ q: 'Copperfield Assets', pageSize: '100' });
+    expect(screen.getByRole('button', { name: 'Create the case' })).toBeEnabled();
+  });
+
+  it('and nothing when there is none', async () => {
+    server.use(search(() => HttpResponse.json(quarryTakesIt)));
+    await goToConfirmation();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('and confirming works when the cases cannot be loaded', async () => {
+    const created = vi.fn<() => void>();
+    server.use(
+      search(() => HttpResponse.json(quarryTakesIt)),
+      http.get('/api/cases', () => refusal(500, 'INTERNAL_ERROR')),
+      http.post('/api/cases', () => {
+        created();
+        return HttpResponse.json({ ...sameTrade, events: [] }, { status: 201 });
+      }),
+    );
+    await goToConfirmation();
+    expect(await screen.findByText(/could not be checked/)).toBeVisible();
+    await press('Create the case');
+    await waitFor(() => expect(window.location.pathname).toBe('/cases/case-0007'));
+    expect(created).toHaveBeenCalledTimes(1);
+  });
+});
+
+it('an open question says that no clear answer came', async () => {
+  server.use(
+    search(() => HttpResponse.json(quarryTakesIt)),
+    http.post('/api/cases', () => HttpResponse.error()),
+  );
+  await confirmWithQuarry();
+  expect(await screen.findByText(/^Your confirmation was sent, but no/)).toBeVisible();
+  expect(screen.queryByText(/becomes a case when you confirm/)).not.toBeInTheDocument();
 });
 
 describe('an amount is never guessed', () => {

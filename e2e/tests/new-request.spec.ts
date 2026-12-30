@@ -337,6 +337,11 @@ test('an open question is settled before a new request', async ({ apiAs, page, s
   await expect(notThere).toBeFocused();
 
   await notThere.click();
+  await expect(dialog.getByRole('button')).toHaveText([
+    'Go back',
+    'Start a new request',
+    'Try again',
+  ]);
   await dialog.getByRole('button', { name: 'Start a new request' }).click();
   await expect(heading(page, '1. Enter the trade')).toBeFocused();
   await expect(page.getByLabel('Amount')).toHaveValue('600,000');
@@ -345,6 +350,17 @@ test('an open question is settled before a new request', async ({ apiAs, page, s
   const nora = await apiAs('user-nora');
   await expectOnlyCase(page, nora);
   expect((await casesOf(nora)).items[0]).toMatchObject({ amount: '700000.00' });
+});
+
+test('starting anew offers the safe way first', async ({ apiAs, page, signIn }) => {
+  await signIn(page, 'user-nora');
+  await page.goto('/cases/new');
+  await goToConfirmation(page);
+  await loseNextAnswer(page);
+  await button(page, 'Create the case').click();
+  await button(page, 'The case is not there').click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Try again' }).click();
+  await expectOnlyCase(page, await apiAs('user-nora'));
 });
 
 test('a refused retry settles the open question', async ({ apiAs, asOf, page, signIn }) => {
@@ -366,6 +382,28 @@ test('a refused retry settles the open question', async ({ apiAs, asOf, page, si
   await button(page, 'Search again').click();
   await expect(button(page, 'Choose Tidewater Exchange')).toBeVisible();
   await expect(button(page, 'Choose Quarry Lane Markets')).toHaveCount(0);
+});
+
+test('a refused retry keeps its entry whatever the address says', async ({
+  asOf,
+  page,
+  signIn,
+}) => {
+  await signIn(page, 'user-nora');
+  await page.goto('/cases/new');
+  await goToConfirmation(page);
+  await onNextCreation(page, (route) => route.abort());
+  await button(page, 'Create the case').click();
+  await expect(openQuestion(page)).toBeVisible();
+
+  await page.goto('/cases/new?clientId=client-01');
+  await expect(openQuestion(page)).toBeVisible();
+  await asOf('2027-03-10T16:15:00Z'); // 17:15 in Berlin
+  await button(page, 'Try again').click();
+  await expect(main(page).getByRole('alert')).toContainText('No case was created');
+  await expect(page).toHaveURL('/cases/new');
+  await expect(page.getByLabel('Client')).toHaveValue('client-03');
+  await expect(page.getByLabel('Amount')).toHaveValue('600,000');
 });
 
 test('a finished or changed request is never sent again', async ({ apiAs, page, signIn }) => {
@@ -482,6 +520,22 @@ test('clients with the same name are told apart', async ({ apiAs, page, signIn }
   await button(page, 'Create the case').click();
   await expect(page).toHaveURL(/\/cases\/case-\d+$/);
   expect((await casesOf(nora)).items[0]).toMatchObject({ clientId: 'twin-b' });
+});
+
+test('a wrong amount is explained in view on a phone', async ({ page, signIn }) => {
+  await signIn(page, 'user-nora');
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/cases/new');
+  await enterTrade(page, { amount: '1.000.000,50' });
+  await page.getByLabel('Amount').press('Enter');
+  const problem = page.getByText('Commas or spaces go between thousands');
+  await expect(problem).toBeVisible();
+  const bottomOfProblem = async () => {
+    const box = await problem.boundingBox();
+    return box ? box.y + box.height : Infinity;
+  };
+  const navigation = await page.getByRole('navigation', { name: 'Main' }).boundingBox();
+  await expect.poll(bottomOfProblem).toBeLessThanOrEqual(navigation!.y);
 });
 
 test('a failed search is not an answer', async ({ page, signIn }) => {

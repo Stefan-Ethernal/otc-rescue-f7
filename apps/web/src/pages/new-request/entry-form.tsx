@@ -13,6 +13,8 @@ const COMMON_CURRENCIES = 3;
 const currencyNames = new Intl.DisplayNames('en-GB', { type: 'currency' });
 
 export interface EntryFormProps {
+  /** For a button outside that sends the form. */
+  id: string;
   entry: Entry;
   clients: readonly Client[];
   desks: readonly Desk[];
@@ -21,7 +23,15 @@ export interface EntryFormProps {
   onClear: () => void;
 }
 
-export function EntryForm({ entry, clients, desks, onChange, onSearch, onClear }: EntryFormProps) {
+export function EntryForm({
+  id,
+  entry,
+  clients,
+  desks,
+  onChange,
+  onSearch,
+  onClear,
+}: EntryFormProps) {
   const { user } = useSession();
   const [isChecked, setIsChecked] = useState(false);
   const [isAmountChecked, setIsAmountChecked] = useState(false);
@@ -51,7 +61,7 @@ export function EntryForm({ entry, clients, desks, onChange, onSearch, onClear }
   };
 
   return (
-    <form noValidate onSubmit={submit} className="grid gap-5">
+    <form id={id} noValidate onSubmit={submit} className="grid gap-5">
       <div className="grid items-start gap-x-8 gap-y-5 md:grid-cols-2">
         <Select
           label="Client"
@@ -83,7 +93,6 @@ export function EntryForm({ entry, clients, desks, onChange, onSearch, onClear }
           onChoose={(side) => change({ side })}
         />
         <div className="md:col-span-2">
-          {' '}
           <Choice
             label="Asset"
             name="asset"
@@ -92,7 +101,7 @@ export function EntryForm({ entry, clients, desks, onChange, onSearch, onClear }
             error={shown.asset}
             onChoose={(asset) => change({ asset })}
           />
-        </div>{' '}
+        </div>
         <Select
           label="Currency"
           name="currency"
@@ -125,7 +134,7 @@ export function EntryForm({ entry, clients, desks, onChange, onSearch, onClear }
             />
           }
           error={isAmountChecked ? problems.amount : undefined}
-          className="tabular-nums"
+          className="scroll-mb-40 tabular-nums" // room for what is said below it
         />
       </div>
       <div className="flex flex-wrap gap-3">
@@ -151,7 +160,9 @@ const fields = [
 ] as const satisfies (keyof Entry)[];
 
 function focusField(form: HTMLFormElement | null, name: keyof Entry): void {
-  form?.querySelector<HTMLElement>(`[name="${name}"]`)?.focus();
+  const field = form?.querySelector<HTMLElement>(`[name="${name}"]`);
+  field?.focus();
+  field?.scrollIntoView({ block: 'nearest' }); // the focus scrolls nothing when it was there already
 }
 
 function isEmpty(entry: Entry): boolean {
