@@ -1,7 +1,7 @@
 # Decisions
 
 What `spec/product.md` and `spec/api.md` leave open, and how this project settled it. Each entry has
-the decision, its reason and the option that was turned down. D1 to D14 are about behaviour, T1 to T7
+the decision, its reason and the option that was turned down. D1 to D21 are about behaviour, T1 to T8
 about technology.
 
 ## D1: The test clock takes only real moments
@@ -149,6 +149,68 @@ Case, then desk, then client. The import locks clients by id.
 - **Why:** an updated checkout then starts on an older database without another command.
 - **Turned down:** refusing to start until someone migrates. It is one more step to forget.
 
+## D15: An approval is judged when its request first reads the case
+
+An approval, rejection, settlement or cancellation counts by what is stored when its handler first reads
+the case. Of two acts that meet, one wins and the other answers 409. A cancellation from an outdated
+screen succeeds when the approval was already stored, because cancelling an approved case is allowed.
+
+- **Why:** `spec/api.md` has no field that says which state the sender saw.
+- **Turned down:** comparing with the arrival of the request. It needs one more stored time for a window of
+  milliseconds.
+
+## D16: Whoever belongs to no team sees nothing
+
+Traders and approvers see the clients and cases of their own team only. Someone of the other team gets
+the same 404 as for a case that does not exist. A trader or approver without a team is a mistake in the
+data and gets 500, never every case.
+
+- **Why:** a missing filter must fail closed.
+- **Turned down:** treating a missing team like an administrator's, which is how the query would read.
+
+## D17: A lost answer is a question, not a failure
+
+When the network or a proxy fails, the page says that the case may exist and lets the person send the same
+request again, which cannot create a second case. The entry and the open question survive a reload,
+because they are kept in the storage of the tab. Only a parsed success or a refusal in the API's own form
+settles the question.
+
+- **Why:** the product promises that no case is created twice, whatever happens to the network.
+- **Turned down:** showing an error. The person would enter the trade again.
+
+## D18: An import is shown before it is sent
+
+The page reads the file, compares it with the loaded clients, lists what is new and what changes, and sends
+exactly the bytes it has shown. Invisible characters are spelled out, such as `[U+200E]`.
+
+- **Why:** a wrong id adds a client whom nobody can delete, or changes another one.
+- **Turned down:** sending at once and reporting only counts, which is all the API returns.
+
+## D19: The address holds the list of cases
+
+Search, status, desk and page are in the address, so a list can be sent on, and Back works. The page drops
+values without meaning. The saved file has every page of the list, and its name carries the time in UTC.
+
+- **Why:** there is then one source for the list, the file and the link.
+- **Turned down:** state inside the page, which a reload would lose.
+
+## D20: The page does not guess what the server knows
+
+The page does not say that a consent ends today or that a desk is open now, because the browser's clock
+is not the server's and the API gives neither. It does know the limit of 500,000.00 above which a case
+needs an approval, because `spec/product.md` fixes it. An unclear amount such as `12.345` is refused, not
+interpreted.
+
+- **Why:** a wrong statement about money or time is worse than none.
+- **Turned down:** further fields in the API, whose contract is given.
+
+## D21: A search that is too long finds nothing
+
+A `q` of more than 200 characters gives an empty list, and a `page` above 2^53 - 1 is 400.
+
+- **Why:** a name has at most 200 characters (D11), and `spec/api.md` names no limit for `q`.
+- **Turned down:** 400 for a long `q`, which the contract does not announce.
+
 ## T1: Prisma 8, although it is new
 
 Prisma 8.0.1 has been the stable `latest` since 2026-12-22.
@@ -207,3 +269,12 @@ names contain a hash; the page itself is checked with the server every time.
 - **Why:** nothing here needs them, and an install asks nobody. A skill is text that steers a coding
   assistant, so a package does not get to add one unseen.
 - **Turned down:** approving them.
+
+## T8: A program that knows only the contract checks the API
+
+`pnpm check:contract` compares every answer with `spec/api.md` and shares no code with the project.
+`pnpm check:clone` runs the three commands of the README in a fresh clone, and `pnpm check:acceptance`
+fails when a sentence of the specification has no test or command in `docs/acceptance.md`.
+
+- **Why:** tests that share types with the code also share its mistakes.
+- **Turned down:** relying on the types of `packages/contract`, which are written by hand.

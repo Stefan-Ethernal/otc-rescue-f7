@@ -24,7 +24,9 @@ and a case follows it until it is settled. `spec/product.md` says what it does a
 - `e2e/`: Playwright tests; `support/app.ts` starts one server per worker
 - `DECISIONS.md`: what the specification leaves open, and how it was settled
 - `.github/`: GitHub workflows, the ruleset and the PR template
-- `docs/`: documentation
+- `docs/`: `architecture.md`, `acceptance.md` (the proof for each sentence of `spec/`), the brief and the plan
+- `scripts/`: the three checks from outside, see Commands
+- `REPORT.md`: what was built, how it was verified and what is missing
 - `spec/`: the product, the contract of its API and the seed data; never edited
 - `.claude/`: Claude Code settings, the core plugin's `ethernal.json`, `rules/`
 
@@ -43,10 +45,15 @@ and a case follows it until it is settled. `spec/product.md` says what it does a
 - `pnpm test:api`; one file: `pnpm test:api test/health.e2e-spec.ts`
 - `pnpm test:e2e`, after `pnpm build`; one file: `pnpm test:e2e tests/smoke.spec.ts`
 
+- `pnpm check:acceptance`: each sentence of `spec/` has a test that exists; run it after renaming a test
+- `pnpm check:contract`: calls every route and compares it with `spec/api.md`
+- `pnpm check:clone`: the README's three commands in a fresh clone; commit first, port 3000 must be free
+
 ## Verification
 
 - Before a push: `pnpm check:fast` (lint, types, unit tests).
-- Before a PR: `pnpm check` (build, then the fast gate, the API and the Playwright tests).
+- Before a PR: `pnpm check` (build, then the fast gate, the API and the Playwright tests), and
+  the three `check:` commands, which CI runs too.
 - API (nestjs): E2E tests over HTTP (`apps/api/test`) against a real database beside the one in
   `DATABASE_URL`, never in it (there is no Docker in this environment;
   `test/support/test-database.ts` creates and drops them), then scripted HTTP requests
