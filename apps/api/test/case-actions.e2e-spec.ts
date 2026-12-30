@@ -184,10 +184,13 @@ describe('acting on a case (e2e)', () => {
   });
 
   it('nobody decides on a case they created', async () => {
+    const warn = vi.spyOn(Logger.prototype, 'warn');
     for (const status of STATUSES) {
       const own = await caseThatIs(status, noah);
       for (const action of ['approve', 'reject'] as const) {
+        warn.mockClear();
         expectError(await act(noah, own.id, action), 403, 'OWN_CASE', `${status} ${action}`);
+        expect(warn.mock.calls).toEqual([[`user-noah may not ${action} ${own.id}`]]);
       }
       expect(await read(own.id)).toEqual(own);
     }
@@ -197,10 +200,13 @@ describe('acting on a case (e2e)', () => {
   });
 
   it('a trader cancels only their own cases', async () => {
+    const warn = vi.spyOn(Logger.prototype, 'warn');
     const niels = await app.as('user-niels');
     for (const status of ['PENDING', 'APPROVED'] as const) {
+      warn.mockClear();
       const ofNora = await caseThatIs(status);
       expectError(await act(niels, ofNora.id, 'cancel'), 403, 'FORBIDDEN');
+      expect(warn.mock.calls).toEqual([[`user-niels may not cancel ${ofNora.id}`]]);
       expect(await read(ofNora.id)).toEqual(ofNora);
       expectCase(await act(nora, ofNora.id, 'cancel'), 'CANCELLED');
 
@@ -351,6 +357,55 @@ describe('acting on a case (e2e)', () => {
         expectError(await look(), 404, 'NOT_FOUND');
         expect(warn.mock.calls.map(([line]) => String(line))).toEqual(warnings);
       }
+    }
+  });
+
+  it('what people typed never reaches the log', async () => {
+    const rejected = await createCase(nora);
+    const settled = await createCase(nora, { amount: '500000' });
+    const spies = (['log', 'warn', 'error', 'debug', 'verbose', 'fatal'] as const).map((level) =>
+      vi.spyOn(Logger.prototype, level),
+    );
+
+    expectCase(await act(noah, rejected.id, 'reject'), 'REJECTED');
+    expectCase(await act(nora, settled.id, 'settle'), 'SETTLED');
+
+    expect(spies.flatMap((spy) => spy.mock.calls)).toEqual([
+      [`user-noah rejected ${rejected.id}`],
+      [`user-nora settled ${settled.id}`],
+    ]);
+  });
+
+  it('a person without a team sees no case', async () => {
+    const sami = await app.as('user-sami');
+    const adam = await app.as('user-adam');
+    const south = { clientId: 'client-11', deskId: 'desk-tidewater' };
+    const cases = [
+      await createCase(nora),
+      await createCase(nora, { amount: '500000' }),
+      await createCase(sami, south),
+      await createCase(sami, { ...south, amount: '500000' }),
+    ];
+    for (const id of ['user-nora', 'user-noah']) {
+      await app.db.orm.public.User.where({ id }).updateFirst({ teamId: null });
+    }
+
+    for (const before of cases) {
+      const answers = [
+        await nora.get(`/api/cases/${before.id}`),
+        await act(nora, before.id, 'settle'),
+        await act(nora, before.id, 'cancel'),
+        await noah.get(`/api/cases/${before.id}`),
+      ];
+      for (const action of ACTIONS) answers.push(await act(noah, before.id, action));
+
+      for (const { status, body } of answers) {
+        expect([status, body]).toEqual([
+          500,
+          { code: 'INTERNAL_ERROR', message: expect.any(String) as unknown },
+        ]);
+      }
+      expect((await adam.get(`/api/cases/${before.id}`)).body).toEqual(before);
     }
   });
 

@@ -4,7 +4,7 @@ import type { Tx } from '../db/db.js';
 import { DbService } from '../db/db.service.js';
 import { type CaseAction, nextStatus } from '../domain/case-life.js';
 import { ApiError } from '../http/api-error.js';
-import { CaseStore, type StoredCase, type StoredCaseEvent } from './case-store.js';
+import { CaseStore, type StoredCase, type StoredCaseEvent, teamSeenBy } from './case-store.js';
 import { TradeCheckService } from './trade-check.service.js';
 
 const TIMEOUT_MS = 10_000;
@@ -47,7 +47,7 @@ export class CaseActionsService {
   async act(id: string, act: Act): Promise<StoredCase> {
     const { db } = this.database;
     // What the sender could know. Whatever is added until the case is locked, they have not seen.
-    const seen = await this.cases.find(db, id, act.user.teamId);
+    const seen = await this.cases.find(db, id, teamSeenBy(act.user));
     if (!seen) throw await this.cases.notFound(db, id, act.user);
 
     const stored = await db.transaction((tx) => this.actLocked(tx, seen, act), {
@@ -62,10 +62,14 @@ export class CaseActionsService {
     seen: StoredCase,
     { action, user, now, note }: Act,
   ): Promise<StoredCase> {
-    const stored = await this.cases.lock(tx, seen.id, user.teamId);
+    const stored = await this.cases.lock(tx, seen.id, teamSeenBy(user));
     if (!stored) throw await this.cases.notFound(tx, seen.id, user);
 
-    requireAllowed(stored, action, user);
+    const refusal = refusalOf(stored, action, user);
+    if (refusal) {
+      this.logger.warn(`${user.id} may not ${action} ${stored.id}`);
+      throw refusal;
+    }
     const missed = stored.events[seen.events.length];
     if (missed) throw overtaken(missed, user);
     const status = nextStatus(stored.status, action);
@@ -78,21 +82,22 @@ export class CaseActionsService {
   }
 }
 
-/** What depends on whose case it is; the route has already checked the role. */
-function requireAllowed({ createdBy }: StoredCase, action: CaseAction, user: User): void {
+/** Why the person may not do this, going by whose case it is; the route has checked the role. */
+function refusalOf({ createdBy }: StoredCase, action: CaseAction, user: User): ApiError | null {
   const isOwn = createdBy.id === user.id;
   if (isOwn && (action === 'approve' || action === 'reject')) {
-    throw new ApiError(
+    return new ApiError(
       'OWN_CASE',
       `You created this case, so it has to be ${ACTION_WORDS[action]} by another approver.`,
     );
   }
   if (!isOwn && action === 'cancel' && user.role !== 'APPROVER') {
-    throw new ApiError(
+    return new ApiError(
       'FORBIDDEN',
       `Only ${createdBy.name} or an approver can cancel this case. Please ask one of them.`,
     );
   }
+  return null;
 }
 
 function invalidState(status: CaseStatus, action: CaseAction): ApiError {

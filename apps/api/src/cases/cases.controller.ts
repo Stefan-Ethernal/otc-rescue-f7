@@ -5,7 +5,7 @@ import { DbService } from '../db/db.service.js';
 import { AsOf, CurrentUser, Roles, ValidBody } from '../http/decorators.js';
 import { CaseCreationService } from './case-creation.service.js';
 import { createCaseRequest, type ValidCreateCaseRequest } from './case-schemas.js';
-import { CaseStore, toCase } from './case-store.js';
+import { CaseStore, teamSeenBy, toCase } from './case-store.js';
 
 @Controller('api/cases')
 export class CasesController {
@@ -31,7 +31,7 @@ export class CasesController {
 
   @Get(':id')
   async read(@Param('id') id: string, @CurrentUser() user: User): Promise<Case> {
-    const stored = await this.cases.find(this.database.db, id, user.teamId);
+    const stored = await this.cases.find(this.database.db, id, teamSeenBy(user));
     if (!stored) throw await this.cases.notFound(this.database.db, id, user);
     return toCase(stored);
   }

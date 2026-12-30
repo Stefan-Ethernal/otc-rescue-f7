@@ -118,6 +118,18 @@ describe('acting at the same moment (e2e)', () => {
     expect((await act(nora, later.id, 'cancel')).status).toBe(200);
   });
 
+  it('a double click is told as one', async () => {
+    const created = await createCase(nora);
+    const cancel = () => act(nora, created.id, 'cancel');
+
+    const responses = await meet(holdCase(created.id), [cancel, cancel]);
+
+    await expectOneWinner(created, responses);
+    expect(responses.find(({ status }) => status === 409)!.body).toMatchObject({
+      message: expect.stringMatching(/^You have just acted on this case/) as unknown,
+    });
+  });
+
   it('an approved case ends only once', async () => {
     for (let round = 0; round < ROUNDS; round += 1) {
       const settledOrNot = await createCase(nora, { amount: '500000' });

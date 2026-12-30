@@ -54,6 +54,13 @@ export interface CaseChange {
   readonly note: string | null;
 }
 
+/** The team whose cases the person may see: `null`, every team, only for an administrator. */
+export function teamSeenBy({ id, role, teamId }: User): string | null {
+  if (role === 'ADMIN') return null;
+  if (teamId === null) throw new Error(`${id} has no team`);
+  return teamId;
+}
+
 /** Reads and changes stored cases. A `teamId` of `null` means every team. */
 @Injectable()
 export class CaseStore {
