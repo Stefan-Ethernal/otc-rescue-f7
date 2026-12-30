@@ -44,31 +44,31 @@ pages, and saved as a file. What is narrowed is in the address, so that people c
 
 ## Steps
 
-- [ ] **Step 1: Write the failing tests.** Cases are created with `apiAs`; for the long names and the amounts of S10 and S18 `GET /api/cases` is answered with `page.route`, because no desk takes such an amount. S6 reads the downloaded file.
+- [x] **Step 1: Write the failing tests.** Cases are created with `apiAs`; for the long names and the amounts of S10 and S18 `GET /api/cases` is answered with `page.route`, because no desk takes such an amount. S6 reads the downloaded file.
 
-- [ ] **Step 2: Run them and see them fail.** `pnpm --filter @otc/web test:unit cases list-address save-export; pnpm build && pnpm test:e2e cases`.
+- [x] **Step 2: Run them and see them fail.** `pnpm --filter @otc/web test:unit cases list-address save-export; pnpm build && pnpm test:e2e cases`.
   Expected: fail, the slot is empty.
 
-- [ ] **Step 3: Implement the address.** `list-address.ts` reads and writes the narrowed state; the address is the only
+- [x] **Step 3: Implement the address.** `list-address.ts` reads and writes the narrowed state; the address is the only
   source of the list and the export. The search box keeps its own text while somebody types and takes the address's when
   that changes from elsewhere; the text is trimmed when the request is built. The first change of a run of typing adds
   an entry to the history, the following ones replace it; a filter, a page or leaving the box ends the run. An unknown
   `deskId` is dropped by the page once the desks are loaded, replacing the entry, with no "no match" before that.
   Command: `pnpm --filter @otc/web test:unit list-address`. Expected: pass.
 
-- [ ] **Step 4: Implement the list.** A table on a wide screen, cards on a phone; the whole row leads to the case
+- [x] **Step 4: Implement the list.** A table on a wide screen, cards on a phone; the whole row leads to the case
   through one real link. The list stays visible while the next one loads and says so. The number of matches is
   shown and announced. Team names come from `teamName`. Where no case exists at all, the administrator reads that
   traders and approvers create them, without a button.
   Command: `pnpm --filter @otc/web test:unit cases`. Expected: pass.
 
-- [ ] **Step 5: Implement saving.** The bytes of `download` with a byte order mark in front, saved under its `fileName`. The button says how many cases the file will have.
+- [x] **Step 5: Implement saving.** The bytes of `download` with a byte order mark in front, saved under its `fileName`. The button says how many cases the file will have.
   Command: `pnpm --filter @otc/web test:unit save-export && pnpm build && pnpm test:e2e cases`. Expected: pass.
 
-- [ ] **Step 6: Look at it.** Load `react:a11y-audit`. Screenshots of every state at both widths and schemes in a
+- [x] **Step 6: Look at it.** Load `react:a11y-audit`. Screenshots of every state at both widths and schemes in a
   `mktemp -d` directory; fix what looks unfinished. Command: `pnpm check`. Expected: exit 0.
 
-- [ ] **Step 7: Commit.**
+- [x] **Step 7: Commit.**
 
   ```bash
   git add apps/web e2e
