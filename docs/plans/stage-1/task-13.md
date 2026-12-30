@@ -95,7 +95,7 @@ waits for an approver. Whoever acts knows what they decide, and learns when some
 
 ## Plan revision (reviews of round 1)
 
-- [ ] **Step 8: Write the tests of S27 and S28 and see them fail, then implement them and the findings.**
+- [x] **Step 8: Write the tests of S27 and S28 and see them fail, then implement them and the findings.**
   - After a refusal the next step fits the action and the reason: closed, after the desk opens again; the limit, once
     another open case there is settled, cancelled or rejected; the consent, once it is renewed. Only an approver is told
     about rejecting.
