@@ -53,7 +53,7 @@ command does not exist. It does not run the tests: `pnpm check` does, and `pnpm 
 | An approved case is settled with the reference of the settlement.<br>Then it is `SETTLED`. | a case is approved and settled<br>a case is approved and settled on the screen |
 | A pending or an approved case can be cancelled, with a reason if there is one. | a cancellation may have a reason<br>a case is cancelled with or without a reason |
 | `REJECTED`, `SETTLED` and `CANCELLED` are final. | each state allows only its own actions<br>%s is final for everybody |
-| Nobody can create a case twice by accident, whatever happens to the network or the button. | a request creates one case, however often it is sent<br>a server error does not create a second case<br>an ended session does not create a second case<br>a double click on a desk does not confirm<br>an open question is settled before a new request |
+| Nobody can create a case twice by accident, whatever happens to the network or the button. | a request creates one case, however often it is sent<br>going back before the new case has loaded leads to an empty request<br>a server error does not create a second case<br>an ended session does not create a second case<br>a double click on a desk does not confirm<br>an open question is settled before a new request |
 | Two people who act on one case at the same moment cannot both succeed | only one of two people succeeds<br>an approval and a cancellation that meet do not both succeed<br>approvals and new cases share the limit<br>the limit holds when trades arrive together |
 | Every case shows its whole history: what happened, when, who did it, and what they wrote. | the history is complete<br>a case is approved and settled on the screen |
 

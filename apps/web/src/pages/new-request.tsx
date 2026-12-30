@@ -52,7 +52,21 @@ export default function NewRequest() {
   const [refused, setRefused] = useState<Refused | null>(null);
   const [focusPlace, setFocusPlace] = useState<FocusPlace | null>(null);
   const [isLinkUnknown, setIsLinkUnknown] = useState(false);
+  const [isFinished, setIsFinished] = useState(false);
   const { entry, confirmation } = draft;
+
+  // This page stays until the page of the new case has loaded. Back during that time comes here again.
+  useEffect(() => {
+    if (!isFinished) return undefined;
+    const startEmpty = () => {
+      setDraft(emptyDraft);
+      setSearch(null);
+      setIsUnclear(false);
+      setIsFinished(false);
+    };
+    window.addEventListener('popstate', startEmpty);
+    return () => window.removeEventListener('popstate', startEmpty);
+  }, [isFinished]);
 
   const keep = (next: Draft) => {
     writeDraft(user.id, next);
@@ -94,6 +108,7 @@ export default function NewRequest() {
   };
   const finish = (caseId: string) => {
     deleteDraft(user.id);
+    setIsFinished(true);
     void navigate(`/cases/${caseId}`, { state: { justCreated: true } });
   };
   const fail = (sent: Confirmation, error: unknown) => {
