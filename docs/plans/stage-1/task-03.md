@@ -126,7 +126,7 @@ pnpm --filter @otc/api run test:unit domain --reporter=verbose
 grep -rnE "from '(@nestjs|@prisma|pg)|Date\.now|new Date\(\)" apps/api/src/domain --include='*.ts' --exclude='*.spec.ts'; test $? -eq 1
 ```
 
-Expected: exit 0 with every test S1 to S15 listed as passed; the search finds nothing, so the rules
+Expected: exit 0 with every test S1 to S24 listed as passed; the search finds nothing, so the rules
 depend on no framework, no database and no real clock.
 
 ## Done when
@@ -135,3 +135,21 @@ depend on no framework, no database and no real clock.
 - Reasons and wrong lines are complete, not only the first (S5, S13, S14).
 - Files written by a spreadsheet are read, and typed text is safe in one (S10–S12, S15).
 - Wrong amounts are refused and right ones are exact (S1, S2).
+
+## Plan revision
+
+**Problem** (review finding 1): an unclosed quote takes in every line up to the next quote that happens to stand before a
+comma or a line end. Those lines are then one valid record, so their mistakes stay hidden until the next upload, and
+the message speaks of a line break instead of the quote.
+
+**Why the steps did not hold:** Step 5 looks only at a quote that never closes or closes at a wrong place. In a client file
+no value may contain a line break, so a record that spans lines is always wrong, and it can be examined further.
+
+| Id | Kind | Given / When / Then | Proof |
+| --- | --- | --- | --- |
+| S24 | negative | Given line 2 `a,"Alder,DE,2028-12-31,team-north`, line 3 with jurisdiction `de`, line 4 with the date `soon` and an unknown team, line 5 `d,Quay",DE,2028-12-31,team-north` and a right line 6, when read, then lines 2 (its quote is never closed), 3, 4 and 5 are reported and nothing else | test `an unclosed quote does not swallow the lines below it` (red at Step 7) |
+
+- [ ] **Step 7: Check the lines inside a record that spans lines.** `parseCsv` stays general (S11). In `readClientFile`, when a
+  record spans lines and one of its later physical lines gives five values on its own, its first line is an unclosed quote and
+  the later lines are read one by one; otherwise it stays one error at its first line (S19). Write S24 first and see it fail.
+  Command: `pnpm --filter @otc/api run test:unit csv client-file`. Expected: pass.

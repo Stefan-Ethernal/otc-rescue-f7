@@ -16,3 +16,4 @@
 - For task 07: `toHundredths` refuses negative numbers and more than two decimals, so cast sums to scale 2. Why: it reads stored amounts only. Approved by: main session.
 - For task 09: `toHundredths` refuses negative numbers and more than two decimals, so cast sums to scale 2. Why: it reads stored amounts only. Approved by: main session.
 - For task 08: `toCsv` does not call `asSpreadsheetText`; apply it to the four typed columns of D10. Why: it cannot know which columns are typed. Approved by: main session.
+- The task file has a Plan revision: a record that spans lines is examined line by line, so that an unclosed quote does not hide mistakes below it (S24). Why: review finding 1, `spec/product.md` wants every wrong line. Approved by: docs/brief.md (decide yourself).
