@@ -185,3 +185,17 @@ Workflow section says; its blockers and majors are fixed before the PR is ready.
   - `pages/not-found.tsx`: traders and approvers are told of the cases of their team, an administrator of every case.
 
   Command: `pnpm check`. Expected: exit 0.
+
+**Problem** (second round of the code and security reviews). Tests first and seen red; the names are those of the extended tests.
+
+| Id | Kind | Given / When / Then | Proof |
+| --- | --- | --- | --- |
+| S28 | negative | Given Nora's sign-out hangs and meanwhile the session became `left` or somebody else's, when it fails, then nobody is brought back | test `a sign-out that fails late brings nobody back` (red at Step 9) |
+| S29 | negative | Given a 401 `NOT_SIGNED_IN`, when asked, then `isRefusal` is false, because it says nothing of an earlier attempt | row in the test of `isRefusal` (red at Step 9) |
+| S30 | interaction | Given page 3 of a list, when a letter is typed into a filter that leads to page 1, then the focus stays in the field | extended `turning the page leads to its top` (red at Step 9) |
+| S31 | negative | Given signing out answered by a proxy's HTML page (502), then it is told like a missing answer | row in `signing out tells the truth` (red at Step 9) |
+| S32 | negative | Given a sign-out whose answer was lost and a 401 after it, then the other tabs are told too | extended `a sign-out that arrived without an answer still counts as one` (red at Step 9) |
+
+- [ ] **Step 9: Close them.** `signOut` never writes a captured person back, only marks the current answer when it is still theirs; the
+  heading does not take the focus from an `input`, `select` or `textarea`.
+  Command: `pnpm check`. Expected: exit 0.
