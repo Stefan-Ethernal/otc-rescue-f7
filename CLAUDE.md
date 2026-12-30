@@ -9,7 +9,7 @@ and a case follows it until it is settled. `spec/product.md` says what it does a
 
 - TypeScript 7.1 on Node 24, in a pnpm 12 workspace; Oxlint (type-aware) and Prettier
 - Backend: NestJS 12, Zod 4, PostgreSQL 18, Prisma 8 (not 7: no `generate`, no `@prisma/client`)
-- Frontend: React 19, Vite 8, Tailwind CSS 4; React Router 8 and TanStack Query 5 (installed, not used yet)
+- Frontend: React 19, Vite 8, Tailwind CSS 4; React Router 8 and TanStack Query 5
 - Tests: Vitest 5, supertest, Testing Library, Playwright 1.66
 
 ## Layout

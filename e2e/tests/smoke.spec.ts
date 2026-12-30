@@ -24,11 +24,15 @@ async function firstScript(request: APIRequestContext): Promise<string> {
   return path;
 }
 
-test('the page is served at every address of the application', async ({ page }) => {
-  for (const path of ['/', '/cases/case-0001']) {
+test('the page is served at every address of the application', async ({ page, signIn }) => {
+  await signIn(page, 'user-nora');
+  for (const [path, title] of [
+    ['/', 'Cases'],
+    ['/cases/case-0001', 'case-0001'],
+  ] as const) {
     await page.goto(path);
-    await expect(page).toHaveTitle('OTC Rescue');
-    await expect(page.getByRole('heading', { level: 1, name: 'OTC Rescue' })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 1, name: title })).toBeVisible();
+    await expect(page).toHaveTitle(`${title} · OTC Rescue`);
   }
 });
 
@@ -40,13 +44,27 @@ test('an unknown asset and an unknown API route are 404', async ({ request }) =>
   }
 });
 
-test('the page works over plain HTTP and is never stale', async ({ page, request }) => {
+test('the page works over plain HTTP and is never stale', async ({ page, request, signIn }) => {
+  // Before that the browser reports the 401 of someone who is not signed in as an error.
+  await signIn(page, 'user-nora');
+  await expect(page).toHaveURL('/cases');
   const problems: string[] = [];
   page.on('console', (message) => {
     if (message.type() === 'error') problems.push(message.text());
   });
-  await page.goto('/');
-  await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+  await page.addInitScript(() => {
+    document.addEventListener('securitypolicyviolation', ({ violatedDirective, blockedURI }) =>
+      console.error(`${violatedDirective} forbids ${blockedURI}`),
+    );
+  });
+  for (const [path, title] of [
+    ['/cases', 'Cases'],
+    ['/cases/new', 'New request'],
+    ['/clients', 'Clients'],
+  ] as const) {
+    await page.goto(path);
+    await expect(page.getByRole('heading', { level: 1, name: title })).toBeVisible();
+  }
   expect(problems).toEqual([]);
 
   const headers = (await request.get('/')).headers();
@@ -92,9 +110,9 @@ test('the fallback stops at whole path segments', async ({ baseURL, request }) =
   }
 });
 
-test('the page does not depend on the working directory', async ({ request }) => {
+test('the page does not depend on the working directory', async ({ database, request }) => {
   for (const cwd of [repositoryRoot, join(repositoryRoot, 'apps/api')]) {
-    const server = await startServer(cwd);
+    const server = await startServer({ databaseUrl: database.url, cwd });
     try {
       const response = await request.get(`${server.url}/`);
       expect(response.status(), cwd).toBe(200);
