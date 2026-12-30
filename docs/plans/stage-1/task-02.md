@@ -119,3 +119,15 @@ Expected: the gate exits 0 (S1–S8); `5|12|9`; `0`; no output from git. A run o
 - `pnpm db:reset` gives exactly the seed on an empty and on a used database (S1, S2, S6).
 - The database itself refuses unknown values and double requests (S3, S4); passwords are hashes (S5).
 - Suites of several checkouts can run together (S7), and a contract without its migration fails the gate (S8).
+
+## Plan revision
+
+**Problem** (review finding 1): Step 5 asks that `DbService` connects with its first use and closes at shutdown, but no
+scenario proves it, so either could be lost unnoticed and later suites would leave connections open.
+
+| Id | Kind | Given / When / Then | Proof |
+| --- | --- | --- | --- |
+| S16 | interaction | Given the application on a test database, when it has started, then that database has no connection; when it has queried, then at least one; when it is closed, then none again | test `the application connects with its first query and lets go at the end` in `database.e2e-spec.ts` (red at Step 8) |
+
+- [ ] **Step 8: Prove the life of the connection.** Write S16, see it fail with the shutdown hook removed, then pass.
+  Command: `pnpm test:api database`. Expected: pass.
