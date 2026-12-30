@@ -1,0 +1,138 @@
+import { Injectable } from '@nestjs/common';
+import type {
+  Asset,
+  Case,
+  CaseEvent,
+  CaseEventType,
+  CaseStatus,
+  CaseSummary,
+  Person,
+  Side,
+} from '@otc/contract';
+import type { Db, Tx } from '../db/db.js';
+import { formatHundredths, toHundredths } from '../domain/money.js';
+
+const CASE_ID = /^case-\d{4,}$/;
+
+export interface StoredCaseEvent {
+  readonly type: CaseEventType;
+  readonly at: Date;
+  readonly by: Readonly<Person>;
+  readonly note: string | null;
+}
+
+/** A case with the names of today; money and percentages in hundredths. */
+export interface StoredCase {
+  readonly seq: number;
+  readonly id: string;
+  readonly status: CaseStatus;
+  readonly teamId: string;
+  readonly clientId: string;
+  readonly clientName: string;
+  readonly side: Side;
+  readonly asset: Asset;
+  readonly currency: string;
+  readonly amount: bigint;
+  readonly deskId: string;
+  readonly deskName: string;
+  readonly feePct: bigint;
+  readonly feeAmount: bigint;
+  readonly createdAt: Date;
+  readonly createdBy: Readonly<Person>;
+  /** Oldest first. */
+  readonly events: readonly StoredCaseEvent[];
+}
+
+/** What happens to a case: its new status and the event that tells of it. */
+export interface CaseChange {
+  readonly status: CaseStatus;
+  readonly type: CaseEventType;
+  readonly at: Date;
+  readonly by: Readonly<Person>;
+  readonly note: string | null;
+}
+
+/** Reads and changes stored cases. A `teamId` of `null` means every team. */
+@Injectable()
+export class CaseStore {
+  async find(on: Db | Tx, id: string, teamId: string | null): Promise<StoredCase | null> {
+    if (!CASE_ID.test(id)) return null; // also what PostgreSQL could not even compare
+    const row = await on.orm.public.Case.where(ofTeam(id, teamId))
+      .include('client', (client) => client.select('name'))
+      .include('desk', (desk) => desk.select('name'))
+      .include('createdBy', (person) => person.select('id', 'name'))
+      .include('events', (events) =>
+        events
+          .orderBy((event) => event.seq.asc())
+          .include('by', (person) => person.select('id', 'name')),
+      )
+      .first();
+    if (!row) return null;
+
+    const { client, desk, createdBy, amount, feePct, feeAmount, events, ...rest } = row;
+    return {
+      ...rest,
+      clientName: related(client).name,
+      deskName: related(desk).name,
+      createdBy: related(createdBy),
+      amount: toHundredths(amount),
+      feePct: toHundredths(feePct),
+      feeAmount: toHundredths(feeAmount),
+      events: events.map(({ type, at, by, note }) => ({ type, at, by: related(by), note })),
+    };
+  }
+
+  /** `find`, after which nobody else can change the case until the transaction ends. */
+  async lock(tx: Tx, id: string, teamId: string | null): Promise<StoredCase | null> {
+    if (!CASE_ID.test(id)) return null;
+    const locked = await tx.orm.public.Case.where(ofTeam(id, teamId)).forUpdate().first();
+    // Read again, because a row cannot be locked together with its names and events.
+    return locked && this.find(tx, id, teamId);
+  }
+
+  /** Changes a case that the transaction has locked. */
+  async append(tx: Tx, stored: StoredCase, change: CaseChange): Promise<StoredCase> {
+    const { status, type, at, by, note } = change;
+    await tx.orm.public.Case.where({ seq: stored.seq }).updateFirst({ status });
+    await tx.orm.public.CaseEvent.create({ caseSeq: stored.seq, type, at, byId: by.id, note });
+    return { ...stored, status, events: [...stored.events, { type, at, by, note }] };
+  }
+}
+
+/** A foreign key makes sure of the row; the ORM's type of a narrowed relation does not know that. */
+function related<T>(row: T | null): T {
+  if (row === null) throw new Error('A case refers to a row that does not exist');
+  return row;
+}
+
+function ofTeam(id: string, teamId: string | null): { id: string; teamId?: string } {
+  return teamId === null ? { id } : { id, teamId };
+}
+
+export function toCase(stored: StoredCase): Case {
+  return { ...toCaseSummary(stored), events: stored.events.map(toEvent) };
+}
+
+export function toCaseSummary(stored: Omit<StoredCase, 'events'>): CaseSummary {
+  return {
+    id: stored.id,
+    status: stored.status,
+    teamId: stored.teamId,
+    clientId: stored.clientId,
+    clientName: stored.clientName,
+    side: stored.side,
+    asset: stored.asset,
+    currency: stored.currency,
+    amount: formatHundredths(stored.amount),
+    deskId: stored.deskId,
+    deskName: stored.deskName,
+    feePct: formatHundredths(stored.feePct),
+    feeAmount: formatHundredths(stored.feeAmount),
+    createdAt: stored.createdAt.toISOString(),
+    createdBy: { id: stored.createdBy.id, name: stored.createdBy.name },
+  };
+}
+
+function toEvent({ type, at, by, note }: StoredCaseEvent): CaseEvent {
+  return { type, at: at.toISOString(), by: { id: by.id, name: by.name }, note };
+}
