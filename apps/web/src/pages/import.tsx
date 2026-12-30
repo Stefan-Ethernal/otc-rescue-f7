@@ -15,7 +15,7 @@ import {
   useRef,
   useState,
 } from 'react';
-import { api, ApiFailure, importErrors, isRefusal } from '../lib/api';
+import { api, importErrors, isRefusal } from '../lib/api';
 import { useClients } from '../lib/queries';
 import { importResultShape } from '../lib/shapes';
 import { failureWords } from '../lib/words';
@@ -24,12 +24,14 @@ import { FieldFrame } from '../ui/field';
 import { Notice } from '../ui/notice';
 import { Page, Section } from '../ui/page';
 import { type ClientLine, HEADER, readClientFile, writeClientFile } from './import/client-file';
-import { quotedName, withoutTurns } from './import/foreign-text';
+import { quotedName, visibleText } from './import/foreign-text';
 import { ChangeList, type Changes, changesOf, countOf, NoPreview, Preview } from './import/preview';
 
 const EXAMPLE = 'client-90,Marlow Trading,DE,2028-12-31,team-north';
 /** What the API accepts, which it calls 5 MB. */
 const MAX_BYTES = 5 * 1024 * 1024;
+/** How many clients the API accepts in one file. */
+const MAX_CLIENTS = 1000;
 
 const IMPORT = ['import-clients'];
 
@@ -48,7 +50,10 @@ function useImport() {
     mutationKey: IMPORT,
     mutationFn: ({ file }: Upload) =>
       api('/api/clients/import', importResultShape, { method: 'POST', csv: file }),
-    onSettled: () => queries.invalidateQueries({ queryKey: ['clients'] }),
+    onSettled: () => {
+      // Not awaited: the result is shown at once, however long the list takes.
+      void queries.invalidateQueries({ queryKey: ['clients'] });
+    },
     gcTime: Infinity, // so that the result is still there for someone who comes back to the page
   });
   return (upload: Upload) => {
@@ -64,11 +69,7 @@ function useLastImport(): ImportRun | undefined {
 
 /** Without an answer that says so, nobody knows whether the clients were imported. */
 function isOutcomeUnknown(error: Error): boolean {
-  return !isRefusal(error) && !isUnreadableFile(error);
-}
-
-function isUnreadableFile(error: Error): boolean {
-  return error instanceof ApiFailure && error.code === 'UNREADABLE_FILE';
+  return !isRefusal(error);
 }
 
 /** What was chosen since the last import: a file, or none and why. */
@@ -98,12 +99,22 @@ function fileToKeep(run: ImportRun | undefined): File | null {
   return isKept ? run.variables.file : null;
 }
 
-/** The clients of the file, or `null` when the page cannot read them. */
-async function linesOf(file: File): Promise<ClientLine[] | null> {
+/** The file as it is now, so that what is sent is what was shown; `null` when it cannot be read any more. */
+async function snapshotOf(file: File): Promise<{ file: File; content: ArrayBuffer } | null> {
   try {
-    return readClientFile(await file.arrayBuffer());
+    const content = await file.arrayBuffer();
+    return { file: new File([content], file.name, { type: file.type }), content };
   } catch {
-    return null; // Sending it fails in the same way, and then the page says what to do.
+    return null;
+  }
+}
+
+/** The clients in the content of a file, or `null` when the page cannot read them. */
+function linesOf(content: ArrayBuffer): ClientLine[] | null {
+  try {
+    return readClientFile(content);
+  } catch {
+    return null;
   }
 }
 
@@ -132,9 +143,18 @@ export default function Import() {
     startImport(upload);
   };
 
-  const preview = async (chosen: File) => {
+  const preview = async (picked: File) => {
     setCheck({ status: 'running' });
-    const lines = await linesOf(chosen);
+    const snapshot = await snapshotOf(picked);
+    if (!snapshot) {
+      setCheck(null);
+      const problem = `${quotedName(picked)} was not sent, because it cannot be read any more. Perhaps it was changed or moved. Choose it again.`;
+      setChoice({ file: null, problem });
+      field.current?.focus();
+      return;
+    }
+    const { file: chosen, content } = snapshot;
+    const lines = linesOf(content);
     if (!lines || lines.length === 0) {
       // The API refuses what cannot be read here, and a file without clients changes nothing.
       send({ file: chosen, changes: null });
@@ -263,7 +283,7 @@ function Code({ children }: { children: ReactNode }) {
 }
 
 const DATE_ADVICE =
-  'Format the column consentExpiresOn as text before you type dates, or the spreadsheet may rewrite them.';
+  'Before you save, make sure that every date reads like 2028-12-31: give the column consentExpiresOn the date format yyyy-mm-dd.';
 
 function FileRules() {
   return (
@@ -316,9 +336,17 @@ function SaveCurrentClients() {
   }
   if (clients.length === 0) return null;
   return (
-    <SaveLink fileName="clients.csv" csv={writeClientFile(clients)}>
-      Save the current clients as a file
-    </SaveLink>
+    <>
+      <SaveLink fileName="clients.csv" csv={writeClientFile(clients)}>
+        Save the current clients as a file
+      </SaveLink>
+      {clients.length > MAX_CLIENTS && (
+        <p className="w-full text-quiet">
+          It has more than 1,000 clients. Delete the lines that you do not change before you import
+          it.
+        </p>
+      )}
+    </>
   );
 }
 
@@ -410,7 +438,7 @@ function FilePicker({ ref, file, problem, isDisabled, onChoose }: FilePickerProp
             <output className="min-w-0 max-sm:w-full">
               {file ? (
                 <>
-                  <bdi className="font-medium wrap-anywhere">{withoutTurns(file.name)}</bdi>{' '}
+                  <bdi className="font-medium wrap-anywhere">{visibleText(file.name)}</bdi>{' '}
                   <span className="text-quiet">({sizeWords(file.size)})</span>
                 </>
               ) : (
@@ -455,13 +483,6 @@ function ImportOutcome({ run, isStillChosen, ref }: ImportOutcomeProps) {
   if (data) return <Imported result={data} changes={upload.changes} name={name} ref={ref} />;
   if (!error) return null;
 
-  if (isUnreadableFile(error)) {
-    return (
-      <Notice ref={ref} tabIndex={-1} kind="warning" title={`${name} was not sent`}>
-        {failureWords(error)}
-      </Notice>
-    );
-  }
   if (isOutcomeUnknown(error)) {
     return (
       <Notice
@@ -474,8 +495,8 @@ function ImportOutcome({ run, isStillChosen, ref }: ImportOutcomeProps) {
         {isStillChosen
           ? 'press Import again. The file is still chosen, and '
           : `choose ${name} again to import it once more: `}
-        importing the same file twice does no harm. If the first try worked, the clients that it
-        added now count as updated.
+        importing the same file twice does no harm. If the first try worked, its clients are then
+        already as in the file.
       </Notice>
     );
   }
@@ -602,7 +623,7 @@ function WrongLines({ errors }: { errors: readonly ImportLineError[] }) {
                   {line}
                 </th>
                 <td className="py-2">
-                  {isHeaderMessage ? <BrokenAtCommas text={message} /> : withoutTurns(message)}
+                  {isHeaderMessage ? <BrokenAtCommas text={message} /> : visibleText(message)}
                 </td>
               </tr>
             ))}

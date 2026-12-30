@@ -5,7 +5,7 @@ import { failureWords, jurisdictionName, teamName } from '../../lib/words';
 import { Button } from '../../ui/button';
 import { Dialog } from '../../ui/dialog';
 import type { ClientLine } from './client-file';
-import { quotedName, withoutTurns } from './foreign-text';
+import { quotedName, visibleText } from './foreign-text';
 
 /** What an import does to the clients that are there. */
 export interface Changes {
@@ -27,7 +27,7 @@ export function changesOf(lines: readonly ClientLine[], clients: readonly Client
 
 /** What can differ, with the words for a value. */
 const parts = [
-  { column: 'name', label: 'Name', words: withoutTurns },
+  { column: 'name', label: 'Name', words: visibleText },
   { column: 'jurisdiction', label: 'Country', words: countryWords },
   { column: 'consentExpiresOn', label: 'Last day of consent', words: dayWords },
   { column: 'teamId', label: 'Team', words: teamWords },
@@ -40,7 +40,7 @@ function differences(line: ClientLine, current: Client) {
 // A value of the file may be wrong. It is then shown as it is, and the API says why.
 
 function countryWords(code: string): string {
-  return /^[A-Z]{2}$/.test(code) ? `${jurisdictionName(code)} (${code})` : withoutTurns(code);
+  return /^[A-Z]{2}$/.test(code) ? `${jurisdictionName(code)} (${code})` : visibleText(code);
 }
 
 function dayWords(day: string): string {
@@ -48,11 +48,11 @@ function dayWords(day: string): string {
   // The 30th of February would else become a day in March.
   const isDay = !Number.isNaN(time) && new Date(time).toISOString().startsWith(day);
   // A day stays on one line.
-  return isDay ? formatDay(day).replaceAll(' ', '\u00A0') : withoutTurns(day);
+  return isDay ? formatDay(day).replaceAll(' ', '\u00A0') : visibleText(day);
 }
 
 function teamWords(teamId: string): string {
-  return withoutTurns(teamName(teamId));
+  return visibleText(teamName(teamId));
 }
 
 export function countOf(count: number, one: string, many: string): string {
@@ -93,16 +93,7 @@ export function Preview({ file, changes, onCancel, onConfirm }: PreviewProps) {
           id in the file is wrong.
         </p>
       )}
-      {willChange && (
-        <section
-          aria-label="Changes"
-          // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- it scrolls, also with the keyboard
-          tabIndex={0}
-          className="max-h-[45vh] overflow-y-auto rounded-lg border border-line p-4"
-        >
-          <ChangeList changes={changes} />
-        </section>
-      )}
+      {willChange && <ChangeList changes={changes} />}
       {unchanged > 0 && (
         <p>
           {willChange
@@ -110,6 +101,9 @@ export function Preview({ file, changes, onCancel, onConfirm }: PreviewProps) {
             : `Nothing will change. ${unchangedWords(unchanged)}`}
         </p>
       )}
+      <p className="text-quiet">
+        The file is checked when you import it. If a line is wrong, nothing changes.
+      </p>
     </Dialog>
   );
 }
@@ -152,7 +146,12 @@ export function NoPreview({ file, error, onCancel, onRetry }: NoPreviewProps) {
 /** Names the clients that are added and changed, the changed ones with what is different. */
 export function ChangeList({ changes: { added, changed } }: { changes: Changes }) {
   return (
-    <div className="grid gap-5 wrap-anywhere">
+    <section
+      aria-label="Changes"
+      // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- it scrolls, also with the keyboard
+      tabIndex={0}
+      className="grid max-h-[45vh] gap-5 overflow-y-auto rounded-lg border border-line p-4 wrap-anywhere"
+    >
       <Group title={countOf(added.length, 'new client', 'new clients')} items={added}>
         {(line) => (
           <li key={line.id}>
@@ -175,19 +174,17 @@ export function ChangeList({ changes: { added, changed } }: { changes: Changes }
           </li>
         )}
       </Group>
-    </div>
+    </section>
   );
 }
 
 function ClientName({ client: { id, name } }: { client: ClientLine }) {
   return (
     <p>
-      <bdi className="font-medium">{withoutTurns(name)}</bdi> (<bdi>{withoutTurns(id)}</bdi>)
+      <bdi className="font-medium">{visibleText(name)}</bdi> (<bdi>{visibleText(id)}</bdi>)
     </p>
   );
 }
-
-const MAX_SHOWN = 10;
 
 interface GroupProps<T> {
   title: string;
@@ -197,16 +194,10 @@ interface GroupProps<T> {
 
 function Group<T>({ title, items, children }: GroupProps<T>) {
   if (items.length === 0) return null;
-  const hidden = items.length - MAX_SHOWN;
   return (
     <div className="grid gap-2">
       <h3 className="font-semibold">{title}</h3>
-      <ul className="grid gap-2">
-        {items.slice(0, MAX_SHOWN).map(children)}
-        {hidden > 0 && (
-          <li className="text-quiet">{`and ${hidden.toLocaleString('en-GB')} more`}</li>
-        )}
-      </ul>
+      <ul className="grid gap-2">{items.map(children)}</ul>
     </div>
   );
 }

@@ -166,7 +166,7 @@ describe('an import without an answer is not called failed', () => {
     expect(alert).toHaveTextContent('It is not known whether the clients were imported');
     expect(alert).toHaveTextContent('importing the same file twice does no harm');
     expect(alert).toHaveTextContent('The file is still chosen');
-    expect(alert).toHaveTextContent('now count as updated');
+    expect(alert).toHaveTextContent('then already as in the file');
     expect(screen.getByRole('main')).not.toHaveTextContent(/nothing was imported|not imported/i);
     expect(main().getByText('clients.csv')).toBeVisible();
 
@@ -252,12 +252,48 @@ it('a file edited after it was chosen has to be chosen again', async () => {
   vi.spyOn(file, 'arrayBuffer').mockRejectedValue(new DOMException('changed', 'NotReadableError'));
   await openImport();
   await importWithoutPreview(file);
-  const alert = await screen.findByRole('alert');
-  expect(alert).toHaveTextContent('Choose it again');
-  expect(alert).not.toHaveTextContent('not known');
+  await waitFor(() => expect(field()).toHaveAccessibleDescription(/not sent.*Choose it again/));
   expect(main().queryByText('clients.csv')).not.toBeInTheDocument();
+  expect(main().queryByText(/not known/)).not.toBeInTheDocument();
   await userEvent.click(importButton());
   expect(field()).toHaveAccessibleDescription(/Choose a file first/);
+});
+
+it('what is sent is what was shown, also when the file changes meanwhile', async () => {
+  const sent: string[] = [];
+  server.use(
+    http.post('/api/clients/import', async ({ request }) => {
+      sent.push(await request.text());
+      return HttpResponse.json({ created: 1, updated: 0 });
+    }),
+  );
+  const file = csv();
+  const content = await file.arrayBuffer();
+  vi.spyOn(file, 'arrayBuffer')
+    .mockResolvedValueOnce(content)
+    .mockRejectedValue(new DOMException('changed', 'NotReadableError'));
+  await openImport();
+  await importFile(file);
+  expect(await main().findByText('The clients were imported')).toBeVisible();
+  expect(sent).toEqual([`${HEADER}\n${LINE}\n`]);
+});
+
+it('an id with an invisible character does not pass for another', async () => {
+  await openImport();
+  await choose(csv('clients.csv', `${HEADER}\n${LINE.replace('90', '06\u200E')}\n`));
+  await userEvent.click(importButton());
+  expect(await screen.findByRole('dialog')).toHaveTextContent('client-06[U+200E]');
+});
+
+it('a result does not wait for the list of clients', async () => {
+  answerWith(imported(1, 0));
+  await openImport();
+  await choose(csv());
+  await userEvent.click(importButton());
+  await confirmButton();
+  server.use(http.get('/api/clients', () => new Promise<never>(() => undefined)));
+  await userEvent.click(await confirmButton());
+  expect(await main().findByText('The clients were imported')).toBeVisible();
 });
 
 describe('the template does no harm', () => {
@@ -395,15 +431,14 @@ it('nothing is sent before the preview is confirmed', async () => {
   expect(answer.requests()).toBe(1);
 });
 
-it('a long preview is cut and says so', async () => {
+it('a long preview names every client', async () => {
   const lines = Array.from({ length: 1_000 }, (_, index) => LINE.replace('90', `${index + 100}`));
   await openImport();
   await choose(csv('many.csv', [HEADER, ...lines].join('\n')));
   await userEvent.click(importButton());
   const dialog = await screen.findByRole('dialog');
   expect(dialog).toHaveTextContent('1,000 new clients');
-  expect(within(dialog).getAllByRole('listitem')).toHaveLength(11);
-  expect(dialog).toHaveTextContent('and 990 more');
+  expect(within(dialog).getAllByRole('listitem')).toHaveLength(1_000);
 });
 
 describe('the preview never guesses', () => {
@@ -418,10 +453,12 @@ describe('the preview never guesses', () => {
 
   it('about a value that is wrong', async () => {
     await openImport();
-    await choose(csv('clients.csv', `${HEADER}\nclient-90,Marlow,Germany,31.12.2028,team-west\n`));
+    await choose(
+      csv('clients.csv', `${HEADER}\nclient-90,Marlow,Germany,31.12.2028,constructor\n`),
+    );
     await userEvent.click(importButton());
     const added = within(await screen.findByRole('dialog')).getByRole('listitem');
-    for (const value of ['Germany', '31.12.2028', 'team-west']) {
+    for (const value of ['Germany', '31.12.2028', 'constructor']) {
       expect(added).toHaveTextContent(value);
     }
   });
@@ -555,7 +592,7 @@ describe('an import belongs to one person', () => {
 
 it('a hostile file name stays in its place', async () => {
   const name = '<img src=x onerror=alert(1)>\u202Egnp.csv';
-  const harmless = '<img src=x onerror=alert(1)>gnp.csv';
+  const harmless = '<img src=x onerror=alert(1)>[U+202E]gnp.csv';
   answerWith(refused('1 line is wrong.', [{ line: 2, message: 'name "\u202Exyz" is wrong' }]));
   await openImport();
   await choose(csv(name, ''));
@@ -585,7 +622,7 @@ it('an old result is called the previous import once a new file is chosen', asyn
 });
 
 it('an error about a date repeats how to keep a spreadsheet from changing it', async () => {
-  const advice = /Format the column consentExpiresOn as text/;
+  const advice = /the date format yyyy-mm-dd/;
   const message = 'consentExpiresOn "31.12.2028" is not a date like 2027-12-31';
   answerWith(refused('1 line is wrong.', [{ line: 2, message: `name is empty; ${message}` }]));
   await openImport();

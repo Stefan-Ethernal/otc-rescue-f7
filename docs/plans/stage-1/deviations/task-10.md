@@ -23,7 +23,9 @@
 - Decided (class 3): an unreadable file, or one with only the header, is sent without a dialog. Evidence: the API refuses the first, the second changes nothing. Undo: `preview` in `import.tsx`.
 - Decided (class 3): if the API's counts differ from the preview, the result names nobody and says so. Evidence: the API returns only counts. Undo: `confirmed` in `Imported`.
 - Decided (class 4): clients already as in the file are counted apart, not as "updated". Evidence: S23. Undo: `changesOf`.
-- Decided (class 4): lists stop at 10 per group. Evidence: your brief. Undo: `MAX_SHOWN`.
+- Decided (class 4): lists stop at 10 per group. Evidence: your brief. Undo: `MAX_SHOWN`. Overturned (2026-12-30): every client is listed, because a wrong id could hide in the rest (UX).
 - Decided (class 4): the saved file starts with a byte order mark. Evidence: D10. Undo: `writeClientFile`.
 - Decided (class 4), outside Touches: `import/foreign-text.ts` cleans file names, and `test-setup.ts` waits up to 4 s. Evidence: S25; the load failures. Undo: inline it; remove the line.
 - For task 15: the saved list of clients keeps every name exactly, so a name that starts with `=` can run as a formula when the file is opened in a spreadsheet; only administrators import names. Why: S23 needs a file that changes nothing. Approved by: main session.
+- Decided (class 3): the page reads the file once, shows it and sends exactly those bytes. Evidence: the delta review; a file edited while the preview is open would else be sent unseen. Undo: send the chosen file.
+- Decided (class 4): invisible characters of a file are spelled out, such as `[U+200E]`. Evidence: the API stores them, and an id that looks like another adds a client. Undo: `visibleText`.
