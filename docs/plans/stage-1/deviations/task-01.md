@@ -13,3 +13,4 @@
 - Decided (class 4): PostgreSQL in CI uses `trust` authentication. Evidence: it is a throw-away database and the workflow needs no password. Undo: set `POSTGRES_PASSWORD`.
 - Decided (class 4): the root has the scripts `dev:web` and `format` too. Evidence: the README needs a command for development. Undo: delete them.
 - Decided (class 3): the server logs `Listening on port <n>`, and the Playwright fixture waits for that line of its own server and tries again on a taken port. Evidence: review finding 2, two workers could share one server unnoticed. Undo: wait for `/api/health` only.
+- For task 05: in `e2e/support/app.ts`, `stop()` always waits for the `close` of the child (a promise made right after `spawn`), so that the output of a server that ended is complete before the error is built. Why: review finding 3 of task 01. Approved by: main session.
