@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import type {
   Asset,
   Case,
@@ -8,9 +8,11 @@ import type {
   CaseSummary,
   Person,
   Side,
+  User,
 } from '@otc/contract';
 import type { Db, Tx } from '../db/db.js';
 import { formatHundredths, toHundredths } from '../domain/money.js';
+import { ApiError } from '../http/api-error.js';
 
 const CASE_ID = /^case-\d{4,}$/;
 
@@ -55,6 +57,8 @@ export interface CaseChange {
 /** Reads and changes stored cases. A `teamId` of `null` means every team. */
 @Injectable()
 export class CaseStore {
+  private readonly logger = new Logger(CaseStore.name);
+
   async find(on: Db | Tx, id: string, teamId: string | null): Promise<StoredCase | null> {
     if (!CASE_ID.test(id)) return null; // also what PostgreSQL could not even compare
     const row = await on.orm.public.Case.where(ofTeam(id, teamId))
@@ -88,6 +92,20 @@ export class CaseStore {
     const locked = await tx.orm.public.Case.where(ofTeam(id, teamId)).forUpdate().first();
     // Read again, because a row cannot be locked together with its names and events.
     return locked && this.find(tx, id, teamId);
+  }
+
+  /**
+   * The answer when `find` or `lock` gave this person nothing. A case of another team is answered
+   * as if it did not exist, so only the log tells that somebody asked for one.
+   */
+  async notFound(on: Db | Tx, id: string, user: User): Promise<ApiError> {
+    if (CASE_ID.test(id)) {
+      const existing = await on.orm.public.Case.select('teamId').first({ id });
+      if (existing && existing.teamId !== user.teamId) {
+        this.logger.warn(`${user.id} was refused ${id}, a case of another team`);
+      }
+    }
+    return new ApiError('NOT_FOUND', 'This case does not exist. Please check its number.');
   }
 
   /** Changes a case that the transaction has locked. */

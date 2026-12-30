@@ -1,5 +1,5 @@
-import { Injectable } from '@nestjs/common';
-import type { Eligibility, IneligibilityReason } from '@otc/contract';
+import { Injectable, Logger } from '@nestjs/common';
+import type { Eligibility, IneligibilityReason, User } from '@otc/contract';
 import { z } from 'zod';
 import type { Db, Tx } from '../db/db.js';
 import { DbService } from '../db/db.service.js';
@@ -59,12 +59,19 @@ const feeTiers = z.array(z.object({ upTo: hundredths, feePct: hundredths }));
 /** Judges whether a client may trade and which desk can take the trade. */
 @Injectable()
 export class TradeCheckService {
+  private readonly logger = new Logger(TradeCheckService.name);
+
   constructor(private readonly database: DbService) {}
 
-  /** A client of the team; `null` means every team. */
-  async requireClient(clientId: string, teamId: string | null): Promise<TradingClient> {
+  /** A client that the person may see. Only the log tells when it is one of another team. */
+  async requireClient(clientId: string, { id: userId, teamId }: User): Promise<TradingClient> {
     const client = await this.database.db.orm.public.Client.first({ id: clientId });
-    if (!client || (teamId !== null && client.teamId !== teamId)) throw noSuchClient();
+    if (!client) throw noSuchClient();
+    if (teamId !== null && client.teamId !== teamId) {
+      const requested = JSON.stringify(clientId);
+      this.logger.warn(`${userId} was refused ${requested}, a client of another team`);
+      throw noSuchClient();
+    }
     return client;
   }
 

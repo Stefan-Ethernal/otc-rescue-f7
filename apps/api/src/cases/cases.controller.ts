@@ -2,7 +2,6 @@ import { Controller, Get, Param, Post, Res } from '@nestjs/common';
 import type { Case, User } from '@otc/contract';
 import type { Response } from 'express';
 import { DbService } from '../db/db.service.js';
-import { ApiError } from '../http/api-error.js';
 import { AsOf, CurrentUser, Roles, ValidBody } from '../http/decorators.js';
 import { CaseCreationService } from './case-creation.service.js';
 import { createCaseRequest, type ValidCreateCaseRequest } from './case-schemas.js';
@@ -33,9 +32,7 @@ export class CasesController {
   @Get(':id')
   async read(@Param('id') id: string, @CurrentUser() user: User): Promise<Case> {
     const stored = await this.cases.find(this.database.db, id, user.teamId);
-    if (!stored) {
-      throw new ApiError('NOT_FOUND', 'This case does not exist. Please check its number.');
-    }
+    if (!stored) throw await this.cases.notFound(this.database.db, id, user);
     return toCase(stored);
   }
 }

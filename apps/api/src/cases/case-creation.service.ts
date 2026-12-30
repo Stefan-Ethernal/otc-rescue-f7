@@ -34,7 +34,7 @@ export class CaseCreationService {
     const earlier = await this.findCreated(db, request.requestId, user);
     if (earlier) return { stored: earlier, isNew: false };
 
-    await this.trades.requireClient(request.clientId, user.teamId);
+    await this.trades.requireClient(request.clientId, user);
     try {
       const creation = await db.transaction((tx) => this.createLocked(tx, request, user, now), {
         timeout: TIMEOUT_MS,

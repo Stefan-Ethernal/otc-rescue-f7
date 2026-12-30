@@ -1,4 +1,97 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
+import type { CaseStatus, User } from '@otc/contract';
+import type { Tx } from '../db/db.js';
+import { DbService } from '../db/db.service.js';
+import { type CaseAction, nextStatus } from '../domain/case-life.js';
+import { ApiError } from '../http/api-error.js';
+import { CaseStore, type StoredCase } from './case-store.js';
+import { TradeCheckService } from './trade-check.service.js';
+
+const TIMEOUT_MS = 10_000;
+
+const STATUS_WORDS: Readonly<Record<CaseStatus, string>> = {
+  PENDING: 'still pending',
+  APPROVED: 'already approved',
+  REJECTED: 'already rejected',
+  SETTLED: 'already settled',
+  CANCELLED: 'already cancelled',
+};
+
+const ACTION_WORDS: Readonly<Record<CaseAction, string>> = {
+  approve: 'approved',
+  reject: 'rejected',
+  settle: 'settled',
+  cancel: 'cancelled',
+};
+
+/** What a person does to a case. */
+export interface Act {
+  readonly action: CaseAction;
+  readonly user: User;
+  readonly now: Date;
+  /** The reason or the reference. */
+  readonly note: string | null;
+}
 
 @Injectable()
-export class CaseActionsService {}
+export class CaseActionsService {
+  private readonly logger = new Logger(CaseActionsService.name);
+
+  constructor(
+    private readonly database: DbService,
+    private readonly cases: CaseStore,
+    private readonly trades: TradeCheckService,
+  ) {}
+
+  /** Moves a case on, or throws the `ApiError` of the first check that fails. */
+  async act(id: string, act: Act): Promise<StoredCase> {
+    const stored = await this.database.db.transaction((tx) => this.actLocked(tx, id, act), {
+      timeout: TIMEOUT_MS,
+    });
+    this.logger.log(`${act.user.id} ${ACTION_WORDS[act.action]} ${stored.id}`);
+    return stored;
+  }
+
+  private async actLocked(
+    tx: Tx,
+    id: string,
+    { action, user, now, note }: Act,
+  ): Promise<StoredCase> {
+    const stored = await this.cases.lock(tx, id, user.teamId);
+    if (!stored) throw await this.cases.notFound(tx, id, user);
+
+    requireAllowed(stored, action, user);
+    const status = nextStatus(stored.status, action);
+    if (!status) throw invalidState(stored.status, action);
+    if (action === 'approve') {
+      const trade = await this.trades.lockForTrade(tx, stored);
+      await this.trades.requirePossible(tx, trade, now, stored.id);
+    }
+    return this.cases.append(tx, stored, { status, type: status, at: now, by: user, note });
+  }
+}
+
+/** What depends on whose case it is; the route has already checked the role. */
+function requireAllowed({ createdBy }: StoredCase, action: CaseAction, user: User): void {
+  const isOwn = createdBy.id === user.id;
+  if (isOwn && (action === 'approve' || action === 'reject')) {
+    throw new ApiError(
+      'OWN_CASE',
+      `You created this case, so it has to be ${ACTION_WORDS[action]} by another approver.`,
+    );
+  }
+  if (!isOwn && action === 'cancel' && user.role !== 'APPROVER') {
+    throw new ApiError(
+      'FORBIDDEN',
+      `Only ${createdBy.name} or an approver can cancel this case. Please ask one of them.`,
+    );
+  }
+}
+
+function invalidState(status: CaseStatus, action: CaseAction): ApiError {
+  return new ApiError(
+    'INVALID_STATE',
+    `This case is ${STATUS_WORDS[status]}, so it cannot be ${ACTION_WORDS[action]}. ` +
+      'Its history shows what happened.',
+  );
+}
