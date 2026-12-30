@@ -101,3 +101,16 @@ after the other, although `spec/product.md` says that two people who act at the 
 - [x] **Step 6: Judge an act by the state its sender could know.** Read the case before the transaction (without a lock), then lock it; when an
   event was added in between, answer 409. S12 becomes strict again for requests that meet; its loop keeps the ten rounds.
   Command: `pnpm check`, then the five runs of `case-races` from Verify. Expected: exit 0, `last 0`.
+
+**Problem** (first round of the code and security reviews). Tests first and seen red.
+
+| Id | Kind | Given / When / Then | Proof |
+| --- | --- | --- | --- |
+| S22 | negative | Given an approver deciding on a case they created and a trader cancelling a colleague's case, when refused, then the log has exactly one warning each, with the person's id, the action and the case id, and no name or note | extended `nobody decides on a case they created` and `a trader cancels only their own cases` (red at Step 7) |
+| S23 | negative | Given a rejection with a reason and a settlement with a reference, when done, then one line each with person and case id, and no line holds the reason or the reference | test `what people typed never reaches the log` (seen red by logging the note on purpose at Step 7) |
+| S24 | interaction | Given one person whose two cancellations meet, then one 200, one 409 whose message starts "You have just acted on this case" | test `a double click is told as one` (red at Step 7 with the fixed text) |
+| S25 | negative | Given a trader and an approver whose team was taken away in the database, when they read a case or act on it, then 500 and no case, never every team's | test `a person without a team sees no case` (red at Step 7) |
+
+- [ ] **Step 7: Close them.** One function turns a `User` into the team that `CaseStore` filters by: an administrator's is every team, anybody
+  else without a team is an error (as in `clients.service.ts`); `cases.controller.ts` and `case-actions.service.ts` use it.
+  Command: `pnpm check`, then the five runs of `case-races` from Verify. Expected: exit 0, `last 0`.
