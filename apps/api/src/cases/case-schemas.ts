@@ -1,0 +1,35 @@
+import { z } from 'zod';
+import { parseAmount } from '../domain/money.js';
+import { text } from '../http/schemas.js';
+
+/** As long as an import lets the id of a client be. */
+const id = text(100);
+
+/** Money of a request, in hundredths. */
+const amount = z.string().transform((value, context) => {
+  const hundredths = parseAmount(value);
+  if (hundredths !== null) return hundredths;
+  context.addIssue({
+    code: 'custom',
+    message: 'has to be more than zero, with up to 12 digits and up to two decimals',
+  });
+  return z.NEVER;
+});
+
+export const tradeRequest = z.object({
+  clientId: id,
+  side: z.enum(['BUY', 'SELL']),
+  asset: z.enum(['BTC', 'ETH', 'USDC']),
+  currency: z.string().regex(/^[A-Z]{3}$/, 'has to be three capital letters'),
+  amount,
+});
+
+export type ValidTradeRequest = z.infer<typeof tradeRequest>;
+
+export const createCaseRequest = tradeRequest.extend({
+  deskId: id,
+  // Not `z.uuid()`, which refuses the versions that it does not know (decision D6)
+  requestId: z.string().pipe(z.guid('has to be a UUID')),
+});
+
+export type ValidCreateCaseRequest = z.infer<typeof createCaseRequest>;
