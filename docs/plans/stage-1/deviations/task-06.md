@@ -12,3 +12,4 @@
 - Imports waiting for each other hold a database connection each, so ten or more at once by an administrator slow everybody down; `REPORT.md` names it as a gap. Why: security review finding 2 (low); only administrators can do it. Approved by: main session.
 - For task 15: `REPORT.md` names as a gap that many simultaneous imports by an administrator can use up the database pool, and that the worst 5 MB file blocks the process for 0.7 to 1.8 s. Why: security review finding 2 of task 06. Approved by: main session.
 - Decided (class 4): the import line is logged at level `log`, worded like the sign-in lines. Evidence: `SessionService` logs successes that way. Undo: change the line in `importFile`.
+- Decided (class 4): tasks 06 and 07 merge as soon as they are ready, before 05. Evidence: the three share no source file, and 05 waits for its UX review. Undo: none needed.
