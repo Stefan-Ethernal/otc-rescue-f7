@@ -29,3 +29,4 @@
 - For task 15: the saved list of clients keeps every name exactly, so a name that starts with `=` can run as a formula when the file is opened in a spreadsheet; only administrators import names. Why: S23 needs a file that changes nothing. Approved by: main session.
 - Decided (class 3): the page reads the file once, shows it and sends exactly those bytes. Evidence: the delta review; a file edited while the preview is open would else be sent unseen. Undo: send the chosen file.
 - Decided (class 4): invisible characters of a file are spelled out, such as `[U+200E]`. Evidence: the API stores them, and an id that looks like another adds a client. Undo: `visibleText`.
+- `expectAccessible` waits until fading colours have ended. Why: the first run of the checks of PR 11 failed, because axe measured a button on its way to the dark scheme; the cause is fixed, not rerun. Approved by: main session.
