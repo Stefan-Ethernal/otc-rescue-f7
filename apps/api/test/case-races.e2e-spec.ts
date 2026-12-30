@@ -1,6 +1,7 @@
 import type { Case } from '@otc/contract';
 import type { Response } from 'supertest';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { Tx } from '../src/db/db.js';
 import type { CaseAction } from '../src/domain/case-life.js';
 import { type Agent, caseRequest, createCase } from './support/cases.js';
 import { startTestApp, type TestApp } from './support/test-app.js';
@@ -44,31 +45,77 @@ describe('acting at the same moment (e2e)', () => {
     return stored;
   }
 
-  it('only one of two people succeeds', async () => {
-    const approve = (id: string) => act(noah, id, 'approve');
-    const reject = (id: string) => act(nadia, id, 'reject', { reason: 'Too large' });
-    const cancel = (id: string) => act(nora, id, 'cancel');
-    for (let round = 0; round < ROUNDS; round += 1) {
-      for (const rivals of [
-        [approve, reject],
-        [cancel, reject],
-        [approve, approve],
-      ]) {
-        const created = await createCase(nora);
-        await expectOneWinner(created, await Promise.all(rivals.map((rival) => rival(created.id))));
-      }
+  /**
+   * Sends the requests while a transaction holds the rows that `hold` locks, and lets go when all of
+   * them wait: so they meet, however fast the machine is.
+   */
+  async function meet(
+    hold: (tx: Tx) => Promise<unknown>,
+    requests: readonly (() => Promise<Response>)[],
+  ): Promise<Response[]> {
+    const { answers } = await app.db.transaction(
+      async (tx) => {
+        await hold(tx);
+        const sent = Promise.all(requests.map((send) => send()));
+        await vi.waitFor(async () => expect(await waiting()).toBe(requests.length), {
+          timeout: 5_000,
+        });
+        return { answers: sent }; // in an object, or the transaction would wait for it
+      },
+      { timeout: 10_000 },
+    );
+    return answers;
+  }
 
-      // An approved case may still be cancelled, so here a second one can follow the approval.
-      const { id } = await createCase(nora);
-      const responses = await Promise.all([approve(id), reject(id), cancel(id)]);
-      const { events } = (await nora.get(`/api/cases/${id}`)).body as Case;
-      const history = events.map(({ type }) => type).join(' ');
-      expect(history).toMatch(/^CREATED (APPROVED|REJECTED|CANCELLED|APPROVED CANCELLED)$/);
-      const statuses = responses.map(({ status }) => status);
-      expect(statuses).toEqual(
-        ['APPROVED', 'REJECTED', 'CANCELLED'].map((type) => (history.includes(type) ? 200 : 409)),
+  /**
+   * How many connections to this database wait for a lock, also behind one another. It is asked
+   * outside the transaction, in which PostgreSQL would go on showing the connections of the first look.
+   */
+  async function waiting(): Promise<number> {
+    const { db } = app;
+    const rows = await db.query(
+      db.raw.sql`
+        SELECT count(*)::int AS waiting FROM pg_stat_activity
+        WHERE datname = current_database() AND cardinality(pg_blocking_pids(pid)) > 0
+      `
+        .returnsRow({ waiting: 'pg/int4@1' })
+        .build(),
+    );
+    return rows[0]!.waiting;
+  }
+
+  const holdCase = (id: string) => (tx: Tx) => tx.orm.public.Case.where({ id }).forUpdate().first();
+
+  it('only one of two people succeeds', async () => {
+    for (let round = 0; round < ROUNDS; round += 1) {
+      const created = await createCase(nora);
+      const { id } = created;
+      const responses = await meet(holdCase(id), [
+        () => act(noah, id, 'approve'),
+        () => act(nadia, id, 'reject', { reason: 'Too large' }),
+        () => act(nora, id, 'cancel'),
+      ]);
+      const { status } = await expectOneWinner(created, responses);
+      expect(responses.map((response) => response.status)).toEqual(
+        ['APPROVED', 'REJECTED', 'CANCELLED'].map((won) => (won === status ? 200 : 409)),
       );
     }
+  });
+
+  it('an approval and a cancellation that meet do not both succeed', async () => {
+    const created = await createCase(nora);
+    const responses = await meet(holdCase(created.id), [
+      () => act(noah, created.id, 'approve'),
+      () => act(nora, created.id, 'cancel'),
+    ]);
+    await expectOneWinner(created, responses);
+    expect(responses.find(({ status }) => status === 409)!.body).toMatchObject({
+      message: expect.stringContaining('Somebody else has just acted on this case') as unknown,
+    });
+
+    const later = await createCase(nora);
+    expect((await act(noah, later.id, 'approve')).status).toBe(200);
+    expect((await act(nora, later.id, 'cancel')).status).toBe(200);
   });
 
   it('an approved case ends only once', async () => {
@@ -120,5 +167,27 @@ describe('acting at the same moment (e2e)', () => {
     const stored = await app.db.orm.public.Case.all();
     expect(stored.map(({ amount }) => amount)).toEqual(['1000000.00', '1000000.00', '1000000.00']);
     expect(stored.filter(({ status }) => status === 'APPROVED')).toHaveLength(2);
+  });
+
+  it('approvals and new cases wait for a change of the desk', async () => {
+    const { id } = await createCase(nora, THIRD_OF_LIMIT);
+
+    const responses = await meet(
+      (tx) =>
+        tx.orm.public.Desk.where({ id: THIRD_OF_LIMIT.deskId }).updateFirst({
+          openLimit: '999999.99',
+        }),
+      [
+        () => act(noah, id, 'approve'),
+        () => Promise.resolve(nora.post('/api/cases').send(caseRequest(THIRD_OF_LIMIT))),
+      ],
+    );
+
+    for (const { status, body } of responses) {
+      expect([status, body]).toMatchObject([
+        422,
+        { code: 'DESK_INELIGIBLE', details: { reasons: ['OPEN_LIMIT_REACHED'] } },
+      ]);
+    }
   });
 });

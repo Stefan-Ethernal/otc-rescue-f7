@@ -4,7 +4,7 @@ import type { Tx } from '../db/db.js';
 import { DbService } from '../db/db.service.js';
 import { type CaseAction, nextStatus } from '../domain/case-life.js';
 import { ApiError } from '../http/api-error.js';
-import { CaseStore, type StoredCase } from './case-store.js';
+import { CaseStore, type StoredCase, type StoredCaseEvent } from './case-store.js';
 import { TradeCheckService } from './trade-check.service.js';
 
 const TIMEOUT_MS = 10_000;
@@ -45,7 +45,12 @@ export class CaseActionsService {
 
   /** Moves a case on, or throws the `ApiError` of the first check that fails. */
   async act(id: string, act: Act): Promise<StoredCase> {
-    const stored = await this.database.db.transaction((tx) => this.actLocked(tx, id, act), {
+    const { db } = this.database;
+    // What the sender could know. Whatever is added until the case is locked, they have not seen.
+    const seen = await this.cases.find(db, id, act.user.teamId);
+    if (!seen) throw await this.cases.notFound(db, id, act.user);
+
+    const stored = await db.transaction((tx) => this.actLocked(tx, seen, act), {
       timeout: TIMEOUT_MS,
     });
     this.logger.log(`${act.user.id} ${ACTION_WORDS[act.action]} ${stored.id}`);
@@ -54,13 +59,15 @@ export class CaseActionsService {
 
   private async actLocked(
     tx: Tx,
-    id: string,
+    seen: StoredCase,
     { action, user, now, note }: Act,
   ): Promise<StoredCase> {
-    const stored = await this.cases.lock(tx, id, user.teamId);
-    if (!stored) throw await this.cases.notFound(tx, id, user);
+    const stored = await this.cases.lock(tx, seen.id, user.teamId);
+    if (!stored) throw await this.cases.notFound(tx, seen.id, user);
 
     requireAllowed(stored, action, user);
+    const missed = stored.events[seen.events.length];
+    if (missed) throw overtaken(missed, user);
     const status = nextStatus(stored.status, action);
     if (!status) throw invalidState(stored.status, action);
     if (action === 'approve') {
@@ -93,5 +100,14 @@ function invalidState(status: CaseStatus, action: CaseAction): ApiError {
     'INVALID_STATE',
     `This case is ${STATUS_WORDS[status]}, so it cannot be ${ACTION_WORDS[action]}. ` +
       'Its history shows what happened.',
+  );
+}
+
+/** Two people who act at the same moment cannot both succeed, even where one act could follow the other. */
+function overtaken({ by }: StoredCaseEvent, user: User): ApiError {
+  const who = by.id === user.id ? 'You have' : 'Somebody else has';
+  return new ApiError(
+    'INVALID_STATE',
+    `${who} just acted on this case. Please look at it again before you go on.`,
   );
 }
