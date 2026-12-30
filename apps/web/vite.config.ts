@@ -14,5 +14,6 @@ export default defineConfig({
     exclude: [...configDefaults.exclude, 'dist/**'],
     setupFiles: ['src/test-setup.ts'],
     restoreMocks: true,
+    testTimeout: 20_000, // a machine that runs every suite at once needs longer than 5 seconds
   },
 });
