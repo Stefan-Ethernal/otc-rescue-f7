@@ -61,35 +61,35 @@ phone that opens the application over plain HTTP.
 
 ## Steps
 
-- [ ] **Step 1: Write the failing tests.** Unit tests for `amount.ts` and `draft.ts`, component tests with MSW for S7,
+- [x] **Step 1: Write the failing tests.** Unit tests for `amount.ts` and `draft.ts`, component tests with MSW for S7,
   S9 to S11, Playwright for the rest. S5, S14 and S15 let the request reach the server and then abort or
   replace the answer (`route.fetch()`, then `route.abort()` or `route.fulfill()`), and counts the cases over the API.
 
-- [ ] **Step 2: Run them and see them fail.** `pnpm --filter @otc/web test:unit new-request amount draft; pnpm build && pnpm test:e2e new-request`.
+- [x] **Step 2: Run them and see them fail.** `pnpm --filter @otc/web test:unit new-request amount draft; pnpm build && pnpm test:e2e new-request`.
   Expected: fail, the slot is empty.
 
-- [ ] **Step 3: Implement the entry.** Client (searchable by typing in a native control), side as two clear
+- [x] **Step 3: Implement the entry.** Client (searchable by typing in a native control), side as two clear
   choices, asset, currency (all currencies of the desks; the three most common first), amount as text with
   `inputmode="decimal"`. The amount is repeated below, grouped, with its currency. A comma counts as a group mark
   only in groups of three; a comma or point that could mean two things is refused.
   `needsApproval` (above 500,000.00, on `bigint` hundredths) stands beside the amount.
   Command: `pnpm --filter @otc/web test:unit amount`. Expected: pass.
 
-- [ ] **Step 4: Implement the choice of a desk.** The two groups in the order of the answer; the cheapest is
+- [x] **Step 4: Implement the choice of a desk.** The two groups in the order of the answer; the cheapest is
   marked in words. Reasons with `reasonWords`, one per line, joined by `deskId` with `useDesks()` and `useClients()`;
   results are shown when both are loaded. The time of the check is shown. Each step has its own heading that takes
   the focus when the step opens.
   Command: `pnpm --filter @otc/web test:unit new-request`. Expected: the tests of S9, S10 and S11 pass.
 
-- [ ] **Step 5: Implement the confirmation.** Everything the case will hold, in one place, with the button that
+- [x] **Step 5: Implement the confirmation.** Everything the case will hold, in one place, with the button that
   names the act (`Create the case`). An outstanding answer offers
   `Try again`, which is safe and says so.
   Command: `pnpm --filter @otc/web test:unit draft new-request && pnpm build && pnpm test:e2e new-request`. Expected: pass.
 
-- [ ] **Step 6: Look at it.** Load `react:a11y-audit`. Screenshots of each step and state at both widths and schemes
+- [x] **Step 6: Look at it.** Load `react:a11y-audit`. Screenshots of each step and state at both widths and schemes
   in a `mktemp -d` directory; fix what looks unfinished. Command: `pnpm check`. Expected: exit 0.
 
-- [ ] **Step 7: Commit.**
+- [x] **Step 7: Commit.**
 
   ```bash
   git add apps/web e2e
