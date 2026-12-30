@@ -85,6 +85,7 @@ describe('signing out tells the truth', () => {
     window.history.replaceState(null, '', '/clients');
     server.use(
       sessionOf(nora),
+      http.get('/api/clients', () => HttpResponse.json([])),
       http.delete('/api/session', () => HttpResponse.error()),
     );
     render(<App />);

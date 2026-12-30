@@ -62,9 +62,12 @@ export function failureWords(error: unknown): string {
   return 'Something went wrong on this page. Reload it and try again.';
 }
 
-const teamNames: Partial<Record<string, string>> = { 'team-north': 'North', 'team-south': 'South' };
+const teamNames = new Map([
+  ['team-north', 'North'],
+  ['team-south', 'South'],
+]);
 
 /** The API gives only the id of a team. An unknown one is shown as it is. */
 export function teamName(teamId: string): string {
-  return teamNames[teamId] ?? teamId;
+  return teamNames.get(teamId) ?? teamId;
 }
