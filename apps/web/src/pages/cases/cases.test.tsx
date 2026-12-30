@@ -84,7 +84,9 @@ beforeEach(() => server.use(sessionOf(nora), desksAre(quarry, tidewater), listOf
 async function open(address: string): Promise<void> {
   window.history.replaceState(null, '', address);
   render(<App />);
-  expect(await screen.findByRole('heading', { level: 1, name: 'Cases' })).toBeVisible();
+  // Longer than usual: the first test of the file also waits for everything to start.
+  const heading = { level: 1, name: 'Cases' };
+  expect(await screen.findByRole('heading', heading, { timeout: 3_000 })).toBeVisible();
 }
 
 const main = () => within(screen.getByRole('main'));
