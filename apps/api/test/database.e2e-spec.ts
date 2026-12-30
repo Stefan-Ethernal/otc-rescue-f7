@@ -420,13 +420,9 @@ describe('database (e2e)', () => {
         return rows[0]!.oid;
       });
 
-    for (const [databases, suite] of [
-      [own, 'api'],
-      [own, 'e2e'],
-      [other, 'api'],
-    ] as const) {
-      cleanUps.push(await databases.prepare(suite));
-    }
+    cleanUps.push(
+      ...(await Promise.all([own.prepare('api'), own.prepare('e2e'), other.prepare('api')])),
+    );
     const leftover = await oidOf((await own.create('api', 'one')).url);
     const kept = [
       await oidOf((await own.create('e2e', 'one')).url),
@@ -439,5 +435,5 @@ describe('database (e2e)', () => {
     const after = await existing();
     expect(after).not.toContain(leftover);
     expect(after).toEqual(expect.arrayContaining(kept));
-  });
+  }, 120_000); // four migrations, each in a process of its own
 });
