@@ -183,6 +183,8 @@ describe('a broken address is repaired', () => {
     });
     watch.observe(document.body, { childList: true, characterData: true, subtree: true });
     await open('/cases?status=NONE&page=-4&deskId=x');
+    expect(await main().findByText('Loading the cases…')).toBeVisible();
+    expect(main().queryByRole('button', { name: /^Save/ })).not.toBeInTheDocument();
     desks.open();
     expect(await main().findByText('12 cases, page 1 of 3')).toBeVisible();
     expect(address()).toBe('/cases');
@@ -223,6 +225,17 @@ describe('an empty list says why', () => {
     await open('/cases?q=nobody');
     expect(await main().findByText('No case matches')).toBeVisible();
     expect(main().getByRole('button', { name: 'Clear the filters' })).toBeVisible();
+  });
+
+  it('a filter that fails twice keeps the button in use', async () => {
+    await open('/cases');
+    expect(await main().findByText('12 cases, page 1 of 3')).toBeVisible();
+    server.use(http.get('/api/cases', () => refusal(500, 'INTERNAL_ERROR')));
+    await userEvent.selectOptions(status(), 'Settled');
+    const again = await main().findByRole('button', { name: 'Try again' });
+    await userEvent.click(again);
+    await waitFor(() => expect(again).toHaveTextContent('Try again'));
+    expect(again).toHaveFocus();
   });
 
   it('an error', async () => {
@@ -328,6 +341,8 @@ describe('the button counts the list it saves', () => {
     expect(main().queryByRole('button', { name: /12/ })).not.toBeInTheDocument();
     expect(main().getAllByRole('link', { name: /^case-/ })).toHaveLength(PAGE_SIZE); // the list stays
     expect(main().getByText('Loading the cases…')).toBeVisible();
+    // Its links would lead to pages of the next list, counted by the one before.
+    expect(main().getByText('Next').closest('[inert]')).not.toBeNull();
     await waitFor(() => expect(exported).toEqual(['?status=SETTLED']));
     settled.open();
     expect(await saveButton('Save 6 cases as a file')).toBeVisible();

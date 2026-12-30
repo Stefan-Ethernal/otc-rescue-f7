@@ -6,9 +6,9 @@ const BYTE_ORDER_MARK = '\uFEFF';
 /** The browser reads the file after the click, some only when the person has chosen a place for it. */
 const KEEP_MS = 60_000;
 
-/** Two files of one day differ, or the browser renames the second and the page names the first. */
+/** Two files of one day differ, or the browser renames the second and the page names the first. The day is in UTC too. */
 function withTime(fileName: string, now: Date): string {
-  const time = [now.getHours(), now.getMinutes(), now.getSeconds()]
+  const time = [now.getUTCHours(), now.getUTCMinutes(), now.getUTCSeconds()]
     .map((part) => String(part).padStart(2, '0'))
     .join('');
   return fileName.replace(/(\.csv)?$/, (ending) => `-${time}${ending}`);

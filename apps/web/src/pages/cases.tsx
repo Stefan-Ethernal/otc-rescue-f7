@@ -53,8 +53,8 @@ export default function Cases() {
   };
   // A notice goes when trying again has worked, and with it the button that has the focus.
   const focusSummary = () => summary.current?.focus();
-  const desksProblem = useProblem(desks, focusSummary);
-  const casesProblem = useProblem(cases, focusSummary);
+  const desksProblem = useProblem(desks, 'desks', focusSummary);
+  const casesProblem = useProblem(cases, listPath(list), focusSummary);
 
   return (
     <Page
@@ -118,18 +118,20 @@ function useCases(list: CaseList) {
 }
 
 /**
- * What went wrong with a query, and the way to try again. A query without data forgets its error
- * while it is being repeated; it is kept here, so that the button in use does not vanish.
+ * What went wrong with a query, and the way to try again. A query without an answer of its own
+ * forgets its error while it is being repeated; it is kept here, so that the button in use does not
+ * vanish. `asked` is what the query asks for now.
  */
-function useProblem(query: UseQueryResult, onSuccess: () => void) {
-  const [lastError, setLastError] = useState<unknown>(null);
-  const isFirstLoad = query.isFetching && query.data === undefined;
-  const error = query.error ?? (isFirstLoad ? lastError : null);
+function useProblem(query: UseQueryResult, asked: string, onSuccess: () => void) {
+  const [last, setLast] = useState<{ asked: string; error: unknown } | null>(null);
+  const isUnanswered = query.data === undefined || query.isPlaceholderData;
+  const isRepeated = query.isFetching && isUnanswered && last?.asked === asked;
+  const error = query.error ?? (isRepeated ? last.error : null);
   if (error === null) return null;
   const retry = async () => {
-    setLastError(error);
+    setLast({ asked, error });
     if (!(await query.refetch()).isSuccess) return;
-    setLastError(null);
+    setLast(null);
     onSuccess();
   };
   return { error, isRetrying: query.isFetching, onRetry: () => void retry() };

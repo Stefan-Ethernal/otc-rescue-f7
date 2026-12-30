@@ -35,7 +35,7 @@ it('the file starts with a byte order mark and has the name of the server, with 
       }),
     ),
   );
-  vi.setSystemTime(new Date(2027, 2, 10, 9, 5, 7));
+  vi.setSystemTime(new Date('2027-03-10T09:05:07Z'));
   const fileName = await saveExport('/api/cases/export');
   vi.useRealTimers();
   expect(fileName).toBe('otc-cases-2027-03-10-090507.csv');
