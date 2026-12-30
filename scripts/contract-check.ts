@@ -260,6 +260,17 @@ async function signIn(name: string): Promise<string> {
   return answer.headers.getSetCookie()[0]?.split(';')[0] ?? '';
 }
 
+const eligibleExample = {
+  deskId: 'desk-quarry',
+  deskName: 'Quarry Lane Markets',
+  feePct: '0.40',
+  feeAmount: '2400.00',
+};
+const ineligibleExample = {
+  deskId: 'desk-larkspur',
+  deskName: 'Larkspur Trading House',
+  reasons: ['NO_AGREEMENT'],
+};
 const trade = {
   clientId: 'client-03',
   side: 'BUY',
@@ -301,12 +312,18 @@ function routeChecks(nora: string, nadia: string): Record<string, RouteCheck> {
     send: (cookie) => call(`GET ${path}`, { cookie }),
   });
   /** The trader acts on her own case, the approver on hers. */
-  const action = (name: string, changes: object, json?: object): RouteCheck => ({
+  const action = (name: string, status: string, changes: object, json?: object): RouteCheck => ({
     status: 200,
     shape: wholeCase,
     send: async (cookie) => {
       const id = await createCase(nora, changes);
-      return call(`POST /api/cases/${id}/${name}`, { cookie, json });
+      const answer = await call(`POST /api/cases/${id}/${name}`, { cookie, json });
+      if (answer.status === 200) {
+        const last = listOf(get(answer.body, 'events')).at(-1);
+        same(`${name}: status`, get(answer.body, 'status'), status);
+        same(`${name}: last event`, get(last, 'type'), status);
+      }
+      return answer;
     },
   });
   return {
@@ -361,10 +378,10 @@ function routeChecks(nora: string, nadia: string): Record<string, RouteCheck> {
       shape: wholeCase,
       send: async (cookie) => call(`GET /api/cases/${await createCase(nadia)}`, { cookie }),
     },
-    'POST /api/cases/{id}/approve': action('approve', {}),
-    'POST /api/cases/{id}/reject': action('reject', {}, { reason: 'Too large.' }),
-    'POST /api/cases/{id}/settle': action('settle', SMALL, { reference: 'S-1' }),
-    'POST /api/cases/{id}/cancel': action('cancel', {}),
+    'POST /api/cases/{id}/approve': action('approve', 'APPROVED', {}),
+    'POST /api/cases/{id}/reject': action('reject', 'REJECTED', {}, { reason: 'Too large.' }),
+    'POST /api/cases/{id}/settle': action('settle', 'SETTLED', SMALL, { reference: 'S-1' }),
+    'POST /api/cases/{id}/cancel': action('cancel', 'CANCELLED', {}),
   };
 }
 
@@ -391,6 +408,14 @@ async function checkRoutes(cookies: Cookies): Promise<void> {
 
 /** Runs first: the example of the specification is the first case of a new database. */
 async function checkExamples(cookie: string): Promise<void> {
+  const { body: found } = await call('POST /api/eligibility', { cookie, json: trade });
+  const ids = (key: string) => listOf(get(found, key)).map((desk) => get(desk, 'deskId'));
+  same('the best desk of the example', listOf(get(found, 'eligible'))[0], eligibleExample);
+  same('the desks that can', ids('eligible'), ['desk-quarry', 'desk-tidewater']);
+  const larkspur = listOf(get(found, 'ineligible')).find(
+    (desk) => get(desk, 'deskId') === 'desk-larkspur',
+  );
+  same('the desk that cannot', larkspur, ineligibleExample);
   const body = newCase();
   const first = await call('POST /api/cases', { cookie, json: body });
   same('the example of a case', expectAnswer(first, 201, wholeCase), caseExample);
@@ -546,6 +571,17 @@ function run(script: string, env: NodeJS.ProcessEnv): void {
 }
 
 let server: ChildProcess | undefined;
+
+for (const [signal, code] of [
+  ['SIGINT', 130],
+  ['SIGTERM', 143],
+] as const) {
+  process.once(signal, () => {
+    server?.kill('SIGTERM');
+    psql(serverUrl, `DROP DATABASE IF EXISTS ${database} WITH (FORCE)`);
+    process.exit(code);
+  });
+}
 psql(serverUrl, `CREATE DATABASE ${database}`);
 try {
   const port = await freePort();

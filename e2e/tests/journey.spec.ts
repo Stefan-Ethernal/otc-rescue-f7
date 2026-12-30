@@ -105,21 +105,28 @@ test('an imported client can be traded', async ({ page, signIn }) => {
   await expect(page.getByRole('heading', { name: 'Case not found' })).toBeVisible();
 });
 
-test('going back before the new case has loaded leads to an empty request', async ({
-  page,
-  signIn,
-}) => {
-  let release: () => void = () => undefined;
-  const released = new Promise<void>((resolve) => (release = resolve));
-  await page.route(/\/assets\/case-[^/]+\.js$/, async (route) => {
-    await released;
-    await route.continue();
+for (const [way, leave] of [
+  ['going back', (page: Page) => page.goBack()],
+  ['asking for a new request', (page: Page) => goTo(page, 'New request')],
+] as const) {
+  test(`${way} before the new case has loaded leads to an empty request`, async ({
+    page,
+    signIn,
+  }) => {
+    let release: () => void = () => undefined;
+    const released = new Promise<void>((resolve) => (release = resolve));
+    await page.route(/\/assets\/case-[^/]+\.js$/, async (route) => {
+      await released;
+      await route.continue();
+    });
+    await signIn(page, 'user-nora');
+    await goTo(page, 'New request');
+    await requestTrade(page, 'client-03');
+    await leave(page);
+    await expect(page.getByRole('heading', { name: '1. Enter the trade' })).toBeVisible();
+    await expect(page.getByLabel('Amount')).toHaveValue('');
+    release();
+    await page.unrouteAll({ behavior: 'wait' });
+    await expect(page).toHaveURL('/cases/new');
   });
-  await signIn(page, 'user-nora');
-  await goTo(page, 'New request');
-  await requestTrade(page, 'client-03');
-  await page.goBack();
-  await expect(page.getByRole('heading', { name: '1. Enter the trade' })).toBeVisible();
-  await expect(page.getByLabel('Amount')).toHaveValue('');
-  release();
-});
+}

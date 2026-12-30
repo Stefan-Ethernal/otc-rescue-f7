@@ -110,10 +110,24 @@ test.describe('everybody sees what the product gives them', () => {
     { button: 'Cancel the case', path: 'cancel', data: {} },
   ];
 
+  const CANCEL = 'Cancel the case';
+  /** For each person and creator, what `spec/product.md` allows on a pending and on an approved case. */
   for (const [userId, creators] of [
-    ['user-nora', ['user-nora', 'user-niels']],
-    ['user-nadia', ['user-nadia', 'user-nora']],
-    ['user-adam', ['user-nora']], // an administrator creates no case
+    [
+      'user-nora',
+      [
+        ['user-nora', [CANCEL], ['Settle', CANCEL]],
+        ['user-niels', [], ['Settle']],
+      ],
+    ],
+    [
+      'user-nadia',
+      [
+        ['user-nadia', [CANCEL], ['Settle', CANCEL]],
+        ['user-nora', ['Approve', 'Reject', CANCEL], ['Settle', CANCEL]],
+      ],
+    ],
+    ['user-adam', [['user-nora', [], []]]], // an administrator creates no case
   ] as const) {
     test(`the actions offered are those the API accepts, as ${userId}`, async ({
       apiAs,
@@ -122,9 +136,13 @@ test.describe('everybody sees what the product gives them', () => {
     }) => {
       const person = await apiAs(userId);
       await signIn(page, userId);
-      for (const creatorId of creators) {
+      for (const [creatorId, onPending, onApproved] of creators) {
         const creator = await apiAs(creatorId);
-        for (const state of ['PENDING', 'APPROVED', 'SETTLED']) {
+        for (const [state, allowed] of [
+          ['PENDING', onPending],
+          ['APPROVED', onApproved],
+          ['SETTLED', []],
+        ] as const) {
           const newCase = async (): Promise<string> => {
             const amount = state === 'PENDING' ? PENDING_AMOUNT : APPROVED_AMOUNT;
             const id = await createCase(creator, 'client-03', amount);
@@ -142,7 +160,8 @@ test.describe('everybody sees what the product gives them', () => {
           await page.goto(`/cases/${await newCase()}`);
           await expect(page.getByRole('list', { name: 'History' }), where).toBeVisible();
           const offered = await main(page).getByRole('button').allInnerTexts();
-          expect(offered.toSorted(), where).toEqual(accepted.toSorted());
+          expect(new Set(accepted), `accepted: ${where}`).toEqual(new Set(allowed));
+          expect(new Set(offered), `offered: ${where}`).toEqual(new Set(allowed));
         }
       }
     });

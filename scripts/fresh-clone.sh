@@ -51,7 +51,14 @@ run_step() {
   in_clone "$@" >>"$work/output" 2>&1 || fail "'$*' failed"
 }
 
+# How often the server of the clone has said that it listens.
+count_starts() { grep --count 'Listening on port 3000' "$work/output" || true; }
+
 start_server() {
+  # Somebody may have taken it since the first look, and the requests below must not reach them.
+  if port_is_taken; then fail 'port 3000 is taken'; fi
+  local starts
+  starts=$(count_starts)
   set -m # gives the server a process group of its own
   in_clone pnpm start >>"$work/output" 2>&1 &
   server=$!
@@ -61,6 +68,7 @@ start_server() {
     ((SECONDS < 2 * LIMIT_SECONDS)) || fail 'the server does not answer'
     sleep 0.2
   done
+  (($(count_starts) > starts)) || fail 'another server answers on port 3000'
 }
 
 api() { curl --silent --show-error --fail --cookie "$work/cookies" --cookie-jar "$work/cookies" "$@"; }

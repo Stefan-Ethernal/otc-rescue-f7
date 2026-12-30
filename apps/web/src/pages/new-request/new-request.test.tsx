@@ -299,7 +299,7 @@ describe('the desk says until when it takes trades', () => {
     await openPage();
     await enterTrade();
     await press('Find a desk');
-    expect(await screen.findByText('Takes trades until 17:00, Berlin time')).toBeVisible();
+    expect(await screen.findByText('Takes trades before 17:00, Berlin time')).toBeVisible();
     await press('Choose Quarry Lane Markets');
     expect(screen.getByText('until 17:00, Berlin time')).toBeVisible();
     expect(screen.getByText(new RegExp(deadline))).toBeVisible();

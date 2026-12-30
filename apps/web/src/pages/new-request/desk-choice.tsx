@@ -113,7 +113,7 @@ function Answer({ data: { eligible, ineligible }, trade, client, desks, onChoose
   const lowestFee = eligible.length > 1 ? eligible[0]?.feeAmount : undefined;
   const cutoffOf = (deskId: string) => {
     const desk = desks.find(({ id }) => id === deskId);
-    return desk && `Takes trades until ${cutoffWords(desk)}`;
+    return desk && `Takes trades before ${cutoffWords(desk)}`;
   };
   return (
     <>

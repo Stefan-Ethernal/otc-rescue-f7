@@ -75,7 +75,10 @@ function rowsOf(matrix: string): Row[] {
 
 const tests = TEST_FILES.flatMap((pattern) => globSync(pattern, { cwd: root }))
   .map(read)
-  .join('\n');
+  .join('\n')
+  .replaceAll(/^\s*\/\/.*$/gm, '');
+/** A test that does not run proves nothing. */
+const idleTests = tests.match(/\.(?:skip|only|fixme|todo|fails)\(/g) ?? [];
 const commands = new Set(
   [...read('package.json').matchAll(/^ {4}"([\w:]+)": /gm)].map(([, name]) => `pnpm ${name}`),
 );
@@ -85,14 +88,16 @@ function exists(proof: string): boolean {
   const command = /^`(pnpm [\w:]+)`$/.exec(proof)?.[1];
   if (command !== undefined) return commands.has(command);
   const title = RegExp.escape(proof.replaceAll("'", String.raw`\'`));
-  return new RegExp(String.raw`\(\s*(['"\x60])(?:${title}|${RegExp.escape(proof)})\1,`).test(tests);
+  return new RegExp(
+    String.raw`(?:\b(?:test|it|describe)|\))(?:\.describe)?\(\s*(['"\x60])(?:${title}|${RegExp.escape(proof)})\1,`,
+  ).test(tests);
 }
 
 const parts = SPEC_FILES.flatMap((path) => partsOf(read(path)));
 
 function problemsOf(rows: readonly Row[]): string[] {
   const quoted = new Set<string>();
-  const problems: string[] = [];
+  const problems = idleTests.map((call) => `a test is marked ${call}…)`);
   for (const { line, quotes, proofs } of rows) {
     if (quotes.length === 0) problems.push(`line ${line}: quotes nothing`);
     if (proofs.length === 0) problems.push(`line ${line}: has no proof`);

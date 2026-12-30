@@ -435,7 +435,7 @@ function Created({ c }: { c: Case }) {
   return (
     <Notice kind="success" title="The case is created">
       {c.status === 'PENDING'
-        ? `Its number is ${c.id}. An approver of team ${teamName(c.teamId)} has to decide on it now.`
+        ? `Its number is ${c.id}. An approver of team ${teamName(c.teamId)} has to decide on it now. No message is sent, so tell them if it is urgent.`
         : `Its number is ${c.id}. No approval was needed: the trade can go ahead.`}
     </Notice>
   );
@@ -531,7 +531,7 @@ function standingOf(c: Case, user: User): { headline: string; detail: ReactNode 
     case 'APPROVED': {
       const approval = c.events.find(({ type }) => type === 'APPROVED');
       return {
-        headline: `Next: the trade is done at ${c.deskName}, then settled here`,
+        headline: `Next: your team makes the trade at ${c.deskName}, then records the settlement here`,
         detail: `${approval ? `${approval.by.name} approved it.` : `No approval was needed, because the amount is not above ${limit}.`} Once there is a reference of the settlement, any trader or approver of ${team} can settle the case.`,
       };
     }
