@@ -253,7 +253,8 @@ it('the fields follow the address', async () => {
     expect(await main().findByText('6 cases match, page 1 of 2')).toBeVisible();
     expect(search()).toHaveValue('alder');
     expect(status()).toHaveDisplayValue('Waiting for approval');
-    expect(deskChoice()).toHaveDisplayValue('Quarry Lane Markets');
+    // The desks may arrive after the cases.
+    await waitFor(() => expect(deskChoice()).toHaveDisplayValue('Quarry Lane Markets'));
   };
   const expectEverything = async () => {
     expect(await main().findByText('12 cases, page 1 of 3')).toBeVisible();
