@@ -4,6 +4,7 @@ const inCi = process.env['CI'] !== undefined;
 
 export default defineConfig({
   testDir: 'tests',
+  globalSetup: './support/global-setup.ts',
   fullyParallel: true,
   workers: 2,
   forbidOnly: inCi,

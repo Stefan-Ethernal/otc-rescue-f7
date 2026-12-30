@@ -1,10 +1,18 @@
-import { test as base } from '@playwright/test';
+import { type APIRequestContext, expect, type Page, test as base } from '@playwright/test';
 import { type ChildProcess, spawn } from 'node:child_process';
 import { once } from 'node:events';
+import { readFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { join } from 'node:path';
+import { createDb, type Db } from '../../apps/api/src/db/db.js';
+import { parseSeed, SEED_FILE } from '../../apps/api/src/db/seed-file.js';
+import { seedDatabase } from '../../apps/api/src/db/seed.js';
+import { createTestDatabase } from '../../apps/api/test/support/test-database.js';
 
-export { expect } from '@playwright/test';
+export { expect };
+
+/** A Wednesday on which every desk is open. */
+export const TEST_TIME = '2027-03-10T09:00:00Z';
 
 export const repositoryRoot = join(import.meta.dirname, '../..');
 
@@ -42,11 +50,19 @@ async function isHealthy(url: string): Promise<boolean> {
   }
 }
 
-/** Starts the built application (`pnpm build` first) on a free port and waits until it answers. */
-export async function startServer(cwd: string = repositoryRoot): Promise<Server> {
+export interface ServerOptions {
+  readonly databaseUrl: string;
+  readonly cwd?: string;
+}
+
+/**
+ * Starts the built application (`pnpm build` first) with the test clock on a free port and waits
+ * until it answers.
+ */
+export async function startServer(options: ServerOptions): Promise<Server> {
   for (let attempt = 1; ; attempt += 1) {
     try {
-      return await startOnce(cwd);
+      return await startOnce(options);
     } catch (error) {
       // Another process can take the free port before the server does.
       const isPortTaken = error instanceof Error && error.message.includes('EADDRINUSE');
@@ -55,14 +71,15 @@ export async function startServer(cwd: string = repositoryRoot): Promise<Server>
   }
 }
 
-async function startOnce(cwd: string): Promise<Server> {
+async function startOnce({ databaseUrl, cwd = repositoryRoot }: ServerOptions): Promise<Server> {
   const port = await freePort();
   const url = `http://localhost:${port}`;
   const child = spawn(process.execPath, [join(repositoryRoot, 'apps/api/dist/main.js')], {
     cwd,
-    env: { ...process.env, PORT: String(port) },
+    env: { ...process.env, DATABASE_URL: databaseUrl, TEST_CLOCK: '1', PORT: String(port) },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
+  const closed = once(child, 'close');
   let output = '';
   const collect = (chunk: Buffer): void => {
     output += chunk.toString();
@@ -71,11 +88,9 @@ async function startOnce(cwd: string): Promise<Server> {
   child.stderr.on('data', collect);
 
   const stop = async (): Promise<void> => {
-    if (!isRunning(child)) return;
-    const closed = once(child, 'close');
-    child.kill('SIGTERM');
+    if (isRunning(child)) child.kill('SIGTERM');
     const force = setTimeout(() => child.kill('SIGKILL'), STOP_LIMIT_MS);
-    await closed;
+    await closed; // also after the end of the process: its last output may still be on the way
     clearTimeout(force);
   };
 
@@ -91,22 +106,71 @@ async function startOnce(cwd: string): Promise<Server> {
   return { url, output: () => output, stop };
 }
 
+const people = parseSeed(readFileSync(SEED_FILE, 'utf8')).users;
+
+function personOf(userId: string) {
+  const person = people.find(({ id }) => id === userId);
+  if (!person) throw new Error(`The seed has no ${userId}`);
+  return person;
+}
+
+/** Signs in through the screen. Whoever is signed in on this browser has to sign out first. */
+async function signIn(page: Page, userId: string): Promise<void> {
+  const { name, email, password } = personOf(userId);
+  const form = page.getByRole('button', { name: 'Sign in' });
+  // A page that leads to signing in by itself is left alone: it knows where to go afterwards.
+  if (!(await form.isVisible())) await page.goto('/sign-in');
+  await page.getByLabel('E-mail address').fill(email);
+  await page.getByLabel('Password').fill(password);
+  await form.click();
+  await expect(page.getByRole('banner').getByText(name)).toBeVisible();
+}
+
+interface WorkerDatabase {
+  readonly url: string;
+  readonly db: Db;
+}
+
 interface TestFixtures {
+  signIn: typeof signIn;
+  /** Requests of a person of the seed, at the time that `asOf` has set last. */
+  apiAs: (userId: string) => Promise<APIRequestContext>;
+  /** Restores the seed, which also ends every session. */
+  resetData: () => Promise<void>;
+  /**
+   * Sets the time of the browser's requests, and of each `apiAs` that comes after it, for the rest
+   * of the test. It starts as `TEST_TIME`.
+   */
+  asOf: (time: string) => Promise<void>;
+  testTime: { value: string };
   /** Prints what the server wrote during a failed test. */
   serverOutput: void;
 }
 
 interface WorkerFixtures {
-  /** One server per worker, so that parallel tests never share one. */
+  /** A seeded database per worker, so that parallel tests never share one. */
+  database: WorkerDatabase;
+  /** One server per worker, on its database. */
   server: Server;
 }
 
 export const test = base.extend<TestFixtures, WorkerFixtures>({
-  server: [
+  database: [
     // Playwright reads the first parameter's names, so it has to be a pattern, even an empty one.
     // oxlint-disable-next-line no-empty-pattern -- see above
-    async ({}, use) => {
-      const server = await startServer();
+    async ({}, use, workerInfo) => {
+      const database = await createTestDatabase('e2e', `worker_${workerInfo.workerIndex}`);
+      const db = createDb(database.url, 2);
+      await seedDatabase(db);
+      await use({ url: database.url, db });
+      await db.close();
+      await database.drop();
+    },
+    { scope: 'worker' },
+  ],
+  server: [
+    async ({ database }, use) => {
+      const server = await startServer({ databaseUrl: database.url });
       await use(server);
       await server.stop();
     },
@@ -114,6 +178,39 @@ export const test = base.extend<TestFixtures, WorkerFixtures>({
   ],
   baseURL: async ({ server }, use) => {
     await use(server.url);
+  },
+  extraHTTPHeaders: { 'X-As-Of': TEST_TIME },
+  // oxlint-disable-next-line no-empty-pattern -- see `database`
+  testTime: async ({}, use) => {
+    await use({ value: TEST_TIME });
+  },
+  asOf: async ({ context, testTime }, use) => {
+    await use(async (time) => {
+      testTime.value = time;
+      await context.setExtraHTTPHeaders({ 'X-As-Of': time });
+    });
+  },
+  // oxlint-disable-next-line no-empty-pattern -- see `database`
+  signIn: async ({}, use) => {
+    await use(signIn);
+  },
+  apiAs: async ({ baseURL, playwright, testTime }, use) => {
+    const contexts: APIRequestContext[] = [];
+    await use(async (userId) => {
+      const context = await playwright.request.newContext({
+        baseURL: baseURL!,
+        extraHTTPHeaders: { 'X-As-Of': testTime.value },
+      });
+      contexts.push(context);
+      const { email, password } = personOf(userId);
+      const answer = await context.post('/api/session', { data: { email, password } });
+      expect(answer.status(), `signing ${userId} in`).toBe(200);
+      return context;
+    });
+    await Promise.all(contexts.map((context) => context.dispose()));
+  },
+  resetData: async ({ database }, use) => {
+    await use(() => seedDatabase(database.db));
   },
   serverOutput: [
     async ({ server }, use, testInfo) => {
