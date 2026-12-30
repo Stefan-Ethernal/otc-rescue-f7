@@ -17,3 +17,4 @@
 - For task 04: limit the length of `email` and `password` in the sign-in body before hashing and storing (a long address does not fit the index of `sign_in_attempt` and would end as a 500), with a negative test. Why: security review finding 1. Approved by: main session.
 - For task 15: `REPORT.md` names as known gaps that the seed's passwords are public and that one database role migrates and serves. Why: security review findings 2 and 3. Approved by: main session.
 - Decided (class 4): S16 waits up to 5 s for the count of connections to return to zero. Evidence: PostgreSQL can list a closed connection for a moment longer. Undo: assert once after the close.
+- For task 04: in `apps/api/test/database.e2e-spec.ts`, S16 counts only `backend_type = 'client backend'` in `pg_stat_activity`, because an autovacuum worker would be counted too; this file is then in its Touches. Why: review finding 3 of task 02. Approved by: main session.
