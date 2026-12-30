@@ -1,9 +1,13 @@
 import type { User } from '@otc/contract';
-import { render, screen, within } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw/http';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { BrowserRouter, Link, Route, Routes, useLocation } from 'react-router';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from './app';
+import { Frame, SessionGate } from './frame';
+import { SessionProvider } from './lib/session';
+import { Page } from './ui/page';
 import { adam, nadia, nora, notSignedIn, refusal, sessionOf, startTestServer } from './test-server';
 
 const server = startTestServer();
@@ -14,7 +18,7 @@ describe('each role sees its own navigation', () => {
   it.each<[User, string, string[]]>([
     [nora, 'Trader, North', ['Cases', 'New request', 'Clients']],
     [nadia, 'Approver, North', ['Cases', 'New request', 'Clients', 'Approvals']],
-    [adam, 'Administrator, both teams', ['Cases', 'Clients', 'Import']],
+    [adam, 'Administrator, both teams', ['Cases', 'Clients', 'Import clients']],
   ])('$name', async (person, role, places) => {
     server.use(sessionOf(person));
     render(<App />);
@@ -35,21 +39,88 @@ describe('signing out tells the truth', () => {
     render(<App />);
     await userEvent.click(await screen.findByRole('button', { name: 'Sign out' }));
     expect(await screen.findByRole('heading', { name: 'Sign in' })).toBeVisible();
-    expect(screen.getByText('You are signed out.')).toBeVisible();
+    expect(within(screen.getByRole('main')).getByText('You are signed out.')).toBeVisible();
+    await waitFor(() =>
+      expect(screen.getByRole('status')).toHaveTextContent('You are signed out.'),
+    );
   });
 
   it.each([
-    ['no answer', () => HttpResponse.error()],
-    ['a failure', () => refusal(500, 'INTERNAL_ERROR')],
-  ])('after %s she is still signed in and can try again', async (_name, answer) => {
+    ['no answer', () => HttpResponse.error(), 'Signing out was not confirmed'],
+    ['a failure', () => refusal(500, 'INTERNAL_ERROR'), 'You are still signed in'],
+  ])('after %s she is told so and can try again', async (_name, answer, title) => {
     server.use(sessionOf(nora), http.delete('/api/session', answer));
     render(<App />);
     await userEvent.click(await screen.findByRole('button', { name: 'Sign out' }));
-    expect(await screen.findByRole('alert')).toHaveTextContent('You are still signed in');
+    expect(await screen.findByRole('alert')).toHaveTextContent(title);
     expect(screen.getByText('Nora Lind')).toBeVisible();
 
     server.use(http.delete('/api/session', () => new HttpResponse(null, { status: 204 })));
     await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
     expect(await screen.findByRole('heading', { name: 'Sign in' })).toBeVisible();
   });
+
+  it('a sign-out that arrived without an answer still counts as one', async () => {
+    window.history.replaceState(null, '', '/clients');
+    server.use(
+      sessionOf(nora),
+      http.delete('/api/session', () => HttpResponse.error()),
+    );
+    render(<App />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Sign out' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Do not leave this computer before it says “You are signed out.”',
+    );
+
+    server.use(sessionOf(null));
+    window.dispatchEvent(new Event('focus'));
+    expect(await screen.findByRole('heading', { name: 'Sign in' })).toBeVisible();
+    expect(within(screen.getByRole('main')).getByText('You are signed out.')).toBeVisible();
+    expect(window.location.search).toBe('');
+  });
+});
+
+/** A page that breaks at `?broken`. */
+function Fragile() {
+  if (useLocation().search === '?broken') throw new Error('broken on purpose');
+  return <Page title="It works" />;
+}
+
+describe('a page that broke recovers on navigation', () => {
+  it.each(['/fragile?whole', '/other'])('to %s', async (target) => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined); // React reports the error
+    window.history.replaceState(null, '', '/fragile?broken');
+    server.use(sessionOf(nora));
+    render(
+      <BrowserRouter>
+        <Link to={target}>Go on</Link>
+        <SessionProvider>
+          <Routes>
+            <Route element={<SessionGate />}>
+              <Route element={<Frame />}>
+                <Route path="*" element={<Fragile />} />
+              </Route>
+            </Route>
+          </Routes>
+        </SessionProvider>
+      </BrowserRouter>,
+    );
+    expect(
+      await screen.findByRole('heading', { name: 'This page has stopped working' }),
+    ).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Reload the page' })).toBeVisible();
+    await userEvent.click(screen.getByRole('link', { name: 'Go on' }));
+    expect(await screen.findByRole('heading', { name: 'It works' })).toBeVisible();
+  });
+});
+
+it('an address without a page tells each role which cases there are', async () => {
+  window.history.replaceState(null, '', '/nothing');
+  server.use(sessionOf(nora));
+  const { unmount } = render(<App />);
+  expect(await screen.findByText(/The cases of your team are in the list/)).toBeVisible();
+  unmount();
+  server.use(sessionOf(adam));
+  render(<App />);
+  expect(await screen.findByText(/Every case is in the list/)).toBeVisible();
 });

@@ -3,7 +3,7 @@ import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw/http';
 import { BrowserRouter, Link, Route, Routes, useLocation } from 'react-router';
-import { beforeEach, expect, it } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { Frame, SessionGate } from '../frame';
 import { nora, notSignedIn, refusal, sami, sessionOf, startTestServer } from '../test-server';
 import { useClients, useDesks } from './queries';
@@ -30,6 +30,7 @@ function Probe() {
     <>
       <p>{desks.isPending ? 'desks pending' : 'desks settled'}</p>
       <p>{clients.data?.map(({ name }) => name).join() ?? 'no clients yet'}</p>
+      <Link to="/probe?x=2">Narrow</Link>
       <Link to="/other">Elsewhere</Link>
     </>
   );
@@ -73,6 +74,8 @@ function renderProbe(): void {
     </BrowserRouter>,
   );
 }
+
+afterEach(() => vi.useRealTimers());
 
 beforeEach(() => {
   window.history.replaceState(null, '', '/probe?x=1');
@@ -164,4 +167,30 @@ it('a refusal is not asked for again', async () => {
   renderProbe();
   expect(await screen.findByText('desks settled')).toBeVisible();
   expect(asked).toBe(1);
+});
+
+it('an unattended page signs itself out', async () => {
+  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+  vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+  server.use(sessionOf(nora));
+  renderProbe();
+  expect(await screen.findByText('Alder')).toBeVisible();
+
+  server.use(sessionOf(null));
+  await act(() => vi.advanceTimersByTimeAsync(60_000));
+  expect(await screen.findByText('at /sign-in?returnTo=%2Fprobe%3Fx%3D1')).toBeVisible();
+  expect(screen.queryByText('Alder')).not.toBeInTheDocument();
+});
+
+it('the session is asked for on a new path, not on a new query', async () => {
+  server.use(sessionOf(nora));
+  // Counted here, not at the server, which a last request of another test may still reach.
+  const fetch = vi.spyOn(globalThis, 'fetch');
+  const asked = () => fetch.mock.calls.filter(([path]) => path === '/api/session').length;
+  renderProbe();
+  await userEvent.click(await screen.findByRole('link', { name: 'Narrow' }));
+  expect(visited.at(-1)).toBe('/probe?x=2');
+  expect(asked()).toBe(1);
+  await userEvent.click(screen.getByRole('link', { name: 'Elsewhere' }));
+  await waitFor(() => expect(asked()).toBe(2));
 });

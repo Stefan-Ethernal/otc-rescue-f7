@@ -6,15 +6,17 @@ import { clientsShape, desksShape } from './shapes';
 const MAX_REPEATS = 2;
 
 /**
- * What one person has loaded. Reading is repeated only when no answer came. A change is never
- * repeated by itself, nor held back until the network returns: the person decides.
+ * What one person has loaded. Reading is repeated only when the connection failed; after a request that
+ * hung, the person has waited long enough. A change is never repeated by itself, nor held back until
+ * the network returns: the person decides.
  */
 export function createQueryClient(): QueryClient {
   return new QueryClient({
     defaultOptions: {
       queries: {
         networkMode: 'always',
-        retry: (repeats, error) => error instanceof NetworkFailure && repeats < MAX_REPEATS,
+        retry: (repeats, error) =>
+          error instanceof NetworkFailure && !error.timedOut && repeats < MAX_REPEATS,
       },
       mutations: { networkMode: 'always', retry: false },
     },

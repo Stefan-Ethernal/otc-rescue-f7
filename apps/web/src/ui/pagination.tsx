@@ -9,6 +9,7 @@ export interface PaginationProps {
   hrefOf: (page: number) => string;
 }
 
+/** Give `page` to the `Page` around it as its `focusKey` too, so that turning leads to the top. */
 export function Pagination({ page, pageSize, total, hrefOf }: PaginationProps) {
   if (total === 0) return null;
   const last = Math.ceil(total / pageSize);

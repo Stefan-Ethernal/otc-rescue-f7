@@ -52,8 +52,19 @@ test('the page works over plain HTTP and is never stale', async ({ page, request
   page.on('console', (message) => {
     if (message.type() === 'error') problems.push(message.text());
   });
-  await page.reload();
-  await expect(page.getByRole('heading', { level: 1, name: 'Cases' })).toBeVisible();
+  await page.addInitScript(() => {
+    document.addEventListener('securitypolicyviolation', ({ violatedDirective, blockedURI }) =>
+      console.error(`${violatedDirective} forbids ${blockedURI}`),
+    );
+  });
+  for (const [path, title] of [
+    ['/cases', 'Cases'],
+    ['/cases/new', 'New request'],
+    ['/clients', 'Clients'],
+  ] as const) {
+    await page.goto(path);
+    await expect(page.getByRole('heading', { level: 1, name: title })).toBeVisible();
+  }
   expect(problems).toEqual([]);
 
   const headers = (await request.get('/')).headers();

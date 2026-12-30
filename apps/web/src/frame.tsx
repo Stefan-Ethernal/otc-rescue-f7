@@ -1,11 +1,12 @@
 import type { Role, User } from '@otc/contract';
 import { Component, type ReactNode, Suspense, useState } from 'react';
 import { Link, Navigate, Outlet, useLocation } from 'react-router';
+import { NetworkFailure } from './lib/api';
 import { signInAddress } from './lib/return-to';
 import { SignedIn, useSession, useSessionState } from './lib/session';
 import { failureWords, roleWords, teamName } from './lib/words';
 import { Button } from './ui/button';
-import { Notice } from './ui/notice';
+import { Announcer, Notice } from './ui/notice';
 import { Page } from './ui/page';
 import { Skeleton } from './ui/skeleton';
 
@@ -37,7 +38,12 @@ const places: readonly Place[] = [
     icon: 'M5 20V5h9v15M14 10h5v10M3 20h18M8 9h3M8 13h3',
   },
   { to: '/approvals', label: 'Approvals', roles: ['APPROVER'], icon: 'm5 12.5 4.5 4.5L19 7.5' },
-  { to: '/import', label: 'Import', roles: ['ADMIN'], icon: 'M12 16V4M7 9l5-5 5 5M4 20h16' },
+  {
+    to: '/import',
+    label: 'Import clients',
+    roles: ['ADMIN'],
+    icon: 'M12 16V4M7 9l5-5 5 5M4 20h16',
+  },
 ];
 
 /** The place of the navigation that an address belongs to: a case belongs to the cases. */
@@ -46,8 +52,17 @@ function placeOf(pathname: string): string | undefined {
   return places.findLast(isInside)?.to;
 }
 
-/** Shows nothing before it is known whether somebody is signed in. */
+/** Around every page, so that its live region outlasts them, also on the way out to signing in. */
 export function SessionGate() {
+  return (
+    <Announcer>
+      <KnownSession />
+    </Announcer>
+  );
+}
+
+/** Shows nothing before it is known whether somebody is signed in. */
+function KnownSession() {
   const state = useSessionState();
   if (state.status === 'asking')
     return (
@@ -103,8 +118,8 @@ export function Frame() {
         className="mx-auto max-w-6xl px-4 pt-6 pb-32 sm:px-6 lg:pt-10 lg:pb-16"
       >
         <Suspense fallback={<Skeleton label="Loading the page" />}>
-          <ErrorBoundary key={pathname}>
-            <Outlet />
+          <ErrorBoundary>
+            <Outlet key={pathname} />
           </ErrorBoundary>
         </Suspense>
       </main>
@@ -143,9 +158,11 @@ function Header() {
     }
   };
 
+  // Without an answer nobody knows whether the session is over.
+  const isUnconfirmed = failure instanceof NetworkFailure;
   return (
     <header className="border-b border-line bg-surface">
-      <div className="mx-auto flex h-16 max-w-6xl items-center gap-3 px-4 sm:px-6 lg:gap-8">
+      <div className="mx-auto flex min-h-16 max-w-6xl items-center gap-3 px-4 py-2 sm:px-6 lg:gap-8">
         <Link to="/cases" className="flex shrink-0 items-center gap-2.5 rounded-lg font-semibold">
           <img src="/favicon.svg" alt="" className="size-9" />
           <span className="max-sm:sr-only">OTC Rescue</span>
@@ -166,7 +183,7 @@ function Header() {
         <div className="mx-auto max-w-6xl px-4 pb-4 sm:px-6">
           <Notice
             kind="danger"
-            title="You are still signed in"
+            title={isUnconfirmed ? 'Signing out was not confirmed' : 'You are still signed in'}
             action={
               <Button kind="secondary" onClick={() => void leave()}>
                 Try again
@@ -174,6 +191,7 @@ function Header() {
             }
           >
             {failureWords(failure)}
+            {isUnconfirmed && ' Do not leave this computer before it says “You are signed out.”'}
           </Notice>
         </div>
       )}
@@ -186,7 +204,7 @@ function Person({ user }: { user: User }) {
   return (
     <div className="min-w-0 flex-1 text-sm leading-tight sm:text-right">
       <p className="truncate font-medium">{user.name}</p>
-      <p className="mt-0.5 truncate text-quiet">{`${roleWords[user.role]}, ${team}`}</p>
+      <p className="mt-0.5 text-quiet">{`${roleWords[user.role]}, ${team}`}</p>
     </div>
   );
 }
@@ -208,8 +226,11 @@ function Navigation({ role }: { role: Role }) {
               <Link
                 to={to}
                 aria-current={to === current ? (to === pathname ? 'page' : 'true') : undefined}
-                className="flex items-center justify-center gap-1 rounded-lg font-medium text-quiet hover:text-text aria-[current]:text-accent max-lg:min-h-16 max-lg:flex-col max-lg:text-xs lg:min-h-10 lg:px-3 lg:aria-[current]:bg-accent-soft"
+                className="relative flex items-center justify-center gap-1 rounded-lg font-medium text-quiet hover:text-text aria-[current]:text-accent max-lg:min-h-16 max-lg:flex-col max-lg:text-xs lg:min-h-10 lg:px-3 lg:aria-[current]:bg-accent-soft"
               >
+                {to === current && (
+                  <span className="absolute inset-x-3 top-0 border-t-4 border-accent lg:hidden" />
+                )}
                 <svg
                   aria-hidden="true"
                   viewBox="0 0 24 24"
@@ -228,12 +249,28 @@ function Navigation({ role }: { role: Role }) {
   );
 }
 
-/** Keeps a mistake in one page from emptying the screen. A new `key` gives the next page a chance. */
-export class ErrorBoundary extends Component<{ children: ReactNode }, { hasFailed: boolean }> {
+/** Keeps a mistake in one page from emptying the screen. Each navigation gives the page a new try. */
+export function ErrorBoundary({ children }: { children: ReactNode }) {
+  const { key } = useLocation();
+  return <Boundary resetKey={key}>{children}</Boundary>;
+}
+
+interface BoundaryProps {
+  readonly resetKey: string;
+  readonly children: ReactNode;
+}
+
+class Boundary extends Component<BoundaryProps, { hasFailed: boolean }> {
   override state = { hasFailed: false };
 
   static getDerivedStateFromError(): { hasFailed: boolean } {
     return { hasFailed: true };
+  }
+
+  override componentDidUpdate(before: BoundaryProps, { hasFailed }: { hasFailed: boolean }): void {
+    // Only a failure from before the navigation: the new page may have failed in this very update.
+    // oxlint-disable-next-line react/no-did-update-set-state -- it runs once per navigation, and `getDerivedStateFromProps` would also undo a failure of the new page
+    if (hasFailed && before.resetKey !== this.props.resetKey) this.setState({ hasFailed: false });
   }
 
   override render(): ReactNode {

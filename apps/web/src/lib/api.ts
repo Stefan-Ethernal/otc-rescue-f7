@@ -13,8 +13,9 @@ export interface ApiInit {
 }
 
 /**
- * The API refused. Or its answer could not be read, with the code `UNREADABLE_ANSWER`, or the file to
- * send could not, with `UNREADABLE_FILE` and the status 0.
+ * The API answered with an error. Or its answer could not be read, with the code `UNREADABLE_ANSWER`:
+ * the status is then perhaps that of a proxy, and proves nothing about what the API did. Or the file
+ * to send could not be read, with `UNREADABLE_FILE` and the status 0.
  */
 export class ApiFailure extends Error {
   override readonly name = 'ApiFailure';
@@ -34,10 +35,23 @@ export class ApiFailure extends Error {
 /** No answer came. Whether the request arrived is unknown. */
 export class NetworkFailure extends Error {
   override readonly name = 'NetworkFailure';
+  /** The connection was there, but the time for an answer ran out. */
+  readonly timedOut: boolean;
 
   constructor(cause?: unknown) {
     super('OTC Rescue did not answer. Check your connection and try again.', { cause });
+    this.timedOut = cause instanceof DOMException && cause.name === 'TimeoutError';
   }
+}
+
+/** Whether the API itself refused, so that nothing was done. Any other failure leaves that open. */
+export function isRefusal(error: unknown): boolean {
+  return (
+    error instanceof ApiFailure &&
+    error.code !== 'UNREADABLE_ANSWER' &&
+    error.status >= 400 &&
+    error.status < 500
+  );
 }
 
 const notSignedInListeners = new Set<() => void>();

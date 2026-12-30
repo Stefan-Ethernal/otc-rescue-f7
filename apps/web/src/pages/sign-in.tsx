@@ -1,11 +1,11 @@
-import { type SubmitEvent, useRef, useState } from 'react';
+import { type Ref, type SubmitEvent, useRef, useState } from 'react';
 import { Navigate, useSearchParams } from 'react-router';
 import { ApiFailure } from '../lib/api';
-import { safeReturnTo } from '../lib/return-to';
+import { HOME, safeReturnTo, signInAddress } from '../lib/return-to';
 import { type SignedOutReason, useSignIn } from '../lib/session';
 import { failureWords } from '../lib/words';
 import { Button } from '../ui/button';
-import { Field } from '../ui/field';
+import { controlClasses, Field, FieldFrame } from '../ui/field';
 import { Notice } from '../ui/notice';
 import { usePageTitle } from '../ui/page';
 
@@ -13,7 +13,10 @@ export function SignIn() {
   const { user, reason } = useSignIn();
   const [query] = useSearchParams();
   const heading = usePageTitle('Sign in');
-  if (user) return <Navigate to={safeReturnTo(query.get('returnTo'))} replace />;
+  const returnTo = safeReturnTo(query.get('returnTo'));
+  if (user) return <Navigate to={returnTo} replace />;
+  // Someone who signed out, perhaps in another tab, does not leave the next person at their place.
+  if (reason === 'left' && query.has('returnTo')) return <Navigate to={signInAddress()} replace />;
   return (
     <div className="grid min-h-dvh max-lg:grid-rows-[auto_1fr] lg:grid-cols-[5fr_6fr]">
       <Introduction />
@@ -22,7 +25,11 @@ export function SignIn() {
           <h1 ref={heading} tabIndex={-1} className="text-3xl font-semibold tracking-tight">
             Sign in
           </h1>
-          <SignInForm reason={reason} />
+          <SignInForm notice={noticeOf(reason, returnTo)} />
+          <p className="text-sm text-quiet">
+            Forgot your password or need an account? Ask the person who looks after OTC Rescue at
+            your firm.
+          </p>
         </div>
       </main>
     </div>
@@ -78,24 +85,32 @@ function Route() {
   );
 }
 
-const reasonNotices: Record<SignedOutReason, string | null> = {
-  'not-yet': null,
-  ended: 'Your session has ended. Sign in to go on where you were.',
-  left: 'You are signed out.',
-};
+function noticeOf(reason: SignedOutReason | null, returnTo: string): string | null {
+  switch (reason) {
+    case 'ended':
+      return 'Your session has ended. Sign in to go on where you were.';
+    case 'left':
+      return 'You are signed out.';
+    case 'not-yet':
+      return returnTo === HOME ? null : 'Sign in to open the page you were sent.';
+    case null:
+      return null;
+  }
+}
 
 interface Missing {
   readonly email?: string;
   readonly password?: string;
 }
 
-function SignInForm({ reason }: { reason: SignedOutReason | null }) {
+function SignInForm({ notice }: { notice: string | null }) {
   const { signIn } = useSignIn();
   const email = useRef<HTMLInputElement>(null);
   const password = useRef<HTMLInputElement>(null);
   const [missing, setMissing] = useState<Missing>({});
   const [failure, setFailure] = useState<unknown>(null);
   const [isSending, setIsSending] = useState(false);
+  const [isPasswordShown, setIsPasswordShown] = useState(false);
 
   const submit = async (event: SubmitEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -112,6 +127,7 @@ function SignInForm({ reason }: { reason: SignedOutReason | null }) {
     }
 
     setIsSending(true);
+    setIsPasswordShown(false);
     try {
       await signIn(address, secret);
     } catch (error) {
@@ -122,7 +138,6 @@ function SignInForm({ reason }: { reason: SignedOutReason | null }) {
     }
   };
 
-  const notice = reason && reasonNotices[reason];
   return (
     <form noValidate onSubmit={(event) => void submit(event)} className="grid gap-5">
       {failure !== null ? (
@@ -139,14 +154,16 @@ function SignInForm({ reason }: { reason: SignedOutReason | null }) {
         autoCapitalize="none"
         spellCheck={false}
         error={missing.email}
+        onChange={({ target }) => {
+          if (target.value.trim() !== '') setMissing(({ email: _named, ...rest }) => rest);
+        }}
       />
-      <Field
+      <PasswordField
         ref={password}
-        label="Password"
-        type="password"
-        name="password"
-        autoComplete="current-password"
         error={missing.password}
+        isShown={isPasswordShown}
+        onToggle={() => setIsPasswordShown(!isPasswordShown)}
+        onEntered={() => setMissing(({ password: _named, ...rest }) => rest)}
       />
       <Button type="submit" busy={isSending} busyText="Signing in…" className="mt-1">
         Sign in
@@ -155,7 +172,67 @@ function SignInForm({ reason }: { reason: SignedOutReason | null }) {
   );
 }
 
+interface PasswordFieldProps {
+  ref: Ref<HTMLInputElement>;
+  error: string | undefined;
+  isShown: boolean;
+  onToggle: () => void;
+  onEntered: () => void;
+}
+
+function PasswordField({ ref, error, isShown, onToggle, onEntered }: PasswordFieldProps) {
+  return (
+    <FieldFrame label="Password" error={error}>
+      {(control) => (
+        <div className="relative">
+          <input
+            {...control}
+            ref={ref}
+            type={isShown ? 'text' : 'password'}
+            name="password"
+            autoComplete="current-password"
+            autoCapitalize="none"
+            spellCheck={false}
+            onChange={({ target }) => {
+              if (target.value !== '') onEntered();
+            }}
+            className={`${controlClasses} h-11 pr-12`}
+          />
+          <button
+            type="button"
+            title="Show password"
+            aria-pressed={isShown}
+            onClick={onToggle}
+            className="absolute inset-y-0 right-0 grid w-11 place-items-center rounded-lg text-quiet hover:text-text aria-pressed:text-accent"
+          >
+            <span className="sr-only">Show password</span>
+            <svg
+              aria-hidden="true"
+              viewBox="0 0 24 24"
+              className="size-6 fill-none stroke-current stroke-2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            >
+              <path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12Z" />
+              <circle cx="12" cy="12" r="3" />
+              {isShown && <path d="M4 20 20 4" />}
+            </svg>
+          </button>
+        </div>
+      )}
+    </FieldFrame>
+  );
+}
+
 function SignInFailure({ error }: { error: unknown }) {
+  if (error instanceof ApiFailure && error.code === 'TOO_MANY_ATTEMPTS') {
+    return (
+      <Notice kind="danger" title="This address is locked">
+        After 5 wrong passwords in a row it stays locked for 15 minutes, counted from the fifth.
+        Until then the right password is refused too.
+      </Notice>
+    );
+  }
   const isWrong = error instanceof ApiFailure && error.code === 'WRONG_CREDENTIALS';
   return (
     <Notice kind="danger" title="You are not signed in">

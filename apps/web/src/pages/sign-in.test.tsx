@@ -23,10 +23,10 @@ async function openSignIn(): Promise<void> {
 
 describe('a failed sign-in says what to do', () => {
   const wrong = 'The e-mail address or the password is wrong.';
-  const locked = 'There were too many wrong passwords. Please try again in 15 minutes.';
+  const locked = /^This address is locked.*15 minutes, counted from the fifth.*right password/;
   it.each([
     ['a wrong password', () => refusal(401, 'WRONG_CREDENTIALS', wrong), wrong],
-    ['a locked address', () => refusal(429, 'TOO_MANY_ATTEMPTS', locked), locked],
+    ['a locked address', () => refusal(429, 'TOO_MANY_ATTEMPTS'), locked],
     ['a dead network', () => HttpResponse.error(), 'Check your connection'],
   ])('%s', async (_name, answer, words) => {
     server.use(http.post('/api/session', answer));
@@ -48,9 +48,10 @@ it('an empty field is named before sending', async () => {
   expect(address()).toHaveAccessibleDescription('Enter your e-mail address.');
   expect(password()).toHaveAccessibleDescription('Enter your password.');
 
-  await userEvent.type(address(), 'nora.lind@otc.example');
+  await userEvent.type(address(), 'n');
+  expect(address()).not.toHaveAttribute('aria-invalid');
+  expect(password()).toBeInvalid();
   await userEvent.click(submit());
-  expect(address()).toBeValid();
   expect(password()).toHaveFocus();
   expect(password()).toBeInvalid();
   expect(screen.queryByRole('alert')).not.toBeInTheDocument();
@@ -78,4 +79,32 @@ it('signing in is sent once, however often the button is pressed', async () => {
   answer();
   expect(await screen.findByText('Nora Lind')).toBeVisible();
   expect(sent).toBe(1);
+});
+
+it('the password can be shown and is hidden again when it is sent', async () => {
+  server.use(http.post('/api/session', () => refusal(401, 'WRONG_CREDENTIALS')));
+  await openSignIn();
+  const show = screen.getByRole('button', { name: 'Show password' });
+  expect(password()).toHaveAttribute('type', 'password');
+  expect(show).toHaveAttribute('aria-pressed', 'false');
+  await userEvent.click(show);
+  expect(password()).toHaveAttribute('type', 'text');
+  expect(show).toHaveAttribute('aria-pressed', 'true');
+
+  await userEvent.type(address(), 'nora.lind@otc.example');
+  await userEvent.type(password(), 'nora-dema{Enter}');
+  expect(await screen.findByRole('alert')).toBeVisible();
+  expect(password()).toHaveAttribute('type', 'password');
+});
+
+it.each([
+  ['/sign-in?returnTo=%2Fcases%2Fcase-0007', true],
+  ['/sign-in?returnTo=%2Fcases', false],
+  ['/sign-in?returnTo=%2F%2Fevil.example', false],
+])('%s says whether a page is waiting', async (path, isWaiting) => {
+  window.history.replaceState(null, '', path);
+  await openSignIn();
+  const words = isWaiting ? 'Sign in to open the page you were sent.' : '';
+  expect(screen.getByRole('status').textContent).toBe(words);
+  expect(screen.getByText(/^Forgot your password or need an account\?/)).toBeVisible();
 });

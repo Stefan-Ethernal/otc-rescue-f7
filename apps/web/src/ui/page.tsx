@@ -6,12 +6,15 @@ let hasShownPage = false;
 
 /**
  * Names the document, and after a navigation moves the focus to the heading, so that a screen reader
- * says where one is. The returned reference belongs on an `h1` with `tabIndex={-1}`.
+ * says where one is. A new `focusKey` does so on the same page. The returned reference belongs on an
+ * `h1` with `tabIndex={-1}`.
  */
-export function usePageTitle(title: string): Ref<HTMLHeadingElement> {
+export function usePageTitle(title: string, focusKey?: string | number): Ref<HTMLHeadingElement> {
   const heading = useRef<HTMLHeadingElement>(null);
   // After Back the browser puts the page where it was, so the heading must not pull it up.
-  const preventScroll = useRef(useNavigationType() === 'POP');
+  const isBack = useNavigationType() === 'POP';
+  const preventScroll = useRef(isBack);
+  const lastFocusKey = useRef(focusKey);
 
   useEffect(() => {
     document.title = `${title} · OTC Rescue`;
@@ -23,6 +26,12 @@ export function usePageTitle(title: string): Ref<HTMLHeadingElement> {
     hasShownPage = true;
   }, []);
 
+  useEffect(() => {
+    if (lastFocusKey.current === focusKey) return;
+    lastFocusKey.current = focusKey;
+    heading.current?.focus({ preventScroll: isBack });
+  }, [focusKey, isBack]);
+
   return heading;
 }
 
@@ -32,12 +41,14 @@ export interface PageProps {
   lead?: ReactNode;
   /** Buttons that belong to the whole page. */
   actions?: ReactNode;
+  /** Leads back to the heading when it changes, like the number of the page of a list. */
+  focusKey?: string | number;
   children?: ReactNode;
 }
 
 /** The frame of every page: its heading, and what is below it. Show it while data loads, too. */
-export function Page({ title, lead, actions, children }: PageProps) {
-  const heading = usePageTitle(title);
+export function Page({ title, lead, actions, focusKey, children }: PageProps) {
+  const heading = usePageTitle(title, focusKey);
   return (
     <div className="grid gap-6 md:gap-8">
       <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-4">

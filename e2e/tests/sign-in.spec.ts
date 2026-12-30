@@ -68,7 +68,7 @@ test('an ended session leads back to the same place', async ({ asOf, page, signI
   await asOf('2027-03-10T17:00:00Z');
   await navigation(page).getByRole('link', { name: 'Clients' }).click();
   await expect(signInHeading(page)).toBeVisible();
-  await expect(page.getByText('Your session has ended')).toBeVisible();
+  await expect(page.getByRole('main').getByText('Your session has ended')).toBeVisible();
   await signIn(page, 'user-nora');
   await expect(page).toHaveURL('/clients');
 });
@@ -106,6 +106,43 @@ test('a tab follows the person of the session', async ({ context, page, signIn }
   await expect(page.getByRole('banner').getByText('Sami Okoye')).toBeVisible();
   await expect(navigation(page).getByRole('link', { name: 'Approvals' })).toHaveCount(0);
   await expect(page.getByText('Nadia Berg')).toHaveCount(0);
+});
+
+/** Lets the requests for the session wait, as with a server that hangs, until it is called. */
+async function holdSession(page: Page): Promise<() => void> {
+  let release: () => void = () => undefined;
+  const released = new Promise<void>((resolve) => (release = resolve));
+  await page.route('**/api/session', async (route) => {
+    if (route.request().method() === 'GET') await released;
+    await route.continue();
+  });
+  return release;
+}
+
+test('signing out reaches every tab', async ({ context, page, signIn }) => {
+  await signIn(page, 'user-nora');
+  const otherTab = await context.newPage();
+  await otherTab.goto('/clients?x=1');
+  await expect(heading(otherTab, 'Clients')).toBeVisible();
+
+  const release = await holdSession(otherTab);
+  await signOut(page);
+  await expect(otherTab.getByRole('main').getByText('You are signed out.')).toBeVisible();
+  await expect(otherTab).toHaveURL('/sign-in');
+  await expect(otherTab.getByText('Nora Lind')).toHaveCount(0);
+
+  await signIn(page, 'user-sami');
+  await expect(otherTab.getByText('Opening OTC Rescue')).toBeAttached();
+  await expect(signInHeading(otherTab)).toHaveCount(0);
+  await expect(otherTab.getByRole('banner')).toHaveCount(0);
+  release();
+  await expect(otherTab.getByRole('banner').getByText('Sami Okoye')).toBeVisible();
+  await expect(otherTab).toHaveURL('/cases');
+
+  await signOut(page);
+  await expect(signInHeading(otherTab)).toBeVisible();
+  await signIn(otherTab, 'user-nora');
+  await expect(otherTab).toHaveURL('/cases');
 });
 
 test('an address without a page leads on', async ({ page, signIn }) => {
@@ -150,10 +187,10 @@ async function expectAccessible(page: Page, where: string): Promise<void> {
 }
 
 test('sign-in and frame are accessible at both widths', async ({ page, signIn }) => {
-  test.slow(); // twelve screens, each with a whole axe run
+  test.slow(); // eighteen screens, each with a whole axe run
   for (const colorScheme of ['light', 'dark'] as const) {
     await page.emulateMedia({ colorScheme });
-    for (const width of [390, 1280]) {
+    for (const width of [320, 390, 1280]) {
       const where = `at ${width} px in ${colorScheme}`;
       await page.setViewportSize({ width, height: 844 });
       await page.goto('/sign-in');

@@ -7,18 +7,22 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from 'react';
 import { useLocation } from 'react-router';
 import { z } from 'zod';
-import { isNotSignedIn, onNotSignedIn, request } from './api';
+import { isNotSignedIn, NetworkFailure, onNotSignedIn, request } from './api';
 import { createQueryClient } from './queries';
 import { userShape } from './shapes';
 
 /** Why nobody is signed in: not yet, the session ended under a person, or they signed out. */
 export type SignedOutReason = 'not-yet' | 'ended' | 'left';
 
-type Answer = { readonly user: User } | { readonly user: null; readonly reason: SignedOutReason };
+type Answer =
+  /** `isLeaving`: they asked to sign out, and whether that arrived is unknown. */
+  | { readonly user: User; readonly isLeaving?: boolean }
+  | { readonly user: null; readonly reason: SignedOutReason };
 
 export type SessionState =
   | { readonly status: 'asking' }
@@ -43,6 +47,12 @@ const SignedInContext = createContext<{ user: User; signOut: () => Promise<void>
 const SESSION = '/api/session';
 const sessionKey = ['session'];
 
+/** A session can end by time while nobody touches the page. */
+const ASK_AGAIN_MS = 60_000;
+
+/** Tells the other tabs `signed-in` or `signed-out`, never who. */
+const TABS = 'otc-rescue-session';
+
 async function askForSession(client: QueryClient): Promise<Answer> {
   try {
     return { user: await request(SESSION, userShape) };
@@ -50,13 +60,15 @@ async function askForSession(client: QueryClient): Promise<Answer> {
     if (!isNotSignedIn(error)) throw error;
     const last = client.getQueryData<Answer>(sessionKey);
     if (!last) return { user: null, reason: 'not-yet' };
-    return last.user ? { user: null, reason: 'ended' } : last;
+    if (!last.user) return last;
+    return { user: null, reason: last.isLeaving ? 'left' : 'ended' };
   }
 }
 
 /**
  * Knows who is signed in. Tabs share one session, so it asks again whenever the answer may have
- * changed elsewhere: on navigation, when the tab gets the focus, and when a request was refused.
+ * changed elsewhere: every minute, on a new path, when the tab gets the focus, and when a request was
+ * refused. Signing in and out is told to the other tabs at once.
  */
 export function SessionProvider({ children }: { children: ReactNode }) {
   // The session has a cache of its own, because what a person loaded goes when the person does.
@@ -69,21 +81,44 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       retry: false,
       staleTime: Infinity,
       refetchOnWindowFocus: false,
+      refetchInterval: ASK_AGAIN_MS,
+      refetchIntervalInBackground: true,
     },
     client,
   );
   const ask = useCallback(() => void refetch({ cancelRefetch: false }), [refetch]);
 
-  const { key } = useLocation();
-  useEffect(ask, [ask, key]);
+  const { pathname } = useLocation();
+  useEffect(ask, [ask, pathname]);
 
   useEffect(() => onNotSignedIn(ask), [ask]);
+
+  const settle = useCallback(
+    async (answer: Answer) => {
+      // An answer that is still on its way is about the session before this one.
+      await client.cancelQueries({ queryKey: sessionKey });
+      client.setQueryData<Answer>(sessionKey, answer);
+    },
+    [client],
+  );
+  const forget = useCallback(() => void client.resetQueries({ queryKey: sessionKey }), [client]);
+
+  const otherTabs = useRef<BroadcastChannel>(null);
+  useEffect(() => {
+    const channel = new BroadcastChannel(TABS);
+    channel.onmessage = ({ data: news }: MessageEvent<unknown>) => {
+      if (news === 'signed-out') void settle({ user: null, reason: 'left' });
+      if (news === 'signed-in') forget();
+    };
+    otherTabs.current = channel;
+    return () => channel.close();
+  }, [forget, settle]);
 
   useEffect(() => {
     const onVisible = () => document.visibilityState === 'visible' && ask();
     // The browser kept the page as it was left, and it may be another person's by now.
     const onPageShow = (event: PageTransitionEvent) => {
-      if (event.persisted) void client.resetQueries({ queryKey: sessionKey });
+      if (event.persisted) forget();
     };
     window.addEventListener('focus', ask);
     window.addEventListener('pageshow', onPageShow);
@@ -93,30 +128,30 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       window.removeEventListener('pageshow', onPageShow);
       document.removeEventListener('visibilitychange', onVisible);
     };
-  }, [ask, client]);
+  }, [ask, forget]);
 
   const actions = useMemo<SessionActions>(() => {
-    const settle = async (answer: Answer) => {
-      // An answer that is still on its way is about the session before this one.
-      await client.cancelQueries({ queryKey: sessionKey });
-      client.setQueryData<Answer>(sessionKey, answer);
-    };
     return {
       state: stateOf(data, error, isFetching, ask),
       signIn: async (email, password) => {
         const json = { email, password };
         await settle({ user: await request(SESSION, userShape, { method: 'POST', json }) });
+        otherTabs.current?.postMessage('signed-in');
       },
       signOut: async () => {
         try {
           await request(SESSION, z.undefined(), { method: 'DELETE' });
         } catch (failure) {
+          if (failure instanceof NetworkFailure && data?.user) {
+            await settle({ user: data.user, isLeaving: true });
+          }
           if (!isNotSignedIn(failure)) throw failure;
         }
         await settle({ user: null, reason: 'left' });
+        otherTabs.current?.postMessage('signed-out');
       },
     };
-  }, [ask, client, data, error, isFetching]);
+  }, [ask, data, error, isFetching, settle]);
 
   return <SessionActionsContext value={actions}>{children}</SessionActionsContext>;
 }

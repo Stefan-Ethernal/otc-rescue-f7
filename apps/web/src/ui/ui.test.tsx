@@ -1,12 +1,14 @@
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter } from 'react-router';
+import { Link, MemoryRouter, useSearchParams } from 'react-router';
+import { createRef } from 'react';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { Button } from './button';
 import { Dialog } from './dialog';
 import { Facts } from './facts';
 import { Field, TextArea } from './field';
-import { Notice } from './notice';
+import { Announcer, Notice } from './notice';
+import { Page } from './page';
 import { Pagination } from './pagination';
 import { Select } from './select';
 import { StatusBadge } from './status-badge';
@@ -41,15 +43,36 @@ it('a control is tied to its label, its hint and its error', () => {
   expect(screen.getByLabelText('Side')).toHaveAccessibleDescription('Choose a side.');
 });
 
-it('a notice is announced: a problem at once, the rest when there is time', () => {
-  render(
-    <>
+it('a notice is announced: a problem at once, the rest in a region that was there before', () => {
+  const { rerender } = render(<Announcer>{null}</Announcer>);
+  const region = screen.getByRole('status');
+  expect(region).toBeEmptyDOMElement();
+
+  rerender(
+    <Announcer>
       <Notice kind="danger">It failed.</Notice>
-      <Notice kind="success">It worked.</Notice>
-    </>,
+      <Notice kind="success" title="Settled" action={<button>Undo</button>}>
+        It worked.
+      </Notice>
+    </Announcer>,
   );
   expect(screen.getByRole('alert')).toHaveTextContent('It failed.');
-  expect(screen.getByRole('status')).toHaveTextContent('It worked.');
+  expect(screen.getByRole('status')).toBe(region);
+  expect(region).toHaveTextContent(/^Settled\. It worked\.$/);
+
+  rerender(<Announcer>{null}</Announcer>);
+  expect(region).toBeEmptyDOMElement();
+});
+
+it('a notice can take the focus', () => {
+  const ref = createRef<HTMLDivElement>();
+  render(
+    <Notice kind="warning" ref={ref} tabIndex={-1}>
+      Read this first.
+    </Notice>,
+  );
+  ref.current?.focus();
+  expect(screen.getByRole('alert')).toHaveFocus();
 });
 
 it('a status is a word, not only a colour', () => {
@@ -90,6 +113,36 @@ it('the last page leads back only, and a page after it leads to the last one', (
     'href',
     '/cases?page=3',
   );
+});
+
+function List() {
+  const [query] = useSearchParams();
+  const page = Number(query.get('page') ?? 1);
+  return (
+    <Page title="Cases" focusKey={page}>
+      <Link to={`/cases?page=${page}&status=PENDING`}>Only pending</Link>
+      <Pagination page={page} pageSize={20} total={57} hrefOf={(to) => `/cases?page=${to}`} />
+    </Page>
+  );
+}
+
+it('turning the page leads to its top', async () => {
+  render(
+    <MemoryRouter initialEntries={['/cases']}>
+      <List />
+    </MemoryRouter>,
+  );
+  const heading = screen.getByRole('heading', { name: 'Cases' });
+  const filter = screen.getByRole('link', { name: 'Only pending' });
+  await userEvent.click(filter);
+  expect(filter).toHaveFocus();
+
+  const focus = vi.spyOn(heading, 'focus');
+  await userEvent.click(screen.getByRole('link', { name: 'Next page' }));
+  expect(screen.getByText('21 to 40 of 57')).toBeVisible();
+  expect(heading).toHaveFocus();
+  // jsdom has no layout: a browser scrolls to what gets the focus, unless it is told not to.
+  expect(focus).not.toHaveBeenCalledWith({ preventScroll: true });
 });
 
 beforeEach(() => {

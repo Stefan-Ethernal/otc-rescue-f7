@@ -14,6 +14,9 @@ import type {
 } from '@otc/contract';
 import { z } from 'zod';
 
+// Before the first schema: Zod would try to compile it, which the content security policy forbids.
+z.config({ jitless: true });
+
 /** What the API answers, read before anything is shown. A field too many is left out. */
 
 const role = z.enum(['TRADER', 'APPROVER', 'ADMIN']) satisfies z.ZodType<Role>;

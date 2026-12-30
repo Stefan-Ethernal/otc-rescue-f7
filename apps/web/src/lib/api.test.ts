@@ -8,6 +8,7 @@ import {
   deskReasons,
   download,
   importErrors,
+  isRefusal,
   NetworkFailure,
   onNotSignedIn,
 } from './api';
@@ -143,4 +144,20 @@ it('the details of a refusal are read, and those of another failure are empty', 
     expect(importErrors(other)).toEqual([]);
     expect(deskReasons(other)).toEqual([]);
   }
+});
+
+it('only an error of the API itself is a refusal', async () => {
+  const outcomes: [() => Response, boolean][] = [
+    [() => refusal(422, 'CONSENT_EXPIRED'), true],
+    [() => refusal(500, 'INTERNAL_ERROR'), false],
+    [() => HttpResponse.html('<title>Not found</title>', { status: 404 }), false],
+    [() => HttpResponse.json({ error: 'x' }, { status: 400 }), false],
+    [() => HttpResponse.error(), false],
+  ];
+  for (const [answer, expected] of outcomes) {
+    server.use(http.get('/api/desks', answer));
+    expect(isRefusal(await failureOf(api('/api/desks', z.unknown())))).toBe(expected);
+  }
+  expect(isRefusal(new ApiFailure(0, 'UNREADABLE_FILE', 'x'))).toBe(false);
+  expect(isRefusal('text')).toBe(false);
 });
