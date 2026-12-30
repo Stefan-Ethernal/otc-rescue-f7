@@ -3,7 +3,8 @@
 OTC Rescue saves trades that failed elsewhere: a trader finds another desk that can take the trade, and a
 case follows it until it is settled. The product is described in `spec/product.md`, the contract of its
 API in `spec/api.md` and the first data in `spec/seed.json`. `DECISIONS.md` says what those leave open and
-how it was settled.
+how it was settled. `docs/architecture.md` explains the parts, and `REPORT.md` what was verified and what is
+missing.
 
 ## Run it
 
@@ -25,6 +26,11 @@ whenever you want to start over.
 `pnpm start` builds the application, applies new migrations (the data stays) and serves the API and the user
 interface together on <http://localhost:3000>. `.env.example` lists every setting; the application reads them
 from the environment only.
+
+Before real use:
+
+- Set `COOKIE_SECURE=1` and serve the application over HTTPS. A reverse proxy has to pass on the original `Host`.
+- Start with a database that never ran with `TEST_CLOCK=1`, and never set that variable.
 
 ## Develop
 
@@ -61,11 +67,17 @@ meant. A migration cannot be undone: correct it with another one. A new table al
 ```bash
 pnpm check:fast   # lint, types and unit tests
 pnpm check        # builds, then all of that, the API tests and the browser tests
+pnpm check:acceptance   # every sentence of the specification has a proof in docs/acceptance.md
+pnpm check:contract     # a program that knows only spec/api.md calls every route
+pnpm check:clone        # the three commands of "Run it" in a fresh clone; needs port 3000 and a clean checkout
 ```
 
 The API tests create databases of their own beside the one in `DATABASE_URL`, and drop them afterwards. The
 user of `DATABASE_URL` needs the right to create databases for that, and only for running the tests; the data
 of that database is never touched.
+
+`pnpm check:contract` and `pnpm check:clone` create databases of their own in the same way. Both need `psql`, and
+`pnpm check:clone` also needs `curl`.
 
 The browser tests need Chromium once: `pnpm --filter @otc/e2e exec playwright install chromium`.
 

@@ -36,33 +36,33 @@ the clock; where a new rule, route, field or screen goes; how the schema is chan
 
 ## Steps
 
-- [ ] **Step 1: Bring the decisions up to date.** Read every `deviations/task-NN.md`; fold what shapes the product or the
+- [x] **Step 1: Bring the decisions up to date.** Read every `deviations/task-NN.md`; fold what shapes the product or the
   code into `DECISIONS.md`, correct the decisions of task 01 that turned out otherwise, and end every bullet (one
   physical line each) with
   `[folded: <heading of DECISIONS.md>]` or `[process only]`.
   Command: `grep -hE '^- ' docs/plans/stage-1/deviations/*.md | grep -vE '\[(folded: .+|process only)\]$'`.
   Expected: no output.
 
-- [ ] **Step 2: Write the architecture and refresh `README.md` and `CLAUDE.md`.** Load `core:clear-writing`. Every command in
+- [x] **Step 2: Write the architecture and refresh `README.md` and `CLAUDE.md`.** Load `core:clear-writing`. Every command in
   them is run once as written, and every path is written from the root of the repository (`.claude/ethernal.json`).
   Command: `pnpm check:fast`. Expected: exit 0.
 
-- [ ] **Step 3: Run everything once more on the merged state.** `git fetch origin && git merge origin/main`, commit, then
+- [x] **Step 3: Run everything once more on the merged state.** `git fetch origin && git merge origin/main`, commit, then
   `pnpm check && pnpm check:contract && pnpm check:clone`. Expected: exit 0; the numbers go into the report.
 
-- [ ] **Step 4: Write `REPORT.md`.** Nothing in it that did not run; what did not run is named as such. Known gaps honestly,
+- [x] **Step 4: Write `REPORT.md`.** Nothing in it that did not run; what did not run is named as such. Known gaps honestly,
   among them at least: no way to manage people or passwords, the ruleset that is not active on GitHub, no `Secure` cookie
   until `COOKIE_SECURE=1`, no limit of attempts per network address, no backup or monitoring.
   Command: `tail -n 1 REPORT.md`. Expected: `STATUS: STAGE 1 DONE`.
 
-- [ ] **Step 5: Commit.**
+- [x] **Step 5: Commit.**
 
   ```bash
   git add -A
   git commit -m "docs: add the report and the handover documents"
   ```
 
-- [ ] **Step 6: Look at `main` from outside.** After the merge, the executing session clones the GitHub address into a
+- [x] **Step 6: Look at `main` from outside (runs after it).** After the merge, the executing session clones the GitHub address into a
   `mktemp -d` directory and runs `pnpm install --frozen-lockfile && pnpm check:clone` there; `git cat-file -e` finds
   `DECISIONS.md`, `REPORT.md`, `docs/acceptance.md`, `docs/plans/stage-1/index.md` and every deviations file on
   `origin/main`; `gh pr list --state open` is empty; the `main` runs of the merge commit are green. This step is ticked
