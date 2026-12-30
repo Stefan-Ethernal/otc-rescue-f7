@@ -1,0 +1,65 @@
+const COLUMNS = ['id', 'name', 'jurisdiction', 'consentExpiresOn', 'teamId'] as const;
+
+/** The first line of every file. */
+export const HEADER = COLUMNS.join(',');
+
+/** The values of a client in the file, as they stand there. */
+export type ClientLine = Readonly<Record<(typeof COLUMNS)[number], string>>;
+
+/**
+ * Reads the clients of a file, only to show them: what is wrong is for the API to say. Gives `null` for
+ * a file that cannot be divided into clients, which the API refuses.
+ */
+export function readClientFile(bytes: ArrayBuffer | Uint8Array<ArrayBuffer>): ClientLine[] | null {
+  // The decoder removes a byte order mark.
+  const records = readRecords(new TextDecoder().decode(bytes));
+  if (records?.[0]?.join() !== HEADER) return null;
+
+  const clients = new Map<string, ClientLine>();
+  for (const [id, name, jurisdiction, consentExpiresOn, teamId, ...rest] of records.slice(1)) {
+    if (
+      id === undefined ||
+      name === undefined ||
+      jurisdiction === undefined ||
+      consentExpiresOn === undefined ||
+      teamId === undefined ||
+      rest.length > 0 ||
+      clients.has(id)
+    ) {
+      return null;
+    }
+    clients.set(id, { id, name, jurisdiction, consentExpiresOn, teamId });
+  }
+  return [...clients.values()];
+}
+
+/** The values of each line that is not blank, or `null` when a quote is out of place. */
+function readRecords(text: string): string[][] | null {
+  // A value in quotes or a plain one, and what ends it.
+  const value = /(?:"([^"]*(?:""[^"]*)*)"|([^",\n]*?))(,|\r?\n|$)/y;
+  const records: string[][] = [];
+  let fields: string[] = [];
+  while (value.lastIndex < text.length || fields.length > 0) {
+    const found = value.exec(text);
+    if (!found) return null;
+    const [whole, quoted, plain = '', end] = found;
+    const isBlankLine = fields.length === 0 && whole === end && end !== ',';
+    if (!isBlankLine) fields.push(quoted?.replaceAll('""', '"') ?? plain);
+    if (end === ',') continue;
+    if (fields.length > 0) records.push(fields);
+    fields = [];
+  }
+  return records;
+}
+
+/** Writes clients as a file to import. The byte order mark makes spreadsheets read it as UTF-8. */
+export function writeClientFile(clients: readonly ClientLine[]): string {
+  const lines = clients.map((client) =>
+    COLUMNS.map((column) => quoteIfNeeded(client[column])).join(','),
+  );
+  return `\uFEFF${[HEADER, ...lines].join('\n')}\n`;
+}
+
+function quoteIfNeeded(value: string): string {
+  return /[",\r\n]/.test(value) ? `"${value.replaceAll('"', '""')}"` : value;
+}
