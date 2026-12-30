@@ -97,5 +97,5 @@ a client's name cannot match anything.
 | S18 | negative | Given Nora exports a narrowed list, then the log has one line with `user-nora` and the number of cases, and neither `q` nor a client's name | test `an export is logged with its person and size` (red at Step 7) |
 | S19 | negative | Given a `q` of 200 and one of 201 code points, when listed and exported, then the first searches, the second answers 200 with nothing (the header line in the file) and sends no search to the database | test `a text longer than any name finds nothing` and a row in `case-list-query.spec.ts` (red at Step 7) |
 
-- [ ] **Step 7: Close both gaps.** Tests first.
+- [x] **Step 7: Close both gaps.** Tests first.
   Command: `pnpm check`. Expected: exit 0.
