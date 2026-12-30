@@ -1,10 +1,16 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import type { CasePage, CaseSummary, User } from '@otc/contract';
 import type { Db, Tx } from '../db/db.js';
 import { DbService } from '../db/db.service.js';
 import { asSpreadsheetText, toCsv } from '../domain/csv.js';
 import { toHundredths } from '../domain/money.js';
-import { type CaseFilter, type CasePageQuery, matchingCases, offsetOf } from './case-list-query.js';
+import {
+  type CaseFilter,
+  type CasePageQuery,
+  isLongerThanAnyName,
+  matchingCases,
+  offsetOf,
+} from './case-list-query.js';
 import { type StoredCase, toCaseSummary } from './case-store.js';
 
 const COLUMNS = [
@@ -25,11 +31,15 @@ const COLUMNS = [
 
 @Injectable()
 export class CaseListService {
+  private readonly logger = new Logger(CaseListService.name);
+
   constructor(private readonly database: DbService) {}
 
   /** One page of the cases that the person may see. */
-  list(query: CasePageQuery, user: User): Promise<CasePage> {
+  async list(query: CasePageQuery, user: User): Promise<CasePage> {
     const { page, pageSize } = query;
+    if (isLongerThanAnyName(query.q)) return { items: [], total: 0, page, pageSize };
+
     // One snapshot, so that a case created meanwhile cannot set the total and the page at odds.
     return this.database.db.transaction(
       async (tx) => {
@@ -60,6 +70,12 @@ export class CaseListService {
 
   /** Every case of the narrowed list, in its order, as a CSV file. */
   async export(filter: CaseFilter, user: User): Promise<string> {
+    const lines = isLongerThanAnyName(filter.q) ? [] : await this.readLines(filter, user);
+    this.logger.log(`${user.id} exported cases: ${lines.length}`);
+    return toCsv([COLUMNS, ...lines]);
+  }
+
+  private async readLines(filter: CaseFilter, user: User): Promise<string[][]> {
     const { db } = this.database;
     const rows = await matchingCases(db, user, filter)
       .with(newestFirst(db))
@@ -71,8 +87,7 @@ export class CaseListService {
           .limit(1),
       )
       .all();
-    const lines = rows.map((row) => toLine(toSummary(row), row.events[0]?.note ?? ''));
-    return toCsv([COLUMNS, ...lines]);
+    return rows.map((row) => toLine(toSummary(row), row.events[0]?.note ?? ''));
   }
 }
 

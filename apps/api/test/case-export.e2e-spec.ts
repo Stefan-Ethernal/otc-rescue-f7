@@ -1,6 +1,7 @@
+import { Logger } from '@nestjs/common';
 import type { Case } from '@otc/contract';
 import type { Response } from 'supertest';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CaseStore } from '../src/cases/case-store.js';
 import { parseCsv } from '../src/domain/csv.js';
 import { type Agent, createCase } from './support/cases.js';
@@ -156,6 +157,17 @@ describe('the export of the cases (e2e)', () => {
     ]) {
       expect(await idsOf(nora, query), `${JSON.stringify(query)}`).toEqual(all);
     }
+  });
+
+  it('an export is logged with its person and size', async () => {
+    await createCase(nora, { clientId: 'client-01' });
+    await createCases(2);
+    const methods = ['log', 'warn', 'error', 'debug', 'verbose', 'fatal'] as const;
+    const spies = methods.map((method) => vi.spyOn(Logger.prototype, method));
+
+    await download(nora, { q: 'copper' });
+    const lines = spies.flatMap((spy) => spy.mock.calls.map((call) => call.join()));
+    expect(lines).toEqual(['user-nora exported cases: 2']);
   });
 
   it('a filter that is not valid is refused', async () => {

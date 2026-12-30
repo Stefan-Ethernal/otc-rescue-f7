@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { caseFilter, casePageQuery, containing, offsetOf } from './case-list-query.js';
+import {
+  caseFilter,
+  casePageQuery,
+  containing,
+  isLongerThanAnyName,
+  offsetOf,
+} from './case-list-query.js';
 
 describe('the query of the list', () => {
   it('gives the first 20 cases when it asks for nothing', () => {
@@ -39,6 +45,16 @@ describe('containing', () => {
   it('makes every wildcard an ordinary character', () => {
     expect(containing('quay')).toBe('%quay%');
     expect(containing(String.raw`50%_Off\ Co`)).toBe(String.raw`%50\%\_Off\\ Co%`);
+  });
+});
+
+describe('isLongerThanAnyName', () => {
+  it('counts 200 characters in code points', () => {
+    expect(isLongerThanAnyName(undefined)).toBe(false);
+    for (const character of ['a', '𝔸']) {
+      expect(isLongerThanAnyName(character.repeat(200)), `${character}`).toBe(false);
+      expect(isLongerThanAnyName(character.repeat(201)), `${character}`).toBe(true);
+    }
   });
 });
 

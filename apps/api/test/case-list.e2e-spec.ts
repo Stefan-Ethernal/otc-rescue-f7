@@ -152,6 +152,29 @@ describe('the list of cases (e2e)', () => {
     }
   });
 
+  it('a text longer than any name finds nothing', async () => {
+    const longestName = '𝔸'.repeat(200);
+    await importClients({ id: 'client-34', name: longestName });
+    const { id } = await createCase(nora, { clientId: 'client-34' });
+    expect(await idsOf(nora, { q: longestName })).toEqual([id]);
+    expect((await nora.get(`${PATH}/export`).query({ q: longestName })).text).toContain(id);
+
+    const q = `${longestName}𝔸`;
+    await app.db.transaction(async (tx) => {
+      // Whoever reads the cases now waits for this lock, and the request runs into its time limit
+      await tx.execute(
+        tx.raw.sql`LOCK TABLE "case" IN ACCESS EXCLUSIVE MODE`.affectedCount().build(),
+      );
+      const page = await nora.get(PATH).query({ q, page: '2' }).timeout(5000);
+      expect([page.status, page.body]).toEqual([
+        200,
+        { items: [], total: 0, page: 2, pageSize: 20 },
+      ]);
+      const file = await nora.get(`${PATH}/export`).query({ q }).timeout(5000);
+      expect([file.status, file.text]).toEqual([200, `${CSV_HEADER}\n`]);
+    });
+  });
+
   it('a query that is not valid is refused', async () => {
     const { id } = await createCase(nora);
 

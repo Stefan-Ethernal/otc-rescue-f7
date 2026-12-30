@@ -6,6 +6,8 @@ import { queryValue } from '../http/schemas.js';
 
 const DEFAULT_PAGE_SIZE = 20;
 const LARGEST_PAGE_SIZE = 100;
+/** In code points: what an import accepts (decision D11). A case's id is shorter. */
+const LONGEST_CLIENT_NAME = 200;
 
 function wholeNumber(max: number) {
   return z
@@ -57,6 +59,11 @@ function visibleTo(on: Db | Tx, { id, role, teamId }: User) {
   if (role === 'ADMIN') return Case;
   if (teamId === null) throw new Error(`${id} has no team`);
   return Case.where({ teamId });
+}
+
+/** Whether the search can be answered without the database, because nothing can contain the text. */
+export function isLongerThanAnyName(q: string | undefined): boolean {
+  return q !== undefined && Array.from(q).length > LONGEST_CLIENT_NAME;
 }
 
 /** The pattern of `ILIKE` for a text anywhere in a value, without wildcards of its own. */
