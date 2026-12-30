@@ -84,6 +84,9 @@ test('an administrator is told who may create and approve', async ({ page, signI
 
 test('an ended session leads back to the same place', async ({ asOf, page, signIn }) => {
   await signIn(page, 'user-nora');
+  // What the first page still loads would find the session over before the click does.
+  await expect(page.getByRole('main')).toContainText(/\d+ cases?/);
+  await expect(page.getByRole('option', { name: 'Tidewater Exchange' })).toBeAttached();
   await asOf('2027-03-10T17:00:00Z');
   await navigation(page).getByRole('link', { name: 'Clients' }).click();
   await expect(signInHeading(page)).toBeVisible();

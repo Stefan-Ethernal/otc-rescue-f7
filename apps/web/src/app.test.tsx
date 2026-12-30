@@ -22,7 +22,10 @@ describe('an unreachable server is not a missing session', () => {
     expect(screen.queryByLabelText('Password')).not.toBeInTheDocument();
     expect(window.location.href).toMatch(/\/clients\?x=1$/);
 
-    server.use(sessionOf(nora));
+    server.use(
+      sessionOf(nora),
+      http.get('/api/clients', () => HttpResponse.json([])),
+    );
     await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
     expect(await screen.findByRole('heading', { level: 1, name: 'Clients' })).toBeVisible();
     expect(window.location.href).toMatch(/\/clients\?x=1$/);
