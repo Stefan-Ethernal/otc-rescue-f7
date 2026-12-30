@@ -1,0 +1,493 @@
+import { Logger } from '@nestjs/common';
+import type { Case, CaseStatus, ErrorBody, ErrorCode, IneligibilityReason } from '@otc/contract';
+import type { Response } from 'supertest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { CaseAction } from '../src/domain/case-life.js';
+import { type Agent, caseRequest, createCase } from './support/cases.js';
+import { startTestApp, type TestApp } from './support/test-app.js';
+
+const STATUSES = ['PENDING', 'APPROVED', 'REJECTED', 'SETTLED', 'CANCELLED'] as const;
+const ACTIONS = ['approve', 'reject', 'settle', 'cancel'] as const;
+const VALID_BODY = {
+  approve: undefined,
+  reject: { reason: 'Too large for this client' },
+  settle: { reference: 'SET-2027-001' },
+  cancel: { reason: 'The client changed their mind' },
+} as const satisfies Record<CaseAction, object | undefined>;
+
+const CREATED_AT = '2027-03-10T09:00:00.000Z';
+/** Quarry Lane closes at 17:00 in Berlin. */
+const AFTER_CUTOFF = '2027-03-10T16:00:00.000Z';
+const NEXT_MORNING = '2027-03-11T09:00:00.000Z';
+
+const NORA = { id: 'user-nora', name: 'Nora Lind' };
+const NOAH = { id: 'user-noah', name: 'Noah Vance' };
+const NIELS = { id: 'user-niels', name: 'Niels Aro' };
+
+describe('acting on a case (e2e)', () => {
+  let app: TestApp;
+  /** A trader, who creates the cases unless a test says otherwise. */
+  let nora: Agent;
+  /** An approver of the same team. */
+  let noah: Agent;
+
+  beforeAll(async () => {
+    app = await startTestApp();
+  });
+  beforeEach(async () => {
+    await app.reset();
+    nora = await app.as('user-nora');
+    noah = await app.as('user-noah');
+  });
+  afterAll(() => app?.close());
+
+  async function act(
+    agent: Agent,
+    id: string,
+    action: CaseAction,
+    { body = VALID_BODY[action], at }: { body?: object | undefined; at?: string } = {},
+  ): Promise<Response> {
+    const request = agent.post(`/api/cases/${id}/${action}`);
+    if (at) request.set('X-As-Of', at);
+    return body ? request.send(body) : request;
+  }
+
+  async function read(id: string): Promise<Case> {
+    const response = await nora.get(`/api/cases/${id}`);
+    expect(response.status, `${response.text}`).toBe(200);
+    return response.body as Case;
+  }
+
+  /** A case of Nora's that has the status, whatever it went through. */
+  async function caseThatIs(status: CaseStatus, agent = nora): Promise<Case> {
+    const created = await createCase(agent);
+    await app.db.orm.public.Case.where({ id: created.id }).updateFirst({ status });
+    return { ...created, status };
+  }
+
+  function expectCase(response: Response, status: CaseStatus): Case {
+    expect([response.status, response.body], `${response.text}`).toMatchObject([200, { status }]);
+    return response.body as Case;
+  }
+
+  function expectError(response: Response, status: number, code: ErrorCode, what = ''): void {
+    expect([response.status, response.body], `${what}`).toEqual([
+      status,
+      { code, message: expect.stringMatching(/\w.*\.$/) as unknown },
+    ]);
+  }
+
+  function expectIneligible(response: Response, reasons: IneligibilityReason[]): void {
+    expect([response.status, response.body]).toEqual([
+      422,
+      {
+        code: 'DESK_INELIGIBLE',
+        message: expect.stringContaining('Quarry Lane Markets') as unknown,
+        details: { reasons },
+      },
+    ]);
+  }
+
+  it('a case is approved and settled', async () => {
+    const created = await createCase(nora);
+
+    const approved = expectCase(
+      await act(noah, created.id, 'approve', { at: '2027-03-10T09:30:00Z' }),
+      'APPROVED',
+    );
+    const settled = expectCase(
+      await act(nora, created.id, 'settle', { at: '2027-03-10T10:00:00Z' }),
+      'SETTLED',
+    );
+
+    const approval = { type: 'APPROVED', at: '2027-03-10T09:30:00.000Z', by: NOAH, note: null };
+    const settlement = {
+      type: 'SETTLED',
+      at: '2027-03-10T10:00:00.000Z',
+      by: NORA,
+      note: 'SET-2027-001',
+    };
+    expect(approved).toEqual({
+      ...created,
+      status: 'APPROVED',
+      events: [...created.events, approval],
+    });
+    expect(settled).toEqual({
+      ...created,
+      status: 'SETTLED',
+      events: [...created.events, approval, settlement],
+    });
+    expect(await read(created.id)).toEqual(settled);
+  });
+
+  it('a rejection keeps its reason', async () => {
+    const created = await createCase(nora);
+    const reason = '  Too large,\nask for "half" of it 😀 ';
+
+    const rejected = expectCase(
+      await act(noah, created.id, 'reject', { body: { reason } }),
+      'REJECTED',
+    );
+
+    expect(rejected.events).toEqual([
+      ...created.events,
+      { type: 'REJECTED', at: CREATED_AT, by: NOAH, note: reason },
+    ]);
+    expect(await read(created.id)).toEqual(rejected);
+  });
+
+  it('a cancellation may have a reason', async () => {
+    for (const status of ['PENDING', 'APPROVED'] as const) {
+      for (const [body, note] of [
+        [{ reason: 'No longer needed' }, 'No longer needed'],
+        [{ reason: null }, null],
+        [{}, null],
+        [undefined, null],
+      ] as const) {
+        const { id, events } = await caseThatIs(status);
+        const request = nora.post(`/api/cases/${id}/cancel`);
+
+        const cancelled = expectCase(await (body ? request.send(body) : request), 'CANCELLED');
+
+        expect(cancelled.events).toEqual([
+          ...events,
+          { type: 'CANCELLED', at: CREATED_AT, by: NORA, note },
+        ]);
+        expect(await read(id)).toEqual(cancelled);
+      }
+    }
+  });
+
+  it('each state allows only its own actions', async () => {
+    const moves = [
+      ['PENDING', 'approve', 'APPROVED'],
+      ['PENDING', 'reject', 'REJECTED'],
+      ['PENDING', 'cancel', 'CANCELLED'],
+      ['APPROVED', 'settle', 'SETTLED'],
+      ['APPROVED', 'cancel', 'CANCELLED'],
+    ] as const;
+    for (const [status, action, next] of moves) {
+      expectCase(await act(noah, (await caseThatIs(status)).id, action), next);
+    }
+
+    const refused = STATUSES.flatMap((status) =>
+      ACTIONS.map((action) => [status, action] as const),
+    ).filter(([status, action]) => !moves.some(([from, by]) => from === status && by === action));
+    expect(refused).toHaveLength(15);
+    for (const [status, action] of refused) {
+      const before = await caseThatIs(status);
+      const response = await act(noah, before.id, action);
+      expectError(response, 409, 'INVALID_STATE', `${status} ${action}`);
+      expect((response.body as ErrorBody).message).toContain(status.toLowerCase());
+      expect(await read(before.id)).toEqual(before);
+    }
+  });
+
+  it('nobody decides on a case they created', async () => {
+    const warn = vi.spyOn(Logger.prototype, 'warn');
+    for (const status of STATUSES) {
+      const own = await caseThatIs(status, noah);
+      for (const action of ['approve', 'reject'] as const) {
+        warn.mockClear();
+        expectError(await act(noah, own.id, action), 403, 'OWN_CASE', `${status} ${action}`);
+        expect(warn.mock.calls).toEqual([[`user-noah may not ${action} ${own.id}`]]);
+      }
+      expect(await read(own.id)).toEqual(own);
+    }
+
+    expectCase(await act(noah, (await caseThatIs('PENDING', noah)).id, 'cancel'), 'CANCELLED');
+    expectCase(await act(noah, (await caseThatIs('APPROVED', noah)).id, 'settle'), 'SETTLED');
+  });
+
+  it('a trader cancels only their own cases', async () => {
+    const warn = vi.spyOn(Logger.prototype, 'warn');
+    const niels = await app.as('user-niels');
+    for (const status of ['PENDING', 'APPROVED'] as const) {
+      warn.mockClear();
+      const ofNora = await caseThatIs(status);
+      expectError(await act(niels, ofNora.id, 'cancel'), 403, 'FORBIDDEN');
+      expect(warn.mock.calls).toEqual([[`user-niels may not cancel ${ofNora.id}`]]);
+      expect(await read(ofNora.id)).toEqual(ofNora);
+      expectCase(await act(nora, ofNora.id, 'cancel'), 'CANCELLED');
+
+      expectCase(await act(noah, (await caseThatIs(status)).id, 'cancel'), 'CANCELLED');
+    }
+  });
+
+  it('the role is checked first', async () => {
+    const before = await createCase(nora);
+    const adam = await app.as('user-adam');
+    const refused = [
+      ...(['approve', 'reject'] as const).map((action) => [nora, action] as const),
+      ...ACTIONS.map((action) => [adam, action] as const),
+    ];
+    for (const [agent, action] of refused) {
+      for (const id of [before.id, 'case-9999']) {
+        for (const body of [VALID_BODY[action], { reason: 1, reference: '' }]) {
+          expectError(await act(agent, id, action, { body }), 403, 'FORBIDDEN', `${id} ${action}`);
+        }
+      }
+    }
+    expect(await read(before.id)).toEqual(before);
+  });
+
+  it('reasons and references have one to 500 characters', async () => {
+    const fields = { reject: 'reason', settle: 'reference', cancel: 'reason' } as const;
+    const from = { reject: 'PENDING', settle: 'APPROVED', cancel: 'PENDING' } as const;
+    for (const action of ['reject', 'settle', 'cancel'] as const) {
+      const field = fields[action];
+      const wrong = ['', ' \n ', 'x'.repeat(501), '😀'.repeat(501), 'a\u0000b', 1, ['x'], {}];
+      const missing = action === 'cancel' ? [] : [undefined, null];
+      for (const value of [...wrong, ...missing]) {
+        const response = await act(noah, 'case-9999', action, { body: { [field]: value } });
+        const what = `${action} ${JSON.stringify(value)?.slice(0, 20)}`;
+        expectError(response, 400, 'VALIDATION_ERROR', what);
+        expect((response.body as ErrorBody).message).toContain(`"${field}"`);
+      }
+      if (action !== 'cancel') {
+        const withoutBody = await noah.post(`/api/cases/case-9999/${action}`);
+        expectError(withoutBody, 400, 'VALIDATION_ERROR', `${action} without a body`);
+      }
+
+      for (const value of ['x', 'x'.repeat(500), '😀'.repeat(500)]) {
+        const { id } = await caseThatIs(from[action]);
+        const response = await act(noah, id, action, { body: { [field]: value } });
+        expect(response.status, `${response.text}`).toBe(200);
+        expect((await read(id)).events.at(-1)?.note).toBe(value);
+      }
+    }
+  });
+
+  it('cases of the other team cannot be acted on', async () => {
+    const before = await createCase(nora);
+    const sofia = await app.as('user-sofia');
+    for (const action of ACTIONS) {
+      const unknown = await act(sofia, 'case-9999', action);
+      expect([unknown.status, unknown.body]).toEqual([
+        404,
+        { code: 'NOT_FOUND', message: expect.stringContaining('case does not exist') as unknown },
+      ]);
+      const foreign = await act(sofia, before.id, action);
+      expect([foreign.status, foreign.body], `${action}`).toEqual([404, unknown.body]);
+    }
+    expect(await read(before.id)).toEqual(before);
+  });
+
+  it('an approval is checked at its own moment', async () => {
+    const { Desk } = app.db.orm.public;
+    const quarry = Desk.where({ id: 'desk-quarry' });
+    const lastDay = await createCase(nora, { clientId: 'client-02' });
+    const roomy = await createCase(nora);
+    const noahNextDay = await app.as('user-noah', NEXT_MORNING);
+
+    expectError(await act(noahNextDay, lastDay.id, 'approve'), 422, 'CONSENT_EXPIRED');
+    expectIneligible(await act(noah, roomy.id, 'approve', { at: AFTER_CUTOFF }), ['PAST_CUTOFF']);
+    await quarry.updateFirst({ openLimit: '1199999.99' });
+    expectIneligible(await act(noah, roomy.id, 'approve'), ['OPEN_LIMIT_REACHED']);
+    expectIneligible(await act(noah, roomy.id, 'approve', { at: AFTER_CUTOFF }), [
+      'PAST_CUTOFF',
+      'OPEN_LIMIT_REACHED',
+    ]);
+    expect(await read(lastDay.id)).toEqual(lastDay);
+    expect(await read(roomy.id)).toEqual(roomy);
+
+    await quarry.updateFirst({ openLimit: '1200000.00' });
+    expectCase(await act(noahNextDay, roomy.id, 'approve'), 'APPROVED');
+  });
+
+  it('a case does not stand in its own way', async () => {
+    const atTidewater = { deskId: 'desk-tidewater', amount: '1000000' };
+    await createCase(nora, atTidewater);
+    await createCase(nora, atTidewater);
+    const last = await createCase(nora, atTidewater);
+    const oneMore = await nora
+      .post('/api/cases')
+      .send(caseRequest({ ...atTidewater, amount: '50000' }));
+    expect(oneMore.body).toMatchObject({ details: { reasons: ['OPEN_LIMIT_REACHED'] } });
+
+    expectCase(await act(noah, last.id, 'approve'), 'APPROVED');
+  });
+
+  it('the first failed check answers', async () => {
+    const niels = await app.as('user-niels');
+    const settled = await caseThatIs('SETTLED');
+    const own = await createCase(noah);
+    const late = { at: AFTER_CUTOFF };
+
+    const answers = [
+      await act(niels, settled.id, 'cancel'),
+      await act(noah, settled.id, 'approve', late),
+      await act(noah, own.id, 'approve', late),
+    ];
+
+    expect(answers.map(({ status, body }) => [status, (body as ErrorBody).code])).toEqual([
+      [403, 'FORBIDDEN'],
+      [409, 'INVALID_STATE'],
+      [403, 'OWN_CASE'],
+    ]);
+  });
+
+  it('a refused look at the other team is logged', async () => {
+    const warn = vi.spyOn(Logger.prototype, 'warn');
+    const sofia = await app.as('user-sofia');
+    const { id } = await createCase(nora);
+
+    const looksAtCase = (caseId: string) => [
+      () => sofia.get(`/api/cases/${caseId}`),
+      ...ACTIONS.map((action) => () => act(sofia, caseId, action)),
+    ];
+    const looksAtClient = (clientId: string) =>
+      ['/api/eligibility', '/api/cases'].map(
+        (path) => () => sofia.post(path).send(caseRequest({ clientId })),
+      );
+    const warning = (requested: string) => [
+      expect.stringMatching(`user-sofia.*${requested}`) as unknown,
+    ];
+
+    for (const [looks, warnings] of [
+      [looksAtCase(id), warning(id)],
+      [looksAtClient('client-03'), warning('"client-03"')],
+      [looksAtCase('case-9999'), []],
+      [looksAtCase(`${id}%00`), []],
+      [looksAtCase(`${id}%0A`), []],
+      [looksAtClient('client-none'), []],
+    ] as const) {
+      for (const look of looks) {
+        warn.mockClear();
+        expectError(await look(), 404, 'NOT_FOUND');
+        expect(warn.mock.calls.map(([line]) => String(line))).toEqual(warnings);
+      }
+    }
+  });
+
+  it('what people typed never reaches the log', async () => {
+    const rejected = await createCase(nora);
+    const settled = await createCase(nora, { amount: '500000' });
+    const spies = (['log', 'warn', 'error', 'debug', 'verbose', 'fatal'] as const).map((level) =>
+      vi.spyOn(Logger.prototype, level),
+    );
+
+    expectCase(await act(noah, rejected.id, 'reject'), 'REJECTED');
+    expectCase(await act(nora, settled.id, 'settle'), 'SETTLED');
+
+    expect(spies.flatMap((spy) => spy.mock.calls)).toEqual([
+      [`user-noah rejected ${rejected.id}`],
+      [`user-nora settled ${settled.id}`],
+    ]);
+  });
+
+  it('a person without a team sees no case', async () => {
+    const sami = await app.as('user-sami');
+    const adam = await app.as('user-adam');
+    const south = { clientId: 'client-11', deskId: 'desk-tidewater' };
+    const cases = [
+      await createCase(nora),
+      await createCase(nora, { amount: '500000' }),
+      await createCase(sami, south),
+      await createCase(sami, { ...south, amount: '500000' }),
+    ];
+    for (const id of ['user-nora', 'user-noah']) {
+      await app.db.orm.public.User.where({ id }).updateFirst({ teamId: null });
+    }
+
+    for (const before of cases) {
+      const answers = [
+        await nora.get(`/api/cases/${before.id}`),
+        await act(nora, before.id, 'settle'),
+        await act(nora, before.id, 'cancel'),
+        await noah.get(`/api/cases/${before.id}`),
+      ];
+      for (const action of ACTIONS) answers.push(await act(noah, before.id, action));
+      const { clientId, deskId } = before;
+      for (const agent of [nora, noah]) {
+        for (const path of ['/api/eligibility', '/api/cases']) {
+          answers.push(await agent.post(path).send(caseRequest({ clientId, deskId })));
+        }
+      }
+
+      for (const { status, body } of answers) {
+        expect([status, body]).toEqual([
+          500,
+          { code: 'INTERNAL_ERROR', message: expect.any(String) as unknown },
+        ]);
+      }
+      expect((await adam.get(`/api/cases/${before.id}`)).body).toEqual(before);
+    }
+    expect(await app.db.orm.public.Case.all()).toHaveLength(cases.length);
+  });
+
+  it('an approval sees the client as it is now', async () => {
+    const adam = await app.as('user-adam');
+    async function importClient(jurisdiction: string, consentExpiresOn: string): Promise<void> {
+      const response = await adam
+        .post('/api/clients/import')
+        .set('Content-Type', 'text/csv')
+        .send(
+          'id,name,jurisdiction,consentExpiresOn,teamId\n' +
+            `client-03,Copperfield Assets,${jurisdiction},${consentExpiresOn},team-north\n`,
+        );
+      expect(response.status, `${response.text}`).toBe(200);
+    }
+    const before = await createCase(nora);
+
+    await importClient('US', '2028-06-30');
+    expectIneligible(await act(noah, before.id, 'approve'), ['JURISDICTION_OUTSIDE_PERIMETER']);
+    await importClient('FR', '2027-03-09');
+    expectError(await act(noah, before.id, 'approve'), 422, 'CONSENT_EXPIRED');
+
+    expect(await read(before.id)).toEqual(before);
+  });
+
+  it('a trader settles a case of a colleague', async () => {
+    const created = await createCase(nora, { amount: '500000' });
+    expect(created.status).toBe('APPROVED');
+
+    const settled = expectCase(
+      await act(await app.as('user-niels'), created.id, 'settle'),
+      'SETTLED',
+    );
+
+    expect(settled.events).toEqual([
+      ...created.events,
+      { type: 'SETTLED', at: CREATED_AT, by: NIELS, note: 'SET-2027-001' },
+    ]);
+  });
+
+  it('approving ignores a body', async () => {
+    for (const [type, body] of [
+      ['application/json', '{"broken'],
+      ['text/plain', 'Approved!'],
+      ['application/json', '{"reason":""}'],
+    ] as const) {
+      const { id } = await createCase(nora);
+      const response = await noah
+        .post(`/api/cases/${id}/approve`)
+        .set('Content-Type', type)
+        .send(body);
+      expect(expectCase(response, 'APPROVED').events.at(-1)).toMatchObject({
+        type: 'APPROVED',
+        note: null,
+      });
+    }
+  });
+
+  it('an approval keeps the fee and the order of events', async () => {
+    const created = await createCase(nora);
+    await app.db.orm.public.Desk.where({ id: 'desk-quarry' }).updateFirst({
+      feeTiers: [{ upTo: '4000000.00', feePct: '9.99' }],
+    });
+
+    const earlier = '2027-03-10T08:30:00.000Z';
+    const approved = expectCase(
+      await act(noah, created.id, 'approve', { at: earlier }),
+      'APPROVED',
+    );
+
+    expect(approved).toEqual({
+      ...created,
+      status: 'APPROVED',
+      events: [...created.events, { type: 'APPROVED', at: earlier, by: NOAH, note: null }],
+    });
+    expect(await read(created.id)).toEqual(approved);
+  });
+});

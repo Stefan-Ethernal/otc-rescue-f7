@@ -16,7 +16,7 @@ export class EligibilityController {
     @CurrentUser() user: User,
     @AsOf() now: Date,
   ): Promise<Eligibility> {
-    const client = await this.trades.requireClient(trade.clientId, user.teamId);
+    const client = await this.trades.requireClient(trade.clientId, user);
     return this.trades.assessAll(client, trade, now);
   }
 }
