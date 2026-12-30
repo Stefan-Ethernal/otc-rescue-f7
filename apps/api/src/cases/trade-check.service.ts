@@ -8,6 +8,7 @@ import { type Assessment, assessDesk, type DeskRules } from '../domain/desk-rule
 import { formatHundredths, toHundredths } from '../domain/money.js';
 import { byName } from '../domain/names.js';
 import { ApiError } from '../http/api-error.js';
+import { teamSeenBy } from './case-store.js';
 
 interface TradeSize {
   readonly currency: string;
@@ -64,12 +65,13 @@ export class TradeCheckService {
   constructor(private readonly database: DbService) {}
 
   /** A client that the person may see. Only the log tells when it is one of another team. */
-  async requireClient(clientId: string, { id: userId, teamId }: User): Promise<TradingClient> {
+  async requireClient(clientId: string, user: User): Promise<TradingClient> {
+    const teamId = teamSeenBy(user);
     const client = await this.database.db.orm.public.Client.first({ id: clientId });
     if (!client) throw noSuchClient();
     if (teamId !== null && client.teamId !== teamId) {
       const requested = JSON.stringify(clientId);
-      this.logger.warn(`${userId} was refused ${requested}, a client of another team`);
+      this.logger.warn(`${user.id} was refused ${requested}, a client of another team`);
       throw noSuchClient();
     }
     return client;

@@ -398,6 +398,12 @@ describe('acting on a case (e2e)', () => {
         await noah.get(`/api/cases/${before.id}`),
       ];
       for (const action of ACTIONS) answers.push(await act(noah, before.id, action));
+      const { clientId, deskId } = before;
+      for (const agent of [nora, noah]) {
+        for (const path of ['/api/eligibility', '/api/cases']) {
+          answers.push(await agent.post(path).send(caseRequest({ clientId, deskId })));
+        }
+      }
 
       for (const { status, body } of answers) {
         expect([status, body]).toEqual([
@@ -407,6 +413,7 @@ describe('acting on a case (e2e)', () => {
       }
       expect((await adam.get(`/api/cases/${before.id}`)).body).toEqual(before);
     }
+    expect(await app.db.orm.public.Case.all()).toHaveLength(cases.length);
   });
 
   it('an approval sees the client as it is now', async () => {

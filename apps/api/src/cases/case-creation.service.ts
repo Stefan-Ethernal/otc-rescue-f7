@@ -6,7 +6,7 @@ import { DbService } from '../db/db.service.js';
 import { needsApproval } from '../domain/desk-rules.js';
 import { formatHundredths } from '../domain/money.js';
 import type { ValidCreateCaseRequest } from './case-schemas.js';
-import { CaseStore, type StoredCase } from './case-store.js';
+import { CaseStore, type StoredCase, teamSeenBy } from './case-store.js';
 import { TradeCheckService } from './trade-check.service.js';
 
 const ONE_CASE_PER_REQUEST = 'case_createdById_requestId_key';
@@ -91,9 +91,13 @@ export class CaseCreationService {
   private async findCreated(
     on: Db | Tx,
     requestId: string,
-    { id: createdById, teamId }: User,
+    user: User,
   ): Promise<StoredCase | null> {
-    const created = await on.orm.public.Case.select('id').first({ createdById, requestId });
+    const teamId = teamSeenBy(user);
+    const created = await on.orm.public.Case.select('id').first({
+      createdById: user.id,
+      requestId,
+    });
     return created && this.cases.find(on, created.id, teamId);
   }
 }
