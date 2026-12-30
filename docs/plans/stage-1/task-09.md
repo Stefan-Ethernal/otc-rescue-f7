@@ -44,11 +44,11 @@ that an approval is still possible. Of two people who act at the same moment, on
 - [ ] **Step 1: Write the failing tests.** `case-life.spec.ts` covers S4's table without HTTP too. The races send
   real parallel requests and read the stored events.
 
-- [ ] **Step 2: Run them and see them fail.** `pnpm test:unit case-life; pnpm test:api case-actions case-races`.
+- [ ] **Step 2: Run them and see them fail.** `pnpm --filter @otc/api run test:unit case-life; pnpm test:api case-actions case-races`.
   Expected: fail, 404.
 
 - [ ] **Step 3: Implement the life of a case.** `nextStatus` as one table with an exhaustive check.
-  Command: `pnpm test:unit case-life`. Expected: pass.
+  Command: `pnpm --filter @otc/api run test:unit case-life`. Expected: pass.
 
 - [ ] **Step 4: Implement the actions.** One path for all four, in a transaction: lock the case within the team
   (404), whose case it is (403), the state (409), for an approval `lockForTrade` and `requirePossible` without the case itself
