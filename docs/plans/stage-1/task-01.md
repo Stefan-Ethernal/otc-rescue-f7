@@ -30,7 +30,8 @@ required in CI. `.claude/ethernal.json` names the fast and the full gate from he
 - Consumes: nothing.
 - Produces: the root scripts, `@otc/contract`, `configureApp(app)`, `test`/`expect` of
   `e2e/support/app.ts`, as in the index. `config.ts` exports `readConfig(env: NodeJS.ProcessEnv): Config` with
-  `Config = { port: number; databaseUrl: string; testClock: boolean; cookieSecure: boolean }`.
+  `Config = { port: number; databaseUrl: string; testClock: boolean; cookieSecure: boolean; dbPoolMax: number }`
+  (`DB_POOL_MAX`, 10 when missing).
 
 ## Scenarios
 
@@ -54,7 +55,7 @@ required in CI. `.claude/ethernal.json` names the fast and the full gate from he
     five `@prisma/orm-*` packages, `pg`, `temporal-polyfill`, `zod`, `luxon`, `@node-rs/argon2`, `helmet`;
     dev: `prisma`, `@nestjs/testing`, `supertest`, `fast-check`, `vitest`, `@vitest/coverage-v8`, the
     `@types/*` of `node` (24), `pg`, `luxon`, `supertest`, `express`
-  - web: `react`, `react-dom`, `react-router`, `@tanstack/react-query`; dev: `vite`,
+  - web: `react`, `react-dom`, `react-router`, `@tanstack/react-query`, `zod`; dev: `vite`,
     `@vitejs/plugin-react`, `tailwindcss`, `@tailwindcss/vite`, `vitest`, `@vitest/coverage-v8`, `jsdom`,
     `msw`, `@testing-library/react`, `/user-event`, `/jest-dom`, `@types/react`, `@types/react-dom`
   - e2e: `@playwright/test`, `@axe-core/playwright`, `pg`; root dev: `typescript`, `oxlint`,
@@ -74,7 +75,7 @@ required in CI. `.claude/ethernal.json` names the fast and the full gate from he
 - [ ] **Step 3: Write the failing tests and see them fail.** `config.spec.ts`, `health.e2e-spec.ts`
   (supertest), `smoke.spec.ts` (Playwright), `app.test.tsx` (the page names the product). `e2e/support/app.ts`
   starts `node apps/api/dist/main.js` on a free port per worker, waits for `/api/health`, stops it at the
-  end and prints the server's output when a test fails.
+  end and prints the server's output when a test fails. Playwright and the API suite use two workers each.
   Command: `pnpm test:unit; pnpm test:api; pnpm test:e2e`. Expected: each fails because the code is missing.
 
 - [ ] **Step 4: Implement the two applications.** `main.ts` creates the app with `bodyParser: false`,
@@ -114,7 +115,7 @@ required in CI. `.claude/ethernal.json` names the fast and the full gate from he
   contract package; one process and one origin; Oxlint; database per test worker), each with its reason
   and the option turned down. `CLAUDE.md`: fill Stack, Layout, Commands and Verification from what now
   exists, at most 150 lines. `README.md`: requirements, the three commands, development, tests.
-  `.env.example`: `DATABASE_URL`, `PORT`, `TEST_CLOCK`, `COOKIE_SECURE`, names only, each explained.
+  `.env.example`: `DATABASE_URL`, `PORT`, `TEST_CLOCK`, `COOKIE_SECURE`, `DB_POOL_MAX`, names only, each explained.
   Command: `grep -c '^## ' DECISIONS.md`. Expected: at least 14.
 
 - [ ] **Step 10: Commit.**
@@ -129,7 +130,7 @@ required in CI. `.claude/ethernal.json` names the fast and the full gate from he
 ```bash
 pnpm check:fast && pnpm check
 d=$(mktemp -d) && git clone -q . "$d/c" && (cd "$d/c" && pnpm install --frozen-lockfile; echo "exit $?")
-PORT=3101 pnpm start & sleep 0; until curl -sf localhost:3101/api/health; do :; done; kill %1
+PORT=3101 pnpm start & until curl -sf localhost:3101/api/health; do :; done; kill %1
 python3 -c "import json;g=json.load(open('.claude/ethernal.json'))['gates'];print(g['fast']['run'],'|',g['full']['run'])"
 gh pr checks --watch
 ```

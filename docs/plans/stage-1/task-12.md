@@ -15,8 +15,8 @@ pages, and saved as a file. What is narrowed is in the address, so that people c
 
 **Interfaces:**
 
-- Consumes: the web library, components and fixtures (05), `GET /api/desks` (06), `GET /api/cases` and
-  `GET /api/cases/export` (08).
+- Consumes: the web library, components and fixtures (05), `download` and `teamName` among them, `GET /api/desks` (06),
+  `GET /api/cases` and `GET /api/cases/export` (08), the actions (09) for cases of every status.
 - Produces: the page. No name of it is used by another task.
 
 ## Scenarios
@@ -47,12 +47,10 @@ pages, and saved as a file. What is narrowed is in the address, so that people c
 
 - [ ] **Step 4: Implement the list.** A table on a wide screen, cards on a phone; the whole row leads to the case
   through one real link. The list stays visible while the next one loads and says so. The number of matches is
-  shown and announced. Team names come from the two teams of the seed by a small table in the page, because the
-  API has no route for teams; an unknown id shows as it is.
+  shown and announced. Team names come from `teamName`.
   Command: `pnpm test:unit cases`. Expected: pass.
 
-- [ ] **Step 5: Implement saving.** The bytes of the answer with a byte order mark in front, saved under the name in
-  `Content-Disposition`. The button says how many cases the file will have.
+- [ ] **Step 5: Implement saving.** The bytes of `download` with a byte order mark in front, saved under its `fileName`. The button says how many cases the file will have.
   Command: `pnpm test:unit save-export && pnpm build && pnpm test:e2e cases`. Expected: pass.
 
 - [ ] **Step 6: Look at it.** Load `react:a11y-audit`. Screenshots of every state at both widths and schemes in a

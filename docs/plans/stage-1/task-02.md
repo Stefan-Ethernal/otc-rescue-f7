@@ -17,16 +17,15 @@ run at the same time.
   `apps/api/src/db/passwords.ts`, `apps/api/src/db/passwords.spec.ts`
 - Create: `apps/api/test/support/test-database.ts`, `apps/api/test/support/global-setup.ts`,
   `apps/api/test/database.e2e-spec.ts`
-- Modify: `apps/api/vitest.config.e2e.ts` (global setup, at most four workers), `apps/api/package.json` and
+- Modify: `apps/api/vitest.config.e2e.ts` (global setup), `apps/api/package.json` and
   `package.json` (scripts `db:reset`, `db:migrate`, `db:plan`, `start` with the migration),
   `apps/api/src/app.module.ts` (imports `DbModule`), `README.md` and `CLAUDE.md` (the commands)
 
 **Interfaces:**
 
 - Consumes: the root scripts and `readConfig` (01).
-- Produces: `DbService`, `Db`, `Tx`, `seedDatabase`, `createTestDatabase`, the models, as in the index;
-  `hashPassword(password: string): Promise<string>` and `verifyPassword(hash: string, password: string): Promise<boolean>`
-  in `passwords.ts` (argon2id, 19 MiB, 2 passes, 1 lane).
+- Produces: `DbService`, `Db`, `Tx`, `seedDatabase`, the test databases, the passwords (argon2id, 19 MiB, 2 passes,
+  1 lane) and the models, as in the index.
 
 Models; tables are the snake-case names, money is `Decimal(as: string, precision: 14, scale: 2)`:
 
@@ -54,8 +53,8 @@ foreign key.
 | S4 | negative | Given two cases with one `requestId` of one person, when both are written, then the second fails with `sqlState` 23505; for two people both are stored | test `a request id is unique per person` (red at Step 3) |
 | S5 | negative | Given a wrong password or a damaged hash, when it is verified, then the answer is false, not an exception | test `a wrong password and a damaged hash are refused` (red at Step 3) |
 | S6 | interaction | Given a table added later without the reset knowing it, when the test compares the database's tables with those the reset empties, then it fails | test `the reset knows every table` (red at Step 3) |
-| S7 | interaction | Given two checkouts on one server, when both run the suite, then their database names differ and the database of `DATABASE_URL` is untouched | test `test databases are named after the checkout` (red at Step 3) |
-| S8 | negative | Given a contract changed without a migration, when `pnpm check` runs, then the drift is found | test `the migrations lead to the contract` (red at Step 3) |
+| S7 | interaction | Given two checkouts, or the suites `api` and `e2e` of one, on one server, when one prepares its databases, then those of the other still exist and the database of `DATABASE_URL` is untouched | test `a suite drops only its own databases` (red at Step 3) |
+| S8 | negative | Given a changed `contract.prisma` without `contract emit`, or an emitted contract without its migration, when `pnpm check` runs, then the drift is found: the test emits into a temporary directory, compares with the committed files, and verifies a migrated database | test `source, emitted contract and migrations agree` (red at Step 3) |
 
 ## Steps
 
@@ -67,9 +66,9 @@ foreign key.
   `sql:schema-review` first; where they describe another tool, the index's facts win.
   Command: `pnpm --filter api exec prisma contract emit`. Expected: `Emitted contract.json and contract.d.ts`.
 
-- [ ] **Step 3: Write the failing tests and see them fail.** `test-database.ts` connects with `pg`,
-  creates `otc_t_<8 hex of the checkout's path>_<name>` from a template that `global-setup.ts` migrates once
-  per run, and drops it with `FORCE`; leftovers of the same checkout are dropped at the start.
+- [ ] **Step 3: Write the failing tests and see them fail.** `test-database.ts` connects with `pg`
+  and works as the index says: one template per suite, clean-up of its own suite only (`FORCE`).
+  `global-setup.ts` prepares the suite `api`; task 05 does it for `e2e`. Suites run with `DB_POOL_MAX=5`.
   Command: `pnpm test:unit passwords; pnpm test:api database`. Expected: both fail, the modules are missing.
 
 - [ ] **Step 4: Plan the migration.** On a scratch database, `prisma migration plan --name init`; read the
@@ -78,7 +77,7 @@ foreign key.
   Expected: `The database's contract signature and schema match the contract`.
 
 - [ ] **Step 5: Implement the client, the seed and the reset.** `db.ts` builds the client from the emitted
-  contract; `DbService` closes it on shutdown. `seed-file.ts` parses `spec/seed.json` with Zod and fails
+  contract with `poolOptions.max` from `DB_POOL_MAX`; `DbService` closes it on shutdown. `seed-file.ts` parses `spec/seed.json` with Zod and fails
   loudly on a surprise. `seedDatabase` runs `TRUNCATE … RESTART IDENTITY` and the inserts in one
   transaction and hashes each password once per process. `reset.ts` is the command.
   Command: `pnpm test:unit passwords && pnpm test:api database`. Expected: all pass.

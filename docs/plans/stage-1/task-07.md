@@ -37,14 +37,16 @@ the actions use.
   }
   export function toCase(stored: StoredCase): Case;
   export function toCaseSummary(stored: Omit<StoredCase, 'events'>): CaseSummary;
-  // trade-check.service.ts; locks the desk, then the client; throws CONSENT_EXPIRED or DESK_INELIGIBLE
+  // trade-check.service.ts; the first locks the desk, then the client, and answers NOT_FOUND;
+  // the second throws CONSENT_EXPIRED or DESK_INELIGIBLE
   export class TradeCheckService {
-    requirePossible(tx: Tx, trade: CheckedTrade, now: Date, exceptCaseId?: string): Promise<{ feePct: bigint; feeAmount: bigint }>;
+    lockForTrade(tx: Tx, trade: CheckedTrade): Promise<LockedTrade>;
+    requirePossible(tx: Tx, locked: LockedTrade, now: Date, exceptCaseId?: string): Promise<{ feePct: bigint; feeAmount: bigint }>;
   }
   export interface CheckedTrade { readonly clientId: string; readonly deskId: string; readonly currency: string; readonly amount: bigint }
   ```
 
-  `StoredCase` has the joined names, money as `bigint` and `events` in order.
+  `LockedTrade` is the trade with its locked desk and client. `StoredCase` has the joined names, money as `bigint` and `events` in order.
 
 ## Scenarios
 
@@ -56,10 +58,10 @@ the actions use.
 | S4 | negative | Given a desk that became impossible since the search (past cutoff, limit, no agreement), when created, then 422 `DESK_INELIGIBLE` with every reason in order, and nothing is stored | test `everything is checked again when the case is created` (red at Step 2) |
 | S5 | interaction | Given open cases of both teams in one currency, when a trade reaches exactly the limit and one is a cent above, then the first is created and the second refused; rejected, settled and cancelled cases and other currencies do not count | test `the limit counts the open cases of both teams` (red at Step 2) |
 | S6 | interaction | Given room for three trades, when ten arrive at once from both teams, then exactly three are created | test `the limit holds when trades arrive together` (red at Step 2) |
-| S7 | interaction | Given one `requestId` sent ten times at once and once more later, when answered, then one 201, ten 200, one case, the same body | test `a request creates one case, however often it is sent` (red at Step 2) |
-| S8 | interaction | Given the same `requestId`, in capitals, with another desk, or after the consent ran out, when the same person sends it, then 200 with the first case; when a colleague sends it, 201 with a new one (D6) | test `a repeated request id answers the first case, for its sender only` (red at Step 2) |
+| S7 | interaction | Given one `requestId` sent ten times at once and once more later, when answered, then one 201, ten 200, one case, the same body; also when that trade brings the desk exactly to its limit | test `a request creates one case, however often it is sent` (red at Step 2) |
+| S8 | interaction | Given the same `requestId`, in capitals, with a version digit no standard knows, with another desk, or after the consent ran out, when the same person sends it, then 200 with the first case; when a colleague sends it, 201 with a new one (D6) | test `a repeated request id answers the first case, for its sender only` (red at Step 2) |
 | S9 | negative | Given wrong amounts, sides, assets, currencies, ids and request ids, missing fields and numbers for texts, when sent, then 400 naming the field | test `a request that is not valid is refused` (red at Step 2) |
-| S10 | negative | Given an unknown client, a client of the other team and an unknown desk, when asked, then 404 with the same words for the first two | test `clients of the other team do not exist` (red at Step 2) |
+| S10 | negative | Given an unknown client, a client of the other team and an unknown desk, when asked, then 404 with the same words for the first two; an expired consent with an unknown desk is 404, a wrong amount with an unknown client 400 | test `clients of the other team do not exist` (red at Step 2) |
 | S11 | negative | Given a case of South and an id that was never given, when Nora reads both, then the same 404; Adam reads both teams; an id with `%00`, quotes or a line break is 404 | test `cases of the other team do not exist` (red at Step 2) |
 | S12 | negative | Given an administrator, when asking for eligibility or creating, even with a wrong body, then 403 | test `an administrator requests nothing` (red at Step 2) |
 | S13 | interaction | Given an import that takes away the consent at the moment a case is created, when both end, then the case exists only if the consent was still valid when it was stored | test `a case never outruns an import` (red at Step 2) |
@@ -67,20 +69,22 @@ the actions use.
 ## Steps
 
 - [ ] **Step 1: Write the failing tests.** S6 and S7 send real parallel HTTP requests and compare the stored
-  sum and rows, not only the statuses. S13 holds the client's row in a transaction of the test, starts the
-  creation, changes the consent, commits, and expects 422.
+  sum and rows, not only the statuses. S13 changes the consent in an open transaction of the test, starts the
+  creation, waits until `pg_blocking_pids` shows the creation blocked by it (and fails when that never happens),
+  commits, and expects 422; it is also seen red once with the lock on the client taken out.
 
 - [ ] **Step 2: Run them and see them fail.** `pnpm test:api eligibility case-creation case-concurrency`.
   Expected: 404 instead of the answers.
 
 - [ ] **Step 3: Implement the trade check and eligibility.** Eligibility reads one sum per desk for the
-  currency in one query and takes no locks. `requirePossible` locks the desk `FOR UPDATE`, then the client
-  `FOR SHARE`, then reads the sum of pending and approved cases without `exceptCaseId`. Both turn rows into
+  currency in one query and takes no locks. `lockForTrade` locks the desk `FOR UPDATE`, then the client
+  `FOR SHARE`; `requirePossible` reads the sum of pending and approved cases without `exceptCaseId`. Both turn rows into
   `DeskRules` in one place. `POST /api/eligibility` answers 200, not Nest's 201.
   Command: `pnpm test:api eligibility`. Expected: pass.
 
-- [ ] **Step 4: Implement creation and reading.** Order inside: validated body, replay (D6), ids, then one
-  transaction with the locks, the replay once more, the check, the counter and the rows. A violation of the
+- [ ] **Step 4: Implement creation and reading.** Order inside: validated body (`z.guid()` for the
+  request id), replay (D6), ids, then one transaction: `lockForTrade`, the replay once more, `requirePossible`,
+  the counter and the rows. A violation of the
   unique request id is caught outside the transaction and answered as a replay. Transactions have a timeout
   of 10 seconds. The message of a refusal names the desk and says why in words.
   Command: `pnpm test:api case-creation case-concurrency`. Expected: pass.

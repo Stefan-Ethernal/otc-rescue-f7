@@ -26,7 +26,7 @@ in one go.
 | --- | --- | --- | --- |
 | S1 | happy | Given Nora, when she opens Clients, then the clients of North by name, with jurisdiction and the last day of consent; a search field narrows them by name | test `the clients of the team are shown` (red at Step 2) |
 | S2 | negative | Given a client without valid consent, when shown, then a word and the date say so, and there is no link to a new request | test `a client without consent is marked` (red at Step 2) |
-| S3 | happy | Given Adam, when he opens Clients, then both teams, each client with its team's name, and no link to a new request | test `an administrator sees both teams` (red at Step 2) |
+| S3 | happy | Given Adam, when he opens Clients, then both teams, each client with its team's name (`teamName`), and no link to a new request | test `an administrator sees both teams` (red at Step 2) |
 | S4 | happy | Given a right file, when Adam chooses and imports it, then the page says how many were added and updated, and Clients shows them | test `a file is imported` (red at Step 2) |
 | S5 | negative | Given a file with wrong lines, when imported, then every wrong line with number and reason, sorted, and the clear sentence that nothing was imported; a repaired file can be chosen at once, also under the same name | test `every wrong line is shown` (red at Step 2) |
 | S6 | negative | Given no file, an empty one, a picture, or a lost connection, when imported, then a sentence says what to do, and the choice is kept where it helps | test `a file that cannot be read is explained` (red at Step 2) |
