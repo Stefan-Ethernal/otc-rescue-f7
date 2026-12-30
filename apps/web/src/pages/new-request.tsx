@@ -52,7 +52,30 @@ export default function NewRequest() {
   const [refused, setRefused] = useState<Refused | null>(null);
   const [focusPlace, setFocusPlace] = useState<FocusPlace | null>(null);
   const [isLinkUnknown, setIsLinkUnknown] = useState(false);
+  const [isFinished, setIsFinished] = useState(false);
   const { entry, confirmation } = draft;
+
+  // This page stays until the page of the new case has loaded. Back, or the link to a new request,
+  // comes here again during that time.
+  const startEmpty = () => {
+    setDraft(emptyDraft);
+    setSearch(null);
+    setIsUnclear(false);
+    setIsFinished(false);
+  };
+  const { key } = useLocation();
+  const [seenKey, setSeenKey] = useState(key);
+  if (key !== seenKey) {
+    setSeenKey(key);
+    if (isFinished) startEmpty();
+  }
+  const onBack = useEffectEvent(startEmpty); // to the same entry, whose key is the same
+  useEffect(() => {
+    if (!isFinished) return undefined;
+    const goneBack = () => onBack();
+    window.addEventListener('popstate', goneBack);
+    return () => window.removeEventListener('popstate', goneBack);
+  }, [isFinished]);
 
   const keep = (next: Draft) => {
     writeDraft(user.id, next);
@@ -94,6 +117,7 @@ export default function NewRequest() {
   };
   const finish = (caseId: string) => {
     deleteDraft(user.id);
+    setIsFinished(true);
     void navigate(`/cases/${caseId}`, { state: { justCreated: true } });
   };
   const fail = (sent: Confirmation, error: unknown) => {

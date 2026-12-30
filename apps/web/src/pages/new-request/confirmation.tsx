@@ -116,7 +116,7 @@ function RequestFacts({
             value: `${formatMoney(offer.feeAmount, trade.currency)} (${offer.feePct} %)`,
           },
           ...(desk
-            ? [{ label: 'The desk takes trades', value: `until ${cutoffWords(desk)}` }]
+            ? [{ label: 'The desk takes trades', value: `before ${cutoffWords(desk)}` }]
             : []),
         ]}
       />
