@@ -22,7 +22,7 @@ const confirmationShape = z.object({
     side,
     asset,
     currency: z.string(),
-    amount: z.string(),
+    amount: z.string().regex(/^\d{1,12}\.\d{2}$/),
   }) satisfies z.ZodType<TradeRequest>,
   clientName: z.string(),
   /** As it was offered: a new search after a reload could answer differently. */

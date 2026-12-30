@@ -24,3 +24,4 @@
 - Decided (class 4): the lead says "no clear answer came back". Evidence: a 502 is an answer. Undo: drop "clear".
 - Decided (class 4): above the maximum with a full desk, only "a smaller amount" is offered; below the minimum, "a larger amount" and waiting. Evidence: Step 8. Undo: `remedyFor`.
 - Decided (class 4): if the cases cannot be loaded, a quiet line says the check was not possible. Evidence: silence would read as "none". Undo: remove it.
+- For task 15: an unsent new request (client, amount, desk) stays in the storage of its tab after signing out; the page shows it to nobody else, but the developer tools of a shared computer can read it. Why: low security finding of task 11. Approved by: main session.

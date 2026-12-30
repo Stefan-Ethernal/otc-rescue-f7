@@ -14,16 +14,16 @@ export function SameTrades({ trade, clientName }: { trade: TradeRequest; clientN
     queryKey: ['cases', 'of-client', clientName],
     queryFn: () => api(`/api/cases?${query}`, casePageShape),
   });
-  if (!data) {
+  if (isError) {
+    // Also when an older list is still there: a colleague may have created the case since.
     return (
-      isError && (
-        <p className="text-sm text-quiet">
-          Whether your team already has a case for this trade could not be checked. You can still go
-          on.
-        </p>
-      )
+      <p className="text-sm text-quiet">
+        Whether your team already has a case for this trade could not be checked. You can still go
+        on.
+      </p>
     );
   }
+  if (!data) return null;
 
   const cases = data.items.filter((each) => isOpen(each) && isSameTrade(each, trade));
   if (cases.length === 0) return null;

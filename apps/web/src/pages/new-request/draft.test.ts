@@ -54,6 +54,16 @@ describe('a draft is kept per person', () => {
       'a broken requestId',
       JSON.stringify({ ...draft, confirmation: { ...draft.confirmation, requestId: 'x' } }),
     ],
+    [
+      'an amount that is none',
+      JSON.stringify({
+        ...draft,
+        confirmation: {
+          ...draft.confirmation,
+          trade: { ...draft.confirmation?.trade, amount: 'abc' },
+        },
+      }),
+    ],
   ])('is dropped when damaged: %s', (_name, stored) => {
     writeDraft('user-nora', draft);
     sessionStorage.setItem(sessionStorage.key(0)!, stored);
