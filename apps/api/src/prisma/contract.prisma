@@ -1,0 +1,183 @@
+// use prisma-8
+
+capabilities {
+  +postgres18
+  +postgresDriver
+}
+
+types {
+  Money = Decimal(as: string, precision: 14, scale: 2)
+  Counter = BigInt(as: number)
+}
+
+enum Role {
+  @@type("pg/text@1")
+  TRADER   = "TRADER"
+  APPROVER = "APPROVER"
+  ADMIN    = "ADMIN"
+}
+
+enum Side {
+  @@type("pg/text@1")
+  BUY  = "BUY"
+  SELL = "SELL"
+}
+
+enum Asset {
+  @@type("pg/text@1")
+  BTC  = "BTC"
+  ETH  = "ETH"
+  USDC = "USDC"
+}
+
+enum CaseStatus {
+  @@type("pg/text@1")
+  PENDING   = "PENDING"
+  APPROVED  = "APPROVED"
+  REJECTED  = "REJECTED"
+  SETTLED   = "SETTLED"
+  CANCELLED = "CANCELLED"
+}
+
+enum CaseEventType {
+  @@type("pg/text@1")
+  CREATED   = "CREATED"
+  APPROVED  = "APPROVED"
+  REJECTED  = "REJECTED"
+  SETTLED   = "SETTLED"
+  CANCELLED = "CANCELLED"
+}
+
+model Team {
+  id   String @id
+  name String
+
+  users   User[]
+  clients Client[]
+  cases   Case[]
+
+  @@map("team")
+}
+
+model User {
+  id           String  @id
+  name         String
+  email        String  @unique
+  role         Role
+  /// Null for an administrator.
+  teamId       String?
+  passwordHash String
+
+  team     Team?       @relation(fields: [teamId], references: [id])
+  sessions Session[]
+  cases    Case[]
+  events   CaseEvent[]
+
+  @@check(expression: sql`email = lower(email)`, name: "user_email_lower_case")
+  @@map("user")
+}
+
+model Session {
+  /// The SHA-256 of the token in the cookie.
+  tokenHash  String   @id
+  userId     String
+  signedInAt DateTime
+
+  user User @relation(fields: [userId], references: [id])
+
+  @@map("session")
+}
+
+model SignInAttempt {
+  seq       Counter  @id @default(autoincrement())
+  /// In lower case; it need not belong to a user.
+  address   String
+  at        DateTime
+  succeeded Boolean
+
+  @@index([address, at])
+  @@map("sign_in_attempt")
+}
+
+model Desk {
+  id           String   @id
+  name         String
+  min          Money
+  max          Money
+  currencies   String[]
+  /// The jurisdictions whose clients the desk takes.
+  perimeter    String[]
+  /// A list of { upTo, feePct } as in the seed, the lowest upTo first.
+  feeTiers     Json(storage: jsonb)
+  hasAgreement Boolean
+  /// An IANA name such as Europe/Berlin.
+  timezone     String
+  /// HH:mm in the timezone of the desk.
+  cutoff       String
+  openLimit    Money
+
+  cases Case[]
+
+  @@map("desk")
+}
+
+model Client {
+  id               String @id
+  name             String
+  jurisdiction     String
+  consentExpiresOn Date
+  teamId           String
+
+  team  Team   @relation(fields: [teamId], references: [id])
+  cases Case[]
+
+  @@index([teamId])
+  @@map("client")
+}
+
+model Case {
+  seq         Counter    @id @default(autoincrement())
+  id          String     @unique
+  /// Made by the caller once per confirmation.
+  requestId   Uuid
+  status      CaseStatus
+  teamId      String
+  clientId    String
+  deskId      String
+  side        Side
+  asset       Asset
+  currency    String
+  amount      Money
+  feePct      Decimal(as: string, precision: 5, scale: 2)
+  feeAmount   Money
+  createdAt   DateTime
+  createdById String
+
+  // The indexes and the unique constraint below begin with the columns of three of these references.
+  team      Team        @relation(fields: [teamId], references: [id], index: false)
+  client    Client      @relation(fields: [clientId], references: [id])
+  desk      Desk        @relation(fields: [deskId], references: [id], index: false)
+  createdBy User        @relation(fields: [createdById], references: [id], index: false)
+  events    CaseEvent[]
+
+  @@unique([createdById, requestId])
+  @@index([deskId, currency, status])
+  @@index([teamId, createdAt, seq])
+  @@map("case")
+}
+
+model CaseEvent {
+  seq     Counter       @id @default(autoincrement())
+  caseSeq BigInt(as: number)
+  type    CaseEventType
+  at      DateTime
+  byId    String
+  /// The reason or the reference.
+  note    String?
+
+  case Case @relation(fields: [caseSeq], references: [seq], index: false)
+  by   User @relation(fields: [byId], references: [id])
+
+  @@index([caseSeq, seq])
+  @@map("case_event")
+}

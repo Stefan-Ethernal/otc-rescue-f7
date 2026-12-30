@@ -8,7 +8,10 @@
   },
   "scripts": {
     "build": "pnpm --recursive run build",
-    "start": "pnpm build && exec node apps/api/dist/main.js",
+    "start": "pnpm build && pnpm db:migrate && exec node apps/api/dist/main.js",
+    "db:reset": "pnpm --filter @otc/api run db:reset",
+    "db:migrate": "pnpm --filter @otc/api run db:migrate",
+    "db:plan": "pnpm --filter @otc/api run db:plan",
     "dev:web": "pnpm --filter @otc/web run dev",
     "lint": "oxlint && prettier --check .",
     "format": "prettier --write .",

@@ -19,7 +19,7 @@ run at the same time.
   `apps/api/test/database.e2e-spec.ts`
 - Modify: `apps/api/vitest.config.e2e.ts` (global setup), `apps/api/package.json` and
   `package.json` (scripts `db:reset`, `db:migrate`, `db:plan`, `start` with the migration),
-  `apps/api/src/app.module.ts` (imports `DbModule`), `README.md` and `CLAUDE.md` (the commands)
+  `apps/api/src/app.module.ts` (imports `DbModule`), `apps/api/tsconfig.json` (includes `prisma.config.ts`), `README.md` and `CLAUDE.md` (the commands)
 
 **Interfaces:**
 
@@ -55,40 +55,47 @@ foreign key.
 | S6 | interaction | Given a table added later without the reset knowing it, when the test compares the database's tables with those the reset empties, then it fails | test `the reset knows every table` (red at Step 3) |
 | S7 | interaction | Given two checkouts, or the suites `api` and `e2e` of one, on one server, when one prepares its databases, then those of the other still exist and the database of `DATABASE_URL` is untouched | test `a suite drops only its own databases` (red at Step 3) |
 | S8 | negative | Given a changed `contract.prisma` without `contract emit`, or an emitted contract without its migration, when `pnpm check` runs, then the drift is found: the test emits into a temporary directory, compares with the committed files, and verifies a migrated database | test `source, emitted contract and migrations agree` (red at Step 3) |
+| S9 (round 0) | interaction | Given a migrated database with cases, clients and sessions, when the migrations are applied again as `pnpm start` does, then it succeeds and every row is still there | test `migrating a used database keeps its data` (red at Step 3) |
+| S10 (round 0) | negative | Given a database with cases, when the seed fails halfway (the test adds a constraint that refuses one seed client), then `seedDatabase` rejects and all earlier rows are still there | test `a failed seed changes nothing` (red at Step 3) |
+| S11 (round 0) | negative | Given a seed with a missing field, an unknown field or an unknown role, when it is parsed, then the error names the place and nothing is written | test `a surprising seed file is refused` in `database.e2e-spec.ts` (red at Step 3) |
+| S12 (round 0) | happy | Given a case of `999999999999.99` and one of `600000`, when they are read back, then the amounts are the strings `999999999999.99` and `600000.00` | test `money is stored to the cent` (red at Step 3) |
+| S13 (round 0) | interaction | Given two resets at the same moment on one database, when both end, then both succeed and exactly the seed is left | test `two resets at once leave one seed` (red at Step 3) |
+| S14 (round 0) | negative | Given a `DATABASE_URL` with a password and an unreachable server, when the migration command runs (the CLI, not `pnpm db:reset`, which rebuilds `dist`), then it exits non-zero and its output does not contain the password | test `a failed migration does not print the password` (red at Step 3) |
+| S15 (round 0) | happy | Given one password hashed twice, when the hashes are compared, then they differ, both verify, and both name argon2id with `m=19456,t=2,p=1` | test `a hash is salted and has the agreed cost` (red at Step 3) |
 
 ## Steps
 
-- [ ] **Step 1: Check the tools.** Confirm the index's Prisma facts on the installed version.
+- [x] **Step 1: Check the tools.** Confirm the index's Prisma facts on the installed version.
   Command: `PRISMA_DISABLE_TELEMETRY=1 pnpm --filter api exec prisma --version`. Expected: `8.0.1` or a newer 8.
 
-- [ ] **Step 2: Write the contract.** `contract.prisma` as in the table; `prisma.config.ts` with
+- [x] **Step 2: Write the contract.** `contract.prisma` as in the table; `prisma.config.ts` with
   `parent: false` and `db.connection` from `DATABASE_URL`. Load `sql:migration-author` and
   `sql:schema-review` first; where they describe another tool, the index's facts win.
   Command: `pnpm --filter api exec prisma contract emit`. Expected: `Emitted contract.json and contract.d.ts`.
 
-- [ ] **Step 3: Write the failing tests and see them fail.** `test-database.ts` connects with `pg`
+- [x] **Step 3: Write the failing tests and see them fail.** `test-database.ts` connects with `pg`
   and works as the index says: one template per suite, clean-up of its own suite only (`FORCE`).
   `global-setup.ts` prepares the suite `api`; task 05 does it for `e2e`. Suites run with `DB_POOL_MAX=5`.
-  Command: `pnpm test:unit passwords; pnpm test:api database`. Expected: both fail, the modules are missing.
+  Command: `pnpm --filter @otc/api run test:unit passwords; pnpm test:api database`. Expected: both fail, the modules are missing.
 
-- [ ] **Step 4: Plan the migration.** On a scratch database, `prisma migration plan --name init`; read the
+- [x] **Step 4: Plan the migration.** On a scratch database, `prisma migration plan --name init`; read the
   SQL it prints against the table above; commit the migration directory, snapshots and refs.
   Command: `pnpm --filter api exec prisma db migrate --db <scratch url> --no-advance-ref && pnpm --filter api exec prisma db verify --db <scratch url>`.
   Expected: `The database's contract signature and schema match the contract`.
 
-- [ ] **Step 5: Implement the client, the seed and the reset.** `db.ts` builds the client from the emitted
-  contract with `poolOptions.max` from `DB_POOL_MAX`; `DbService` closes it on shutdown. `seed-file.ts` parses `spec/seed.json` with Zod and fails
+- [x] **Step 5: Implement the client, the seed and the reset.** `db.ts` builds the client from the emitted
+  contract with `poolOptions.max` from `DB_POOL_MAX`; `DbService` closes it on shutdown and does not connect before its first use. `seed-file.ts` parses `spec/seed.json` with Zod and fails
   loudly on a surprise. `seedDatabase` runs `TRUNCATE … RESTART IDENTITY` and the inserts in one
   transaction and hashes each password once per process. `reset.ts` is the command.
-  Command: `pnpm test:unit passwords && pnpm test:api database`. Expected: all pass.
+  Command: `pnpm --filter @otc/api run test:unit passwords && pnpm test:api database`. Expected: all pass.
 
-- [ ] **Step 6: Add the scripts.** `db:reset` compiles the API, applies the migrations with
+- [x] **Step 6: Add the scripts.** `db:reset` compiles the API, applies the migrations with
   `--no-advance-ref`, seeds, and prints what it loaded; `db:migrate` only migrates; `db:plan` emits the
   contract and plans a migration; `start` is build, `db:migrate`, serve. Telemetry and the skills reminder
   of the CLI are off in these scripts. The working tree stays clean after each.
   Command: `pnpm db:reset && pnpm db:reset && git status --short`. Expected: both succeed, no changed file.
 
-- [ ] **Step 7: Document and commit.** The commands, and how to change the schema, in `CLAUDE.md` and `README.md`.
+- [x] **Step 7: Document and commit.** The commands, and how to change the schema, in `CLAUDE.md` (Stack and Layout too) and `README.md`.
 
   ```bash
   git add -A
@@ -112,3 +119,15 @@ Expected: the gate exits 0 (S1–S8); `5|12|9`; `0`; no output from git. A run o
 - `pnpm db:reset` gives exactly the seed on an empty and on a used database (S1, S2, S6).
 - The database itself refuses unknown values and double requests (S3, S4); passwords are hashes (S5).
 - Suites of several checkouts can run together (S7), and a contract without its migration fails the gate (S8).
+
+## Plan revision
+
+**Problem** (review finding 1): Step 5 asks that `DbService` connects with its first use and closes at shutdown, but no
+scenario proves it, so either could be lost unnoticed and later suites would leave connections open.
+
+| Id | Kind | Given / When / Then | Proof |
+| --- | --- | --- | --- |
+| S16 | interaction | Given the application on a test database, when it has started, then that database has no connection; when it has queried, then at least one; when it is closed, then none again | test `the application connects with its first query and lets go at the end` in `database.e2e-spec.ts` (red at Step 8) |
+
+- [x] **Step 8: Prove the life of the connection.** Write S16, see it fail with the shutdown hook removed, then pass.
+  Command: `pnpm test:api database`. Expected: pass.
