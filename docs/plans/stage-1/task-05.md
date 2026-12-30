@@ -87,7 +87,7 @@ Clients, Import. `/` leads to `/cases`. A route the role may not use shows `not-
 
 ## Steps
 
-- [ ] **Step 1: Write the failing tests.** First see that Playwright loads the API's `seed.ts` with its JSON contract; if it does not,
+- [x] **Step 1: Write the failing tests.** First see that Playwright loads the API's `seed.ts` with its JSON contract; if it does not,
   run `apps/api/dist/db/reset.js` as a child process with the worker's `DATABASE_URL`. Component tests with MSW for S3, S4, S9,
   S11, S12, S14, S15, S17 to S19 and S21; Playwright for S1, S2, S5 to S8, S13, S16 and S20 (S6 with `asOf` 8 hours later; the
   emptied cache of S7 also in a component test with a query of its own). `startServer` becomes
@@ -96,10 +96,10 @@ Clients, Import. `/` leads to `/cases`. A route the role may not use shows `not-
   setup), a server with `TEST_CLOCK=1`, pages that send the index's test time, and the fixtures
   `signIn`, `apiAs` and `resetData`; `asOf(time)` changes the time for one test.
 
-- [ ] **Step 2: Run them and see them fail.** `pnpm --filter @otc/web run test:unit; pnpm build && pnpm test:e2e sign-in`.
+- [x] **Step 2: Run them and see them fail.** `pnpm --filter @otc/web run test:unit; pnpm build && pnpm test:e2e sign-in`.
   Expected: fail, there is no sign-in page.
 
-- [ ] **Step 3: Design the tokens and components.** Load `react:react-component` and `typescript:ts-conventions`.
+- [x] **Step 3: Design the tokens and components.** Load `react:react-component` and `typescript:ts-conventions`.
   Tailwind theme variables for colour roles (page, surface, line, text, quiet text, accent, and one pair per
   status), light and dark by `prefers-color-scheme`, contrast at least 4.5:1. System fonts, tabular figures for
   money, targets of at least 44 px on a phone. Native `button`, `input`, `select` and `dialog`. A status is a
@@ -108,7 +108,7 @@ Clients, Import. `/` leads to `/cases`. A route the role may not use shows `not-
   jsdom has no `showModal`: `ui.test.tsx` stubs it, and the first page task with a dialog proves the focus in the browser.
   Command: `pnpm --filter @otc/web run test:unit src/ui`. Expected: pass.
 
-- [ ] **Step 4: Implement library, frame and routes.** Pages are loaded lazily; the slots show their title and
+- [x] **Step 4: Implement library, frame and routes.** Pages are loaded lazily; the slots show their title and
   a short text only. Queries are not repeated after an `ApiFailure`; mutations are never repeated by the
   library. The query cache is emptied on signing in and out, and a page restored by Back asks for the session
   again. An error boundary offers to reload. Every page sets the document title and moves the focus to its
@@ -116,16 +116,16 @@ Clients, Import. `/` leads to `/cases`. A route the role may not use shows `not-
   The frame asks for the session again when the tab gets the focus and on navigation (S6, S13).
   Command: `pnpm --filter @otc/web run test:unit`. Expected: pass.
 
-- [ ] **Step 5: Implement signing in.** One line says what the product is for. The button shows that it works
+- [x] **Step 5: Implement signing in.** One line says what the product is for. The button shows that it works
   and cannot be pressed twice; password managers work (`autocomplete`). The demonstration passwords are not
   shown on the page.
   Command: `pnpm build && pnpm test:e2e sign-in smoke`. Expected: pass.
 
-- [ ] **Step 6: Look at it.** Take screenshots of sign-in (empty, wrong, locked) and the frame per role, at both
+- [x] **Step 6: Look at it.** Take screenshots of sign-in (empty, wrong, locked) and the frame per role, at both
   widths and schemes, into a directory made with `mktemp -d`, open them and fix what looks unfinished.
   Command: `pnpm check`. Expected: exit 0.
 
-- [ ] **Step 7: Commit.**
+- [x] **Step 7: Commit.**
 
   ```bash
   git add apps/web e2e
