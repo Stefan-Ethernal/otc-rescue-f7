@@ -1,0 +1,23 @@
+# Task 04 deviations
+
+- `apps/api/test/database.e2e-spec.ts` is in Touches (S24). Why: review finding 3 of task 02. Approved by: docs/brief.md (decide yourself).
+- Decided (class 3): a sign-in address has at most 254 and a password at most 200 characters; longer ones are 400. Evidence: 254 is the longest valid address, and the index of `sign_in_attempt` cannot hold a very long one. Undo: change the two limits.
+- Decided (class 4): `decorators.ts` is in `apps/api/src/http/`. Evidence: the index's row "Request decorators". Undo: move it back.
+- Decided (class 4): unknown `/api` routes get the error shape from the error filter, and `configure-app.ts` only sets `no-store`. Evidence: `configureApp` runs before Nest's routes and returns early without a web build. Undo: none sensible.
+- Decided (class 4): `startTestApp` gives every application a database of its own and drops it in `close()`. Evidence: S4 and S8 need two applications in one worker. Undo: name the database by worker only.
+- Decided (class 4): the probe controller also has a route with `@CsvBody()` and one that throws. Evidence: S12 and S18 need them. Undo: none needed.
+- Decided (class 4): the commands filter the API's package. Evidence: `CLAUDE.md`. Undo: restore the commands.
+- Decided (class 3): `startTestApp` also takes `cookieSecure` and `webRoot`. Evidence: S21 and S22 need them; the index is updated. Undo: build those two applications in the tests.
+- Decided (class 3): `SessionModule` registers all three guards. Evidence: Nest runs global guards in the order of their registration. Undo: move the providers.
+- Decided (class 3): `@RequestClock()` exists for signing in only. Evidence: D3 reads the clock again under the lock. Undo: pass the request to the service.
+- Decided (class 4): 100 kB is 102,400 bytes and 5 MB is 5,242,880. Evidence: the usual units of body parsers. Undo: `RULES` in `body.interceptor.ts`.
+- Decided (class 4): `U+0000` in an unknown field is ignored, in a known one it is 400. Evidence: `spec/api.md` ignores unknown fields. Undo: check the raw input in `validation.ts`.
+- Decided (class 4): every refusal that Nest or Express raises itself becomes 404, for example a path that cannot be decoded. Evidence: D12. Undo: `isRefusedAddress` in `error.filter.ts`.
+- Decided (class 4): a password of only spaces is a wrong password (401), not a wrong body. Evidence: it is a possible password. Undo: use `text(200)`.
+- Decided (class 4): sign-ins, failures, locks, sign-outs and refused roles are logged by user id, never by address. Evidence: `nestjs:security-checklist`. Undo: remove the log lines.
+- There is no limit per network address, only the lock per email address. Why: the spec names only the lock, and behind a proxy the address of a caller is not known without configuration; `REPORT.md` names it as a gap. Approved by: docs/brief.md (decide yourself).
+- For task 06: an absent CSV body reaches the handler as an empty `Buffer`; `validate` puts the field's name in front of a schema's message, so custom Zod messages are predicates (`has to …`); a route without `@Roles` is open to everybody signed in; use `validating()` when a schema goes into a parameter decorator. Why: how task 04 built it. Approved by: main session.
+- For task 07: an encoded `U+0000` in a path (`/api/cases/%00`) is not caught centrally, so a route with an id answers 404 itself; custom Zod messages are predicates (`has to …`); a route without `@Roles` is open to everybody signed in; `test-app.ts` exports `TEST_TIME` and `credentialsOf(userId)`. Why: how task 04 built it. Approved by: main session.
+- For task 08: custom Zod messages are predicates (`has to …`), because `validate` puts the field's name in front; a route without `@Roles` is open to everybody signed in. Why: how task 04 built it. Approved by: main session.
+- For task 09: an optional JSON body is `z.object({…}).optional()`; an encoded `U+0000` in a path is not caught centrally, so a route with an id answers 404 itself; custom Zod messages are predicates (`has to …`). Why: how task 04 built it. Approved by: main session.
+- For task 15: `REPORT.md` names as a known gap that signing in is limited per email address, not per network address. Why: task 04. Approved by: main session.
