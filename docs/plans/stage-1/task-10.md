@@ -46,6 +46,12 @@ in one go.
 | S17 (round 0) | happy | Given the drop area, when one file is dropped, then it is chosen like in the field; when several are dropped, then a sentence asks for one and none is chosen | test `a file can be dropped` (red at Step 2) |
 | S18 (round 0) | interaction | Given Nadia and a client with the id `a&b #1` whose consent ends today (`consentValid: true`), when shown, then it links to a new request, and `clientId` decodes to exactly that id | test `the link carries the exact client` (red at Step 2) |
 | S19 (round 0) | negative | Given a refusal with 10,000 listed lines whose message gives 12,000, when shown, then the message with the full number stands above the list | test `a cut list says how many lines are wrong` (red at Step 2) |
+| S20 (review) | interaction | Given a readable file, when Import is pressed, then a dialog names what will be added and what will change (consent from, to) before anything is sent, and says that an added client cannot be deleted; Cancel sends nothing and keeps the choice; the focus goes into the dialog and comes back | tests `nothing is sent before the preview is confirmed` and, in Playwright, `an import is previewed and confirmed` (red at Step 7) |
+| S21 (review) | negative | Given a file the page cannot read as clients, or a list of clients that did not load, when Import is pressed, then the first goes to the API, whose list of wrong lines counts, and the second says that it cannot tell new from existing | test `the preview never guesses` (red at Step 7) |
+| S22 (review) | happy | Given a finished import, when shown, then the added and the changed clients are named with their ids | test `the result names the clients` (red at Step 7) |
+| S23 (review) | happy | Given the page, when the current clients are saved, then the file has the import's format with every client exactly, names with commas and quotes too, and importing it unchanged changes nothing | test `the current clients can be saved, edited and imported` (red at Step 7) |
+| S24 (review) | negative | Given a refused import or one still running, when Adam signs out and a second administrator signs in, then no file name, wrong line or kept file is there, also when the answer comes later | test `an import belongs to one person` (red at Step 7, or green at once: then say so) |
+| S25 (review) | negative | Given a file name with `<img onerror=…>` and U+202E, when shown, then it is text and does not turn the sentence around it | test `a hostile file name stays in its place` (red at Step 7) |
 
 ## Steps
 
@@ -75,6 +81,23 @@ in one go.
   git commit -m "feat(web): add the clients and the import"
   ```
 
+## Plan revision (reviews of round 1)
+
+- [ ] **Step 7: Write the tests of S20 to S25 and see them fail, then implement them and the findings.** New files:
+  `apps/web/src/pages/import/client-file.ts` with its test (reads and writes the import's format: quotes, commas, line
+  ends, a byte order mark) and `apps/web/src/pages/import/preview.tsx`. The API alone decides what is wrong; the page
+  only reads ids, names and days to show them. Further findings:
+  - S10: an answer that is lost while the list of clients is open refreshes that list (a variant of S11).
+  - The notice of an unknown outcome says "still chosen" only while that is so, and that clients which the first try
+    added now count as updated.
+  - S9 also looks at `/clients` as Sami, who has clients with and without valid consent.
+  - Step 1 on the page says: a new client gets an id that is not in the list yet; a line replaces name, country and
+    consent; format the date column as text and save as CSV UTF-8 with commas. An error about a date repeats that.
+  - Once a new file is chosen, the old result is called the previous import. A wrong header says that the other lines
+    were not checked yet. The problem of a refused choice is announced.
+  - The administrator's search also finds ids. On a phone, a value of the example and a column name stay in one piece.
+  Command: `pnpm check`. Expected: exit 0. Commit: `fix(web): preview an import and name what it did`.
+
 ## Verify
 
 ```bash
@@ -82,11 +105,11 @@ pnpm check
 pnpm test:e2e clients import --reporter=list
 ```
 
-Expected: exit 0, every test S1 to S19 passed. `core:pr` runs the UX review of both pages, as Nora and as Adam,
+Expected: exit 0, every test S1 to S25 passed. `core:pr` runs the UX review of both pages, as Nora and as Adam,
 with the application started as the index's Workflow section says.
 
 ## Done when
 
 - Each person sees their clients and why one cannot be traded for (S1–S3, S14, S18).
-- A file is imported, or can be repaired in one go from the page (S4–S8, S10–S13, S15–S17, S19).
+- A file is imported, or can be repaired in one go from the page (S4–S8, S10–S13, S15–S17, S19–S25).
 - Both pages are accessible (S9), and the UX review has no open blocker or major.

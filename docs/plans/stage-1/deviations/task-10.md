@@ -15,3 +15,7 @@
 - Decided (class 4): the file field is visually hidden inside a "Choose a file" label, and the page shows the name and size itself. Evidence: the browser's own text cannot follow a dropped file. Undo: `FilePicker`.
 - For task 14: a Playwright test that changes clients restores the seed in `afterEach` with `resetData`. Why: the tests of a worker share one database. Approved by: main session.
 - For task 15: dropping a file is proven in jsdom only, not with a real drag, and no screen reader was used. Why: not verified in task 10. Approved by: main session.
+- Six scenario rows and Step 7 were added after the reviews. Why: 1 major and 2 minor (code), 1 medium and 1 low (security), 1 blocker, 5 majors and 7 minors (UX). Approved by: main session.
+- Decided (class 3): before an import is sent, the page shows what it will add and change, read from the file and compared with the loaded clients. Evidence: a wrong id adds a client that nobody can delete, or changes another one. Undo: send at once.
+- Decided (class 3): the list of clients does not say "last day today" or how many days are left (UX major 2). Evidence: `spec/api.md` gives `consentValid`, not the server's day, and the browser's clock is not the server's. Undo: a field with the day in the API.
+- Decided (class 4): the reasons of one wrong line stay one text (UX minor 11), and there is no filter for expired consent (UX minor 10). Evidence: the contract gives one message per line; the search finds the few clients. Undo: a list of reasons in the contract; a filter.
