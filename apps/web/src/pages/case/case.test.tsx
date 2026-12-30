@@ -606,6 +606,14 @@ describe('a new case is confirmed once', () => {
     expect((window.history.state as { usr: unknown }).usr ?? null).toBeNull();
   });
 
+  it('someone who goes back at once stays there', async () => {
+    arriveWith({ justCreated: true });
+    const opened = open(nora, caseOf(nora));
+    window.history.replaceState(null, '', '/cases/new'); // the page has not followed yet
+    await opened;
+    expect(window.location.pathname).toBe('/cases/new');
+  });
+
   it.each([null, 'justCreated', { justCreated: 'perhaps' }, { other: 1 }])(
     'not with the state %j',
     async (state) => {

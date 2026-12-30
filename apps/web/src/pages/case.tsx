@@ -106,7 +106,10 @@ function useJustCreated(): boolean {
   const [isNew] = useState(() => justCreatedState.safeParse(state).success);
   const hasState = state !== null;
   useEffect(() => {
-    if (hasState) void navigate(pathname + search + hash, { replace: true, state: null });
+    if (!hasState) return;
+    // The person may have gone back already, and the entry of another page is not ours to replace.
+    if (window.location.pathname !== pathname) return;
+    void navigate(pathname + search + hash, { replace: true, state: null });
   }, [hash, hasState, navigate, pathname, search]);
   return isNew;
 }

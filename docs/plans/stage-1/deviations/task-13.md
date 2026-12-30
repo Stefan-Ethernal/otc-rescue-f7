@@ -19,3 +19,5 @@
 - Decided (class 4): if any refusal reason does not pass by itself (such as no agreement), only rejecting is suggested. Evidence: waiting would not help. Undo: `nextStepWords` in `action-dialog.tsx`.
 - Decided (class 4): the link's hidden text is "number of cases not known". Evidence: Step 8 leaves the wording open. Undo: `WaitingCount` in `frame.tsx`.
 - Decided (class 4): a component test may take 20 seconds. Evidence: with every suite running side by side, tests of finished pages hit the limit of 5 seconds and passed alone. Undo: the default in `vite.config.ts`.
+- Two tests of tasks 05 and 11 are changed where they met this page and the list for the first time: an administrator's and a trader's list asks for cases without asking for a count, and the state of a new case is read by its page, which says "The case is created". Why: the full gate failed on the merged state. Approved by: main session.
+- Decided (class 4): the case page leaves the history alone once the person has gone back. Evidence: the CI run of the pull request failed there, `someone who goes back at once stays there` failed before the fix. Undo: the guard in `useJustCreated`.

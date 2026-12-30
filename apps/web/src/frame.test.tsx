@@ -83,8 +83,9 @@ describe('the navigation counts what waits', () => {
     const asked = vi.fn<() => void>();
     server.use(
       sessionOf(person),
-      http.get('/api/cases', () => {
-        asked();
+      http.get('/api/cases', ({ request }) => {
+        // The page itself asks for the cases of every status.
+        if (new URL(request.url).searchParams.has('status')) asked();
         return refusal(500, 'INTERNAL_ERROR');
       }),
     );
