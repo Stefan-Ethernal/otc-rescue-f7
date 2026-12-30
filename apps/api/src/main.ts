@@ -1,3 +1,4 @@
+import { Logger } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { AppModule } from './app.module.js';
@@ -9,3 +10,4 @@ const app = await NestFactory.create<NestExpressApplication>(AppModule, { bodyPa
 configureApp(app);
 app.enableShutdownHooks();
 await app.listen(port);
+new Logger('main').log(`Listening on port ${port}`);

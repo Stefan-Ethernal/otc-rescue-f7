@@ -12,3 +12,4 @@
 - Decided (class 4): `baseURL` of the Playwright fixtures stays test-scoped and reads a worker-scoped `server`. Evidence: Playwright defines `baseURL` as test-scoped. Undo: none needed.
 - Decided (class 4): PostgreSQL in CI uses `trust` authentication. Evidence: it is a throw-away database and the workflow needs no password. Undo: set `POSTGRES_PASSWORD`.
 - Decided (class 4): the root has the scripts `dev:web` and `format` too. Evidence: the README needs a command for development. Undo: delete them.
+- Decided (class 3): the server logs `Listening on port <n>`, and the Playwright fixture waits for that line of its own server and tries again on a taken port. Evidence: review finding 2, two workers could share one server unnoticed. Undo: wait for `/api/health` only.

@@ -8,6 +8,7 @@ export { expect } from '@playwright/test';
 
 export const repositoryRoot = join(import.meta.dirname, '../..');
 
+const START_ATTEMPTS = 3;
 const START_LIMIT_MS = 30_000;
 const STOP_LIMIT_MS = 5_000;
 
@@ -43,6 +44,18 @@ async function isHealthy(url: string): Promise<boolean> {
 
 /** Starts the built application (`pnpm build` first) on a free port and waits until it answers. */
 export async function startServer(cwd: string = repositoryRoot): Promise<Server> {
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      return await startOnce(cwd);
+    } catch (error) {
+      // Another process can take the free port before the server does.
+      const isPortTaken = error instanceof Error && error.message.includes('EADDRINUSE');
+      if (!isPortTaken || attempt === START_ATTEMPTS) throw error;
+    }
+  }
+}
+
+async function startOnce(cwd: string): Promise<Server> {
   const port = await freePort();
   const url = `http://localhost:${port}`;
   const child = spawn(process.execPath, [join(repositoryRoot, 'apps/api/dist/main.js')], {
@@ -67,7 +80,8 @@ export async function startServer(cwd: string = repositoryRoot): Promise<Server>
   };
 
   const deadline = Date.now() + START_LIMIT_MS;
-  while (!(await isHealthy(url))) {
+  // Its own output first: on a port that was taken meanwhile another server would answer.
+  while (!output.includes(`Listening on port ${port}`) || !(await isHealthy(url))) {
     if (!isRunning(child) || Date.now() > deadline) {
       await stop();
       throw new Error(`The server did not start. Has "pnpm build" run?\n${output}`);
