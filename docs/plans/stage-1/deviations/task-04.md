@@ -23,3 +23,11 @@
 - For task 15: `REPORT.md` names as a known gap that signing in is limited per email address, not per network address. Why: task 04. Approved by: main session.
 - The task file has a Plan revision with S25 to S27: a writing request from a page of another origin is 403, signing in again ends the former session of that browser, and the log is tested. Why: security review findings 1, 2, 3 and 5. Approved by: docs/brief.md (decide yourself).
 - For task 15: `REPORT.md` names beside the missing limit per network address that failed attempts for unknown addresses are never removed. Why: security review finding 4 of task 04. Approved by: main session.
+- Decided (class 3): `apps/web/vite.config.ts` sets `changeOrigin: false` on the proxy, although the file is not in Touches. Evidence: a browser that sends only `Origin` got 403 through the development proxy. Undo: restore the short form.
+- Decided (class 3): the origin is checked before the guards, so a foreign page gets 403 even without a session. Evidence: Nest runs the check as middleware, and no other program sends such headers. Undo: a guard of our own.
+- Decided (class 4): the warning about the test clock is written in `ClockGuard.onModuleInit`. Evidence: a test can see it there. Undo: move it to `main.ts`.
+- Decided (class 4): signing in again ends the former session of the browser with the test clock on too. Evidence: S27 makes no exception. Undo: look at `config.testClock` in `signIn`.
+- For task 06: throw `ApiError('FORBIDDEN', …)`, never Nest's `ForbiddenException`; an agent that signs in twice loses its first session. Why: security fixes of task 04. Approved by: main session.
+- For task 07: throw `ApiError('FORBIDDEN', …)`, never Nest's `ForbiddenException`; an agent that signs in twice loses its first session. Why: security fixes of task 04. Approved by: main session.
+- For task 09: throw `ApiError('FORBIDDEN', …)`, never Nest's `ForbiddenException`; an agent that signs in twice loses its first session. Why: security fixes of task 04. Approved by: main session.
+- For task 15: the handover documents say that a reverse proxy has to pass the original `Host` on, and that `COOKIE_SECURE=1` belongs to HTTPS. Why: security fixes of task 04. Approved by: main session.

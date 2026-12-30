@@ -131,7 +131,7 @@ again leaves the browser's former session valid; the test clock can be on withou
 | S26 | negative | Given a wrong password of a known and of an unknown address, a lock, a success, a sign-out and a refused role, when the log is read, then each is there with the user id or `an unknown address`, and no line holds an address, a password or a token | test `the log names the event and the person, never a secret` (red at Step 7) |
 | S27 | interaction | Given a browser with A's session, when B signs in there, then A's old cookie answers 401; when the sign-in fails, then A's session still works; A's sessions elsewhere stay | test `signing in again replaces the session of that browser` (red at Step 7) |
 
-- [ ] **Step 7: Close the four gaps.** `app.enableCsrfProtection()` in `configureApp`, its refusal as 403 `FORBIDDEN` in the error
+- [x] **Step 7: Close the four gaps.** `app.enableCsrfProtection()` in `configureApp`, its refusal as 403 `FORBIDDEN` in the error
   filter; S27 in the transaction of the sign-in; one warning at start when `TEST_CLOCK=1`. Tests first; S26 is seen red by
   logging an address on purpose.
   Command: `pnpm check`. Expected: exit 0.
