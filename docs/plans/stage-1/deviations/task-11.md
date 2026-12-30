@@ -16,3 +16,6 @@
 - Decided (class 4): `1,000` is read as one thousand and `12.345` is refused. Evidence: step 3 and S8. Undo: change `readAmount`.
 - Decided (class 4): when no desk can take the trade, the page names per desk what would help. Evidence: S10. Undo: drop `remedyWords`.
 - For task 15: axe did not look at the open dialog, the "no desk" state and the refusal of the new request; no screen reader or real phone was used. Why: not verified in task 11. Approved by: main session.
+- Four scenario rows and Step 8 were added after the reviews. Why: 2 majors and 3 minors (code), 2 majors and 6 minors (UX). Approved by: main session.
+- Decided (class 4): the page does not offer to rewrite an unclear amount (UX minor 7). Evidence: S8, nothing is guessed; the message gives the form. Undo: a button with the likely reading.
+- For task 15: the product text does not say whether a desk's fee comes on top of the amount or out of it; the page shows it beside the amount. Why: UX minor 8 of task 11. Approved by: main session.

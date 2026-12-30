@@ -58,6 +58,10 @@ phone that opens the application over plain HTTP.
 | S23 (round 0) | interaction | Given a draft for one client, when she opens the page with the `clientId` of another, then that client is chosen, and the old desks and `requestId` are gone; with an open question, that comes first | test `a client from the address replaces the draft` (red at Step 2) |
 | S24 (round 0) | negative | Given two clients with the same name, when choosing, then they can be told apart, and the chosen one is sent | test `clients with the same name are told apart` (red at Step 2) |
 | S25 (round 0) | negative | Given `0,500`, `1,5`, `1,00,000`, 13 digits, or `600,000 EUR`, when typed, then a sentence says what to write, and nothing is sent | test `an amount is never guessed` (red at Step 2) |
+| S26 (review) | interaction | Given an unchanged entry and a desk that has closed or opened since, when `Find a desk` is pressed again, then the desks are asked for again and the new answer and time are shown | component test `searching again asks again` (red at Step 8) |
+| S27 (review) | interaction | Given an open question and the `clientId` of another client in the address, when the retry is refused, then the entry of the refused request stays | test `a refused retry keeps its entry whatever the address says` (red at Step 8) |
+| S28 (review) | happy | Given eligible desks, when shown and when confirming, then each says until when it takes trades, in the desk's time, and above the limit that the approval must come before then | component test `the desk says until when it takes trades` (red at Step 8) |
+| S29 (review) | interaction | Given an open case of the team for the same client, side, asset, currency and amount, when confirming, then the page names it with a link and does not block; when the cases cannot be loaded, confirming still works | component test `a case that is already there is named` (red at Step 8) |
 
 ## Steps
 
@@ -96,6 +100,18 @@ phone that opens the application over plain HTTP.
   git commit -m "feat(web): add the new request"
   ```
 
+## Plan revision (reviews of round 1)
+
+- [ ] **Step 8: Write the tests of S26 to S29 and see them fail, then implement them and the findings.**
+  - S29 reads `GET /api/cases?q=<client's name>` (page size 100) and keeps pending and approved cases that match.
+  - `Search again` in the notice of a refusal goes through the form's own check, so a wrong field is named.
+  - What would help never names one thing twice or two opposite directions of the amount; both pairs are tested.
+  - The confirmation also says that the creator can cancel until the case is settled, and that a settlement ends it.
+  - With an open question the page's lead says that the confirmation was sent and no answer came back. In its
+    dialog `Try again` is the primary act and starting anew the secondary one.
+  - A problem of the amount is in view on a phone, not only its field. The leftover spaces in `entry-form.tsx` go.
+  Command: `pnpm check`. Expected: exit 0. Commit: `fix(web): search desks anew and name a case that exists`.
+
 ## Verify
 
 ```bash
@@ -103,13 +119,13 @@ pnpm check
 pnpm test:e2e new-request --reporter=list --repeat-each=3
 ```
 
-Expected: exit 0, every test S1 to S25 passed three times. `core:pr` runs the UX review of the entry, the choice,
+Expected: exit 0, every test S1 to S29 passed three times. `core:pr` runs the UX review of the entry, the choice,
 the confirmation and the failure states as Nora, with the application started as the index's Workflow
 section says.
 
 ## Done when
 
-- A trader gets from the entry to a case and knows before confirming what will happen (S1–S3, S21).
-- No click, reload or lost answer creates a second case (S4–S6, S14–S20, S23).
-- Whatever cannot be done is explained, and nothing is guessed (S7–S12, S22, S24, S25).
+- A trader gets from the entry to a case and knows before confirming what will happen (S1–S3, S21, S28).
+- No click, reload or lost answer creates a second case (S4–S6, S14–S20, S23, S27, S29).
+- Whatever cannot be done is explained, and nothing is guessed (S7–S12, S22, S24–S26).
 - The page works by keyboard and on a phone (S13), and the UX review has no open blocker or major.
