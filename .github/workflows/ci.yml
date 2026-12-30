@@ -119,6 +119,9 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm test:api
+      - run: pnpm check:acceptance
+      - run: pnpm check:contract
+      - run: pnpm check:clone
 
   ui:
     runs-on: ubuntu-24.04

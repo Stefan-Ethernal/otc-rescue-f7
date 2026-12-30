@@ -1,0 +1,582 @@
+/**
+ * Checks the built application as a client that knows only `spec/api.md`: the routes, who may use
+ * them, the status codes and the shapes are read from there or written down here once more. It uses
+ * no code of the project and reports every difference it finds.
+ *
+ * Needs `psql` and `DATABASE_URL`; works on a database of its own beside that one.
+ */
+import { type ChildProcess, execFileSync, spawn, spawnSync } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
+import { once } from 'node:events';
+import { readFileSync } from 'node:fs';
+import { createServer } from 'node:net';
+import { join } from 'node:path';
+import { setTimeout as pause } from 'node:timers/promises';
+import { isDeepStrictEqual } from 'node:util';
+
+const root = join(import.meta.dirname, '..');
+const spec = readFileSync(join(root, 'spec/api.md'), 'utf8');
+const NOW = '2027-03-10T09:00:00Z';
+const START_LIMIT_MS = 30_000;
+
+const problems: string[] = [];
+function report(where: string, what: string): void {
+  problems.push(`${where}: ${what}`);
+}
+
+// --- What the specification says ---
+
+/** `VALIDATION_ERROR` → 400, and so on. */
+const statusOf = new Map(
+  [...spec.matchAll(/^\| (\d{3}) \| `(\w+)`/gm)].map(([, status, code]) => [code, Number(status)]),
+);
+/** `GET /api/cases/{id}` → who may use it. */
+const usersOf = new Map(
+  [...spec.matchAll(/^\| `(\w+ \/api[^`?]*)[^|]*\| ([^|]+) \|/gm)].map(
+    ([, route = '', who = '']) => [route, who],
+  ),
+);
+const [userExample, clientExample, , , caseExample] = (/```jsonc\n(.*?)```/s.exec(spec)?.[1] ?? '')
+  .split(/\n\s*\n/)
+  .map((block): unknown => JSON.parse(block.replaceAll(/^\/\/.*$/gm, '')));
+const exportHeader = /has the columns `([^`]+)`/.exec(spec)?.[1] ?? '';
+const seed: unknown = JSON.parse(readFileSync(join(root, 'spec/seed.json'), 'utf8'));
+
+// --- Shapes ---
+
+type Shape = (value: unknown, where: string) => void;
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function get(value: unknown, key: string): unknown {
+  return isRecord(value) ? value[key] : undefined;
+}
+
+function listOf(value: unknown): unknown[] {
+  return Array.isArray(value) ? value : [];
+}
+
+function matching(form: RegExp, name: string): Shape {
+  return (value, where) => {
+    if (typeof value !== 'string' || !form.test(value))
+      report(where, `${JSON.stringify(value)} is not ${name}`);
+  };
+}
+
+function oneOf(...values: unknown[]): Shape {
+  return (value, where) => {
+    if (!values.includes(value))
+      report(where, `${JSON.stringify(value)} is not one of ${JSON.stringify(values)}`);
+  };
+}
+
+function list(item: Shape): Shape {
+  return (value, where) => {
+    if (!Array.isArray(value)) report(where, 'is not a list');
+    listOf(value).forEach((element, index) => item(element, `${where}[${index}]`));
+  };
+}
+
+/** Exactly these fields. */
+function object(fields: Record<string, Shape>): Shape {
+  return (value, where) => {
+    if (!isRecord(value)) {
+      report(where, `${JSON.stringify(value)} is not an object`);
+      return;
+    }
+    for (const name of Object.keys(value))
+      if (!Object.hasOwn(fields, name)) report(`${where}.${name}`, 'is a field too many');
+    for (const [name, shape] of Object.entries(fields)) {
+      if (Object.hasOwn(value, name)) shape(value[name], `${where}.${name}`);
+      else report(`${where}.${name}`, 'is missing');
+    }
+  };
+}
+
+const text = matching(/\S/, 'a text');
+const money = matching(/^\d+\.\d\d$/, 'a number with two decimals');
+const day = matching(/^\d{4}-\d\d-\d\d$/, 'a day');
+const time = matching(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z$/, 'a time in UTC');
+const count: Shape = (value, where) => {
+  if (!Number.isInteger(value)) report(where, `${JSON.stringify(value)} is not a whole number`);
+};
+const orNull =
+  (shape: Shape): Shape =>
+  (value, where) => {
+    if (value !== null) shape(value, where);
+  };
+const nothing: Shape = (value, where) => {
+  if (value !== '') report(where, 'has a body');
+};
+
+const person = object({ id: text, name: text });
+const user = object({
+  id: text,
+  name: text,
+  email: text,
+  role: oneOf('TRADER', 'APPROVER', 'ADMIN'),
+  teamId: orNull(text),
+});
+const client = object({
+  id: text,
+  name: text,
+  jurisdiction: matching(/^[A-Z]{2}$/, 'a jurisdiction'),
+  consentExpiresOn: day,
+  teamId: text,
+  consentValid: oneOf(true, false),
+});
+const reasons = list(
+  oneOf(
+    'AMOUNT_BELOW_MIN',
+    'AMOUNT_ABOVE_MAX',
+    'CURRENCY_NOT_SUPPORTED',
+    'JURISDICTION_OUTSIDE_PERIMETER',
+    'NO_AGREEMENT',
+    'PAST_CUTOFF',
+    'OPEN_LIMIT_REACHED',
+  ),
+);
+const eligibility = object({
+  asOf: time,
+  eligible: list(object({ deskId: text, deskName: text, feePct: money, feeAmount: money })),
+  ineligible: list(object({ deskId: text, deskName: text, reasons })),
+});
+const caseFields = {
+  id: text,
+  status: oneOf('PENDING', 'APPROVED', 'REJECTED', 'SETTLED', 'CANCELLED'),
+  teamId: text,
+  clientId: text,
+  clientName: text,
+  side: oneOf('BUY', 'SELL'),
+  asset: oneOf('BTC', 'ETH', 'USDC'),
+  currency: matching(/^[A-Z]{3}$/, 'a currency'),
+  amount: money,
+  deskId: text,
+  deskName: text,
+  feePct: money,
+  feeAmount: money,
+  createdAt: time,
+  createdBy: person,
+};
+const event = object({
+  type: oneOf('CREATED', 'APPROVED', 'REJECTED', 'SETTLED', 'CANCELLED'),
+  at: time,
+  by: person,
+  note: orNull(text),
+});
+const wholeCase = object({ ...caseFields, events: list(event) });
+const casePage = object({
+  items: list(object(caseFields)),
+  total: count,
+  page: count,
+  pageSize: count,
+});
+const csvOfCases: Shape = (value, where) => {
+  const [header, ...lines] = String(value).trimEnd().split(/\r?\n/);
+  if (header !== exportHeader) report(`${where} header`, `is ${header}`);
+  if (lines.length === 0) report(where, 'has no case');
+  for (const line of lines) if (!line.startsWith('case-')) report(where, `has the line ${line}`);
+};
+const detailsOf: Readonly<Record<string, Shape>> = {
+  DESK_INELIGIBLE: object({ reasons }),
+  IMPORT_INVALID: object({ errors: list(object({ line: count, message: text })) }),
+};
+
+function same(where: string, value: unknown, expected: unknown): void {
+  if (!isDeepStrictEqual(value, expected))
+    report(where, `is ${JSON.stringify(value)}, not ${JSON.stringify(expected)}`);
+}
+
+// --- Requests ---
+
+type Role = 'trader' | 'approver' | 'administrator' | 'nobody';
+const ROLES: readonly Role[] = ['trader', 'approver', 'administrator', 'nobody'];
+const personOf = { trader: 'nora', approver: 'nadia', administrator: 'adam' } as const;
+
+interface Answer {
+  readonly where: string;
+  readonly status: number;
+  readonly headers: Headers;
+  readonly body: unknown;
+}
+
+interface Call {
+  readonly cookie?: string | undefined;
+  readonly json?: unknown;
+  readonly csv?: string;
+  readonly asOf?: string;
+}
+
+let origin = '';
+
+async function call(route: string, { cookie, json, csv, asOf = NOW }: Call = {}): Promise<Answer> {
+  const [method = '', path = ''] = route.split(' ');
+  const headers = new Headers({ 'X-As-Of': asOf });
+  if (cookie !== undefined) headers.set('Cookie', cookie);
+  if (json !== undefined) headers.set('Content-Type', 'application/json');
+  if (csv !== undefined) headers.set('Content-Type', 'text/csv');
+  const body = csv ?? (json === undefined ? null : JSON.stringify(json));
+  const response = await fetch(origin + path, { method, headers, body });
+  const content = await response.text();
+  const isJson = response.headers.get('Content-Type')?.startsWith('application/json') ?? false;
+  return {
+    where: route,
+    status: response.status,
+    headers: response.headers,
+    body: isJson ? JSON.parse(content) : content,
+  };
+}
+
+function expectAnswer(answer: Answer, status: number, shape: Shape, note = ''): unknown {
+  const where = `${answer.where}${note}`;
+  if (answer.status === status) shape(answer.body, where);
+  else report(where, `answers ${answer.status}, not ${status}: ${JSON.stringify(answer.body)}`);
+  return answer.body;
+}
+
+const provoked = new Map<string, number>();
+
+function expectError(answer: Answer, code: string, note = ''): unknown {
+  const details = detailsOf[code];
+  const shape = object({ code: oneOf(code), message: text, ...(details && { details }) });
+  provoked.set(code, answer.status);
+  return expectAnswer(answer, statusOf.get(code) ?? 0, shape, note);
+}
+
+const signInWith = (email: string, password: string): Promise<Answer> =>
+  call('POST /api/session', { json: { email, password } });
+
+function credentialsOf(name: string): [email: string, password: string] {
+  const found = listOf(get(seed, 'users')).find((each) => get(each, 'id') === `user-${name}`);
+  return [String(get(found, 'email')), String(get(found, 'password'))];
+}
+
+/** The cookie of a new session. */
+async function signIn(name: string): Promise<string> {
+  const answer = await signInWith(...credentialsOf(name));
+  expectAnswer(answer, 200, user);
+  return answer.headers.getSetCookie()[0]?.split(';')[0] ?? '';
+}
+
+const trade = {
+  clientId: 'client-03',
+  side: 'BUY',
+  asset: 'BTC',
+  currency: 'EUR',
+  amount: '600000',
+};
+const newCase = (changes: object = {}) => ({
+  ...trade,
+  deskId: 'desk-quarry',
+  requestId: randomUUID(),
+  ...changes,
+});
+
+/** The id of a new case; above 500,000.00 it waits for an approval. */
+async function createCase(cookie: string, changes: object = {}): Promise<string> {
+  const answer = await call('POST /api/cases', { cookie, json: newCase(changes) });
+  return String(get(expectAnswer(answer, 201, wholeCase), 'id'));
+}
+
+const SMALL = { amount: '100000' };
+const importFile = (...lines: string[]) =>
+  ['id,name,jurisdiction,consentExpiresOn,teamId', ...lines, ''].join('\n');
+
+// --- The checks ---
+
+interface RouteCheck {
+  readonly status: number;
+  readonly shape: Shape;
+  /** Sends a valid request; a route that acts on a case gets one that the sender may act on. */
+  readonly send: (cookie: string | undefined, role: Role) => Promise<Answer>;
+}
+
+/** One valid request per route of the specification. */
+function routeChecks(nora: string, nadia: string): Record<string, RouteCheck> {
+  const get200 = (path: string, shape: Shape): RouteCheck => ({
+    status: 200,
+    shape,
+    send: (cookie) => call(`GET ${path}`, { cookie }),
+  });
+  /** The trader acts on her own case, the approver on hers. */
+  const action = (name: string, changes: object, json?: object): RouteCheck => ({
+    status: 200,
+    shape: wholeCase,
+    send: async (cookie) => {
+      const id = await createCase(nora, changes);
+      return call(`POST /api/cases/${id}/${name}`, { cookie, json });
+    },
+  });
+  return {
+    'POST /api/session': {
+      status: 200,
+      shape: user,
+      send: (_cookie, role) =>
+        signInWith(...credentialsOf(role === 'nobody' ? 'niels' : personOf[role])),
+    },
+    'GET /api/session': get200('/api/session', user),
+    'DELETE /api/session': {
+      status: 204,
+      shape: nothing,
+      send: async (cookie, role) =>
+        call('DELETE /api/session', {
+          cookie: cookie && role !== 'nobody' ? await signIn(personOf[role]) : undefined,
+        }),
+    },
+    'GET /api/desks': get200('/api/desks', (value, where) =>
+      same(
+        where,
+        value,
+        listOf(get(seed, 'desks')).toSorted((a, b) =>
+          String(get(a, 'name')).localeCompare(String(get(b, 'name')), 'en'),
+        ),
+      ),
+    ),
+    'GET /api/clients': get200('/api/clients', list(client)),
+    'POST /api/clients/import': {
+      status: 200,
+      shape: object({ created: count, updated: count }),
+      send: (cookie) =>
+        call('POST /api/clients/import', {
+          cookie,
+          csv: importFile('client-01,Alder Quay Group,DE,2028-12-31,team-north'),
+        }),
+    },
+    'POST /api/eligibility': {
+      status: 200,
+      shape: eligibility,
+      send: (cookie) => call('POST /api/eligibility', { cookie, json: trade }),
+    },
+    'POST /api/cases': {
+      status: 201,
+      shape: wholeCase,
+      send: (cookie) => call('POST /api/cases', { cookie, json: newCase() }),
+    },
+    'GET /api/cases': get200('/api/cases?status=&deskId=&q=&page=&pageSize=', casePage),
+    'GET /api/cases/export': get200('/api/cases/export?status=&deskId=&q=', csvOfCases),
+    'GET /api/cases/{id}': {
+      status: 200,
+      shape: wholeCase,
+      send: async (cookie) => call(`GET /api/cases/${await createCase(nadia)}`, { cookie }),
+    },
+    'POST /api/cases/{id}/approve': action('approve', {}),
+    'POST /api/cases/{id}/reject': action('reject', {}, { reason: 'Too large.' }),
+    'POST /api/cases/{id}/settle': action('settle', SMALL, { reference: 'S-1' }),
+    'POST /api/cases/{id}/cancel': action('cancel', {}),
+  };
+}
+
+type Cookies = Readonly<Record<Role, string | undefined>>;
+
+/** Every route as everybody: the right answer, or the refusal of someone who may not use it. */
+async function checkRoutes(cookies: Cookies): Promise<void> {
+  const checks = routeChecks(cookies.trader ?? '', cookies.approver ?? '');
+  same('the routes', Object.keys(checks).toSorted(), [...usersOf.keys()].toSorted());
+  for (const [route, { status, shape, send }] of Object.entries(checks)) {
+    const users = usersOf.get(route) ?? '';
+    for (const role of ROLES) {
+      const answer = { ...(await send(cookies[role], role)), where: route };
+      const note = ` as ${role}`;
+      if (users === 'anyone') expectAnswer(answer, status, shape, note);
+      else if (role === 'nobody') expectError(answer, 'NOT_SIGNED_IN', note);
+      else if (users === 'signed in' || users.includes(role))
+        expectAnswer(answer, status, shape, note);
+      else expectError(answer, 'FORBIDDEN', note);
+    }
+    console.log(`route  ${route} (${users})`);
+  }
+}
+
+/** Runs first: the example of the specification is the first case of a new database. */
+async function checkExamples(cookie: string): Promise<void> {
+  const body = newCase();
+  const first = await call('POST /api/cases', { cookie, json: body });
+  same('the example of a case', expectAnswer(first, 201, wholeCase), caseExample);
+  const repeated = await call('POST /api/cases', { cookie, json: body });
+  same('a repeated request', expectAnswer(repeated, 200, wholeCase), caseExample);
+  same('the example of a user', (await call('GET /api/session', { cookie })).body, userExample);
+  const clients = await call('GET /api/clients', { cookie });
+  same('the example of a client', listOf(clients.body)[0], clientExample);
+}
+
+/** Paging, searching and the header of the export. */
+async function checkList(cookie: string): Promise<void> {
+  const total = get((await call('GET /api/cases', { cookie })).body, 'total');
+  const pageOf = async (query: string) => {
+    const { body } = await call(`GET /api/cases?${query}`, { cookie });
+    const [items, ...rest] = ['items', 'total', 'page', 'pageSize'].map((key) => get(body, key));
+    return [listOf(items).length, ...rest];
+  };
+  same('the first page', (await pageOf('')).slice(1), [total, 1, 20]);
+  same('a page of one', await pageOf('page=2&pageSize=1'), [1, total, 2, 1]);
+  same('a page after the last one', await pageOf('page=999'), [0, total, 999, 20]);
+  same('a wildcard', await pageOf('q=%25'), [0, 0, 1, 20]);
+  same('an unknown field', (await pageOf('colour=red'))[1], total);
+  same('a search in upper case', (await pageOf('q=COPPER'))[1], total);
+  for (const query of ['page=0', 'pageSize=0', 'pageSize=101', 'status=OPEN'])
+    expectError(await call(`GET /api/cases?${query}`, { cookie }), 'VALIDATION_ERROR');
+  const file = await call('GET /api/cases/export', { cookie });
+  if (!file.headers.get('Content-Type')?.startsWith('text/csv'))
+    report('GET /api/cases/export', 'is not text/csv');
+}
+
+/** The codes that the roles alone do not provoke, and which check answers when several fail. */
+async function checkErrors(trader: string, approver: string, administrator: string): Promise<void> {
+  const [email, password] = credentialsOf('noah');
+  expectError(await signInWith(email, 'wrong'), 'WRONG_CREDENTIALS');
+  for (let attempt = 1; attempt < 5; attempt += 1) await signInWith(email, 'wrong');
+  expectError(await signInWith(email.toUpperCase(), password), 'TOO_MANY_ATTEMPTS');
+
+  const late = '2027-03-10T16:30:00Z'; // after the cutoff of the desk, before the session ends
+  const create = (json: unknown, cookie?: string, asOf = NOW) =>
+    call('POST /api/cases', { cookie, json, asOf });
+  expectError(await call('GET /api/session', { asOf: 'nonsense' }), 'VALIDATION_ERROR');
+  expectError(await create({}), 'NOT_SIGNED_IN', ' (401 before 400)');
+  expectError(await create({}, administrator), 'FORBIDDEN', ' (403 before 400)');
+  const foreign = { clientId: 'client-05' };
+  expectError(
+    await create(newCase({ ...foreign, amount: '0' }), trader),
+    'VALIDATION_ERROR',
+    ' (400 before 404)',
+  );
+  expectError(await create(newCase(foreign), trader), 'NOT_FOUND', ' (another team)');
+  const act = (id: string, action: string, json?: unknown) =>
+    call(`POST /api/cases/${id}/${action}`, { cookie: approver, json });
+  expectError(await act('case-9999', 'settle', { reference: ' ' }), 'VALIDATION_ERROR');
+  expectError(await act('case-9999', 'approve'), 'NOT_FOUND');
+
+  const own = await createCase(approver);
+  expectAnswer(await act(own, 'cancel'), 200, wholeCase);
+  expectError(await act(own, 'approve'), 'OWN_CASE', ' (403 before 409)');
+  const settled = await createCase(trader, { ...SMALL, clientId: 'client-02' });
+  expectAnswer(await act(settled, 'settle', { reference: 'S-2' }), 200, wholeCase);
+  const cancelled = await call(`POST /api/cases/${settled}/approve`, {
+    cookie: approver,
+    asOf: late,
+  });
+  expectError(cancelled, 'INVALID_STATE', ' (409 before 422)');
+  const colleagues = await createCase(approver);
+  const asTrader = await call(`POST /api/cases/${colleagues}/cancel`, { cookie: trader });
+  expectError(asTrader, 'FORBIDDEN', ' (a case that the trader did not create)');
+
+  const refused = expectError(await create(newCase(), trader, late), 'DESK_INELIGIBLE');
+  same('details.reasons', get(get(refused, 'details'), 'reasons'), ['PAST_CUTOFF']);
+  await checkExpiredConsent();
+  const wrongFile = importFile('client-01,Alder Quay Group,DE,2028-02-30,team-north');
+  const wrong = await call('POST /api/clients/import', { cookie: administrator, csv: wrongFile });
+  const [error] = listOf(get(get(expectError(wrong, 'IMPORT_INVALID'), 'details'), 'errors'));
+  same('the line of a wrong client', get(error, 'line'), 2);
+}
+
+/** In South, two clients have no valid consent. */
+async function checkExpiredConsent(): Promise<void> {
+  const cookie = await signIn('sami');
+  const json = newCase({ clientId: 'client-06' });
+  for (const route of ['POST /api/eligibility', 'POST /api/cases'])
+    expectError(await call(route, { cookie, json }), 'CONSENT_EXPIRED');
+}
+
+function printCodes(): void {
+  for (const [code = '', status] of statusOf) {
+    if (provoked.has(code)) console.log(`code   ${status} ${code}`);
+    else report(code, 'was not provoked');
+  }
+}
+
+// --- The server ---
+
+async function freePort(): Promise<number> {
+  const probe = createServer().listen(0);
+  await once(probe, 'listening');
+  const address = probe.address();
+  probe.close();
+  await once(probe, 'close');
+  if (address === null || typeof address === 'string') throw new Error('no free port');
+  return address.port;
+}
+
+async function waitFor(server: ChildProcess): Promise<void> {
+  const deadline = Date.now() + START_LIMIT_MS;
+  while (server.exitCode === null && Date.now() < deadline) {
+    const isUp = await fetch(`${origin}/api/session`).then(
+      () => true,
+      () => false,
+    );
+    if (isUp) return;
+    await pause(100);
+  }
+  throw new Error('the server did not start');
+}
+
+async function checkAll(): Promise<void> {
+  const cookies: Cookies = {
+    trader: await signIn('nora'),
+    approver: await signIn('nadia'),
+    administrator: await signIn('adam'),
+    nobody: undefined,
+  };
+  const { trader = '', approver = '', administrator = '' } = cookies;
+  await checkExamples(trader);
+  await checkRoutes(cookies);
+  await checkList(trader);
+  await checkErrors(trader, approver, administrator);
+  printCodes();
+}
+
+function psql(url: string, statement: string): void {
+  execFileSync('psql', [url, '--quiet', '--command', statement], { stdio: 'inherit' });
+}
+
+const serverUrl = process.env['DATABASE_URL'];
+if (!serverUrl) throw new Error('DATABASE_URL is missing');
+const database = `otc_contract_${process.pid}_${Date.now()}`;
+const databaseUrl = new URL(serverUrl);
+databaseUrl.pathname = `/${database}`;
+
+/** Runs a script of the project; its output matters only when it fails. */
+function run(script: string, env: NodeJS.ProcessEnv): void {
+  const { status, stdout, stderr } = spawnSync('pnpm', [script], {
+    cwd: root,
+    env,
+    encoding: 'utf8',
+  });
+  if (status !== 0) throw new Error(`pnpm ${script} failed\n${stdout}\n${stderr}`);
+}
+
+let server: ChildProcess | undefined;
+psql(serverUrl, `CREATE DATABASE ${database}`);
+try {
+  const port = await freePort();
+  const env = {
+    ...process.env,
+    DATABASE_URL: databaseUrl.href,
+    TEST_CLOCK: '1',
+    PORT: String(port),
+  };
+  run('build', env);
+  run('db:reset', env);
+  origin = `http://localhost:${port}`;
+  server = spawn(process.execPath, ['apps/api/dist/main.js'], {
+    cwd: root,
+    env,
+    stdio: ['ignore', 'ignore', 'inherit'],
+  });
+  await waitFor(server);
+  await checkAll();
+} finally {
+  if (server && server.exitCode === null) {
+    const closed = once(server, 'close');
+    server.kill('SIGTERM');
+    await closed;
+  }
+  psql(serverUrl, `DROP DATABASE ${database} WITH (FORCE)`);
+}
+
+if (problems.length > 0) {
+  console.error(`contract: ${problems.length} differences\n${problems.join('\n')}`);
+  process.exitCode = 1;
+} else {
+  console.log('contract: ok');
+}

@@ -14,6 +14,12 @@ export default defineConfig({
     exclude: [...configDefaults.exclude, 'dist/**'],
     setupFiles: ['src/test-setup.ts'],
     restoreMocks: true,
+    coverage: {
+      include: ['src/**/*.{ts,tsx}'], // also the files that no test loads
+      exclude: ['src/**/*.test.{ts,tsx}', 'src/test-*.ts'],
+      reporter: ['text-summary'],
+      thresholds: { statements: 92, branches: 88, functions: 92, lines: 93 },
+    },
     testTimeout: 20_000, // a machine that runs every suite at once needs longer than 5 seconds
   },
 });
