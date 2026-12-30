@@ -36,6 +36,11 @@ clone. What does not hold is fixed here.
 | S7 | interaction | Given a clone in which Adam imported `client-99`, when `pnpm start` runs again, then there are 13 clients; when `pnpm db:reset` runs again, then the 12 of the seed | live: `pnpm check:clone` → `restart keeps data: ok`, `second reset: ok` |
 | S8 | negative | Given the application broken in scratch (the team left out of a query; an approver may decide their own case), one at a time and reverted, when `roles.spec.ts` runs, then it fails | live: `pnpm build && pnpm test:e2e roles; echo $?` → not 0, twice |
 | S9 | negative | Given a matrix that is empty, lacks a bullet or a sentence in a paragraph of the spec, cites a test that does not exist or has a result other than `passed`, when checked, then it fails and names the row | live: `pnpm check:acceptance; echo $?` → not 0 for each |
+| S10 (round 0) | interaction | Given Adam imports a new client for South on the screen, when Sami requests a trade for it and Sofia opens the case, then both see the new name, and Nora sees neither client nor case | test `an imported client can be traded` in `journey.spec.ts` (red at Step 2) |
+| S11 (round 0) | interaction | Given a 390 px screen, when the journey of S4 runs, then every step can be done | test `a rescued trade from request to file`, once per width (red at Step 2) |
+| S12 (round 0) | negative | Given uncommitted changes, port 3000 taken, or a failure midway, when `check:clone` runs, then it exits non-zero with the reason and leaves no server, database or directory of its own | live: `pnpm check:clone; echo $?` (Step 4), three times |
+| S13 (round 0) | negative | Given the clone's server without `TEST_CLOCK`, when `X-As-Of: nonsense` is sent, then the answer is as without the header | live: `pnpm check:clone` → `test clock off: ok` (Step 4) |
+| S14 (round 0) | negative | Given a source file without any test, when coverage is collected, then it counts as uncovered; below a threshold the command fails | live: `pnpm test:unit --coverage; echo $?` (Step 5), threshold raised in scratch |
 
 ## Steps
 

@@ -1,0 +1,8 @@
+# Task 14 deviations
+
+- S5 is proven in three parts, with a timeout that fits: over the API all nine people see exactly their clients and cases; on the screen Nora, Nadia, Sami, Sofia and Adam open every page; for Nora, Nadia and Adam, on a pending, an approved and one finished case, own and a colleague's, the actions offered are exactly those the API accepts. Why: round 0, the full product of people, pages, states and actions is hundreds of steps, and `each state allows only its own actions` and `allowed-actions.test.ts` cover the rest. Approved by: main session.
+- S6: the contract check collects every difference; the five breaks are applied together and all five places must be named. Only a break that another hides runs alone. Why: round 0, five builds prove no more. Approved by: main session.
+- S9: the matrix has no column for the result; the check proves that each cited test or command exists, and `pnpm check` runs them. The failures are tested on scratch copies. Why: round 0, a hand-written "passed" proves nothing. Approved by: main session.
+- S3: a malformed `X-As-Of` answers 400 even without a session. Why: `DECISIONS.md` D1. Approved by: main session.
+- Coverage counts every file under `src` except tests and generated ones; the root script `test:unit` collects it, so `check` and `check:fast` do too. Why: round 0, Vitest otherwise leaves out files that no test loads, and `check` cannot pass a flag on. Approved by: main session.
+- `check:clone` runs once at the end, after the last commit, and the person's walk of Step 6 is done by the main session together with the UX review of Step 7. Why: it stops on uncommitted changes, and the budget is tight. Approved by: main session.
