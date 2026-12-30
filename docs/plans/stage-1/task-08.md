@@ -1,0 +1,81 @@
+# Task 08 — List and export API
+
+**Goal:** `GET /api/cases` with its filters, search and pages, and `GET /api/cases/export`, which gives the
+same list, all of it, as a CSV file that is safe to open in a spreadsheet.
+
+**Estimate:** 0.4 h. **Branch:** `feat/08-case-list`.
+**PR title:** `feat(api): add the list of cases and its export`.
+
+**Touches:**
+
+- Modify: `apps/api/src/cases/case-list.controller.ts`, `apps/api/src/cases/case-list.service.ts` (the slots
+  of task 07, already registered in the module)
+- Create: `apps/api/src/cases/case-list-query.ts`, `apps/api/src/cases/case-list-query.spec.ts`, `apps/api/test/case-list.e2e-spec.ts`,
+  `apps/api/test/case-export.e2e-spec.ts`
+
+**Interfaces:**
+
+- Consumes: `toCaseSummary`, the list slots, `createCase` (07), `toCsv`, `asSpreadsheetText`,
+  `formatHundredths` (03), `queryValue`, `@ValidQuery`, `startTestApp` (04).
+- Produces: the two routes.
+
+## Scenarios
+
+| Id | Kind | Given / When / Then | Proof |
+| --- | --- | --- | --- |
+| S1 | happy | Given cases with equal and different times, created in another order than their times, when listed, then newest first, and of equal times the later created first; no `events` in the items | test `the newest case comes first` (red at Step 2) |
+| S2 | happy | Given 25 cases, when pages 1, 2 and 9 are asked for, then 20, 5 and 0 items, `total` 25 each time, `pageSize` 20 | test `a page after the last one is empty` (red at Step 2) |
+| S3 | happy | Given filters by status, desk and search together, when listed, then only the cases that meet all; `total` counts them | test `filters narrow together` (red at Step 2) |
+| S4 | happy | Given `q` as part of a case number or a client name, in either case, when listed, then found; also after an import renamed the client | test `the search looks into number and client` (red at Step 2) |
+| S5 | negative | Given clients named `50%_Off\ Co` and `50 percent`, when searched for `%`, `_`, `\` and `50%_`, then only what contains those characters | test `wildcards are ordinary characters` (red at Step 2) |
+| S6 | negative | Given `status=OPEN`, `page=0`, `page=1.5`, `page=abc`, `pageSize=0`, `pageSize=101`, a repeated `status`, `q` with `U+0000`, when asked, then 400; empty parameters and unknown ones are ignored; a page number near 2^53 is an empty page | test `a query that is not valid is refused` (red at Step 2) |
+| S7 | negative | Given cases of both teams, when Nora, Sami and Adam list, search for the other team's client and export, then only what each may see | test `each team sees its own cases` (red at Step 2) |
+| S8 | happy | Given 120 cases and a filter, when exported, then the header of the contract and every matching case, in the order of the list, with the note of the last event | test `the export has every page of the narrowed list` (red at Step 2) |
+| S9 | negative | Given a client `=1+1`, notes starting with `@SUM`, `-2`, a tab, and one with commas, quotes and a line break, when exported and parsed, then each is one field, and the first ones start with an apostrophe | test `what people typed stays text in a spreadsheet` (red at Step 2) |
+| S10 | interaction | Given `GET /api/cases/export`, when called, then it is the file, not a case with the id `export`; `text/csv; charset=utf-8` as an attachment | test `export is not an id` (red at Step 2) |
+| S11 | interaction | Given nobody signed in and a wrong query, when listed or exported, then 401 | test `the list needs a session` (red at Step 2) |
+
+## Steps
+
+- [ ] **Step 1: Check the slots of task 07.** `grep -n "CaseListService\|CaseActionsService" apps/api/src/cases/cases.module.ts`.
+  Expected: both are registered, so this task and task 09 of the same wave leave `cases.module.ts` alone.
+
+- [ ] **Step 2: Write the failing tests and see them fail.** Notes and final states are written through
+  `CaseStore.append` in the test's setup, because the actions come with task 09.
+  Command: `pnpm test:unit case-list-query; pnpm test:api case-list case-export`. Expected: fail, 404.
+
+- [ ] **Step 3: Implement the query.** One function turns the validated query and the person's team into the
+  condition that list, count and export share. The search escapes `\`, `%` and `_`. Items and total come from
+  one repeatable-read transaction.
+  Command: `pnpm test:unit case-list-query && pnpm test:api case-list`. Expected: pass.
+
+- [ ] **Step 4: Implement the export.** Columns and order of the contract, D10 for line ends and typed text. The
+  file name carries the date of the request (`otc-cases-2027-03-10.csv`). The last note comes with the same
+  query, not with one query per case.
+  Command: `pnpm test:api case-export`. Expected: pass.
+
+- [ ] **Step 5: Look at the plan of the queries.** Load `sql:query-review`. Fill a scratch database with 20,000
+  cases and read `EXPLAIN (ANALYZE, BUFFERS)` of the first page, a search and a deep page.
+  Expected: each under 100 ms; a missing index becomes a migration in this PR and a deviation.
+
+- [ ] **Step 6: Commit.**
+
+  ```bash
+  git add apps/api
+  git commit -m "feat(api): add the list of cases and its export"
+  ```
+
+## Verify
+
+```bash
+pnpm check
+pnpm test:api case-list case-export
+```
+
+Expected: exit 0, every test S1 to S11 passed; the timings of Step 5 are in the PR.
+
+## Done when
+
+- List, search, filters and pages follow the contract (S1–S6, S11).
+- The export equals the narrowed list and cannot start a formula (S8–S10).
+- Neither tells one team about the other (S7).

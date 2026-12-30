@@ -1,0 +1,112 @@
+# Task 07 — Eligibility and creation API
+
+**Goal:** `POST /api/eligibility`, `POST /api/cases` and `GET /api/cases/{id}`. The desk's limit holds and no
+case is created twice, whatever happens at the same moment. The case store it builds is what the list and
+the actions use.
+
+**Estimate:** 0.6 h. **Branch:** `feat/07-case-creation`.
+**PR title:** `feat(api): add eligibility and the creation of cases`.
+
+**Touches:**
+
+- Modify: `apps/api/src/cases/cases.module.ts`
+- Create, in `apps/api/src/cases/`: `case-schemas.ts`, `case-schemas.spec.ts`, `case-store.ts`,
+  `trade-check.service.ts`, `eligibility.controller.ts`, `cases.controller.ts`, `case-creation.service.ts`, and the
+  slots `case-list.controller.ts`, `case-list.service.ts`, `case-actions.controller.ts` and
+  `case-actions.service.ts` (empty classes, registered in the module)
+- Create: `apps/api/test/eligibility.e2e-spec.ts`, `apps/api/test/case-creation.e2e-spec.ts`,
+  `apps/api/test/case-concurrency.e2e-spec.ts`, `apps/api/test/support/cases.ts`
+
+**Interfaces:**
+
+- Consumes: `assessDesk`, `needsApproval`, `parseAmount`, `toHundredths`, `formatHundredths`, `isConsentValid`,
+  `byName` (03), the request decorators, `ApiError`, `text`, `startTestApp` (04), `DbService`, `Tx` (02).
+- Produces: the case slots, `CaseListController` first in the module so that `/cases/export` is not
+  taken for an id; `createCase(agent, overrides?)` of `test/support/cases.ts`, which creates a case over HTTP; and:
+
+  ```ts
+  // case-store.ts; teamId null means every team
+  export class CaseStore {
+    find(on: Db | Tx, id: string, teamId: string | null): Promise<StoredCase | null>;
+    lock(tx: Tx, id: string, teamId: string | null): Promise<StoredCase | null>;
+    append(tx: Tx, stored: StoredCase, change: CaseChange): Promise<StoredCase>; // new status and one event
+  }
+  export interface CaseChange {
+    readonly status: CaseStatus; readonly type: CaseEventType; readonly at: Date;
+    readonly by: { readonly id: string; readonly name: string }; readonly note: string | null;
+  }
+  export function toCase(stored: StoredCase): Case;
+  export function toCaseSummary(stored: Omit<StoredCase, 'events'>): CaseSummary;
+  // trade-check.service.ts; locks the desk, then the client; throws CONSENT_EXPIRED or DESK_INELIGIBLE
+  export class TradeCheckService {
+    requirePossible(tx: Tx, trade: CheckedTrade, now: Date, exceptCaseId?: string): Promise<{ feePct: bigint; feeAmount: bigint }>;
+  }
+  export interface CheckedTrade { readonly clientId: string; readonly deskId: string; readonly currency: string; readonly amount: bigint }
+  ```
+
+  `StoredCase` has the joined names, money as `bigint` and `events` in order.
+
+## Scenarios
+
+| Id | Kind | Given / When / Then | Proof |
+| --- | --- | --- | --- |
+| S1 | happy | Given Copperfield (FR), 600,000 EUR, when eligibility is asked, then Quarry Lane 0.40 / 2400.00, then Tidewater 0.45 / 2700.00; Ironwood, Larkspur and Saltmarsh with their reasons, by name; `asOf` is the request's time; status 200 | test `the desks that can take the trade come first, the cheapest on top` (red at Step 2) |
+| S2 | negative | Given a client without consent, when eligibility or a case is asked for, then 422 `CONSENT_EXPIRED`, also when the desk could not take it either | test `without consent nothing can be requested` (red at Step 2) |
+| S3 | happy | Given 500,000.00 and 500,000.01, when created, then `APPROVED` and `PENDING`, 201, exactly the shape of the contract, one `CREATED` event, ids `case-0001`, `case-0002` | test `more than 500,000.00 needs an approval` (red at Step 2) |
+| S4 | negative | Given a desk that became impossible since the search (past cutoff, limit, no agreement), when created, then 422 `DESK_INELIGIBLE` with every reason in order, and nothing is stored | test `everything is checked again when the case is created` (red at Step 2) |
+| S5 | interaction | Given open cases of both teams in one currency, when a trade reaches exactly the limit and one is a cent above, then the first is created and the second refused; rejected, settled and cancelled cases and other currencies do not count | test `the limit counts the open cases of both teams` (red at Step 2) |
+| S6 | interaction | Given room for three trades, when ten arrive at once from both teams, then exactly three are created | test `the limit holds when trades arrive together` (red at Step 2) |
+| S7 | interaction | Given one `requestId` sent ten times at once and once more later, when answered, then one 201, ten 200, one case, the same body | test `a request creates one case, however often it is sent` (red at Step 2) |
+| S8 | interaction | Given the same `requestId`, in capitals, with another desk, or after the consent ran out, when the same person sends it, then 200 with the first case; when a colleague sends it, 201 with a new one (D6) | test `a repeated request id answers the first case, for its sender only` (red at Step 2) |
+| S9 | negative | Given wrong amounts, sides, assets, currencies, ids and request ids, missing fields and numbers for texts, when sent, then 400 naming the field | test `a request that is not valid is refused` (red at Step 2) |
+| S10 | negative | Given an unknown client, a client of the other team and an unknown desk, when asked, then 404 with the same words for the first two | test `clients of the other team do not exist` (red at Step 2) |
+| S11 | negative | Given a case of South and an id that was never given, when Nora reads both, then the same 404; Adam reads both teams; an id with `%00`, quotes or a line break is 404 | test `cases of the other team do not exist` (red at Step 2) |
+| S12 | negative | Given an administrator, when asking for eligibility or creating, even with a wrong body, then 403 | test `an administrator requests nothing` (red at Step 2) |
+| S13 | interaction | Given an import that takes away the consent at the moment a case is created, when both end, then the case exists only if the consent was still valid when it was stored | test `a case never outruns an import` (red at Step 2) |
+
+## Steps
+
+- [ ] **Step 1: Write the failing tests.** S6 and S7 send real parallel HTTP requests and compare the stored
+  sum and rows, not only the statuses. S13 holds the client's row in a transaction of the test, starts the
+  creation, changes the consent, commits, and expects 422.
+
+- [ ] **Step 2: Run them and see them fail.** `pnpm test:api eligibility case-creation case-concurrency`.
+  Expected: 404 instead of the answers.
+
+- [ ] **Step 3: Implement the trade check and eligibility.** Eligibility reads one sum per desk for the
+  currency in one query and takes no locks. `requirePossible` locks the desk `FOR UPDATE`, then the client
+  `FOR SHARE`, then reads the sum of pending and approved cases without `exceptCaseId`. Both turn rows into
+  `DeskRules` in one place. `POST /api/eligibility` answers 200, not Nest's 201.
+  Command: `pnpm test:api eligibility`. Expected: pass.
+
+- [ ] **Step 4: Implement creation and reading.** Order inside: validated body, replay (D6), ids, then one
+  transaction with the locks, the replay once more, the check, the counter and the rows. A violation of the
+  unique request id is caught outside the transaction and answered as a replay. Transactions have a timeout
+  of 10 seconds. The message of a refusal names the desk and says why in words.
+  Command: `pnpm test:api case-creation case-concurrency`. Expected: pass.
+
+- [ ] **Step 5: Add the slots, run the full gate.** `pnpm check`. Expected: exit 0.
+
+- [ ] **Step 6: Commit.**
+
+  ```bash
+  git add apps/api
+  git commit -m "feat(api): add eligibility and the creation of cases"
+  ```
+
+## Verify
+
+```bash
+pnpm check
+pnpm test:api eligibility case-creation
+for i in 1 2 3 4 5; do pnpm test:api case-concurrency || break; done; echo "last $?"
+```
+
+Expected: exit 0, every test S1 to S13 passed; five runs of the concurrency tests in a row pass, `last 0`.
+
+## Done when
+
+- The answers equal the contract's shapes and order (S1, S3), and every refusal has its code and reasons
+  (S2, S4, S9, S12).
+- The limit and the single creation hold under parallel requests (S5–S8, S13).
+- Nothing tells one team about the other (S10, S11).
