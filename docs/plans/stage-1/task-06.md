@@ -84,3 +84,17 @@ Expected: exit 0, every test S1 to S17 passed; `slots only`, so the tasks of the
 - Desks equal the seed (S1), and nobody sees a client of another team (S2, S3, S16).
 - An import is whole or nothing, names every wrong line, and is the administrator's alone (S4–S7, S9, S12–S14).
 - Hostile names and parallel or full files do no harm (S8, S10, S11, S15), and a refused foreign page is logged (S17).
+
+## Plan revision
+
+**Problem** (security review, findings 1 and 3): an import changes the consents of both teams and leaves no trace of who ran it;
+nothing tests that a person without a team is refused instead of seeing everybody's clients.
+
+| Id | Kind | Given / When / Then | Proof |
+| --- | --- | --- | --- |
+| S18 | negative | Given Adam, when an import succeeds, then the log has one line with `user-adam` and both counts; when it is refused with 422, no such line; no line holds a client's name | test `an import is logged with its person and counts` (red at Step 6) |
+| S19 | negative | Given a trader whose team was taken away in the database, when `GET /api/clients`, then 500 without any client | test `a person without a team sees no clients` (red at Step 6) |
+
+- [ ] **Step 6: Log imports and test the closed door.** One line after the commit of the transaction. Tests first; S19 is seen red by
+  removing the refusal for a moment.
+  Command: `pnpm check`. Expected: exit 0.

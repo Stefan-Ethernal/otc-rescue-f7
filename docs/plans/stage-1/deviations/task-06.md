@@ -8,3 +8,6 @@
 - Decided (class 4): a trader or approver without a team gets a 500, not all clients. Evidence: only the role `ADMIN` may see both teams. Undo: change `visibleTo` in `clients.service.ts`.
 - Decided (class 4): fee tiers are parsed with Zod when read. Evidence: the column is JSON, which the database does not check. Undo: remove `feeTiers` in `desks.service.ts`.
 - For task 10: an empty file answers 422 with an error on line 1, a file with only the header 200 with zeros. Why: how task 06 built it. Approved by: main session.
+- A successful import is logged with the user id and the counts (S18), and a person without a team is tested (S19). Why: security review findings 1 and 3. Approved by: main session.
+- Imports waiting for each other hold a database connection each, so ten or more at once by an administrator slow everybody down; `REPORT.md` names it as a gap. Why: security review finding 2 (low); only administrators can do it. Approved by: main session.
+- For task 15: `REPORT.md` names as a gap that many simultaneous imports by an administrator can use up the database pool, and that the worst 5 MB file blocks the process for 0.7 to 1.8 s. Why: security review finding 2 of task 06. Approved by: main session.
