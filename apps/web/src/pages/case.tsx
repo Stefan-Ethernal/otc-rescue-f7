@@ -5,7 +5,7 @@ import { useLocation, useNavigate, useParams } from 'react-router';
 import { z } from 'zod';
 import { api, ApiFailure, isRefusal } from '../lib/api';
 import { formatMoney } from '../lib/format';
-import { pendingCasesKey, useReloadOnFocus } from '../lib/queries';
+import { pendingCasesKey, usePendingCases, useReloadOnFocus } from '../lib/queries';
 import { HOME } from '../lib/return-to';
 import { useSession } from '../lib/session';
 import { caseShape } from '../lib/shapes';
@@ -32,6 +32,9 @@ function useCase(id: string): UseQueryResult<Case> {
   return query;
 }
 
+/** The form of a case number. Other text in an address is not repeated: it could pass for our words. */
+const CASE_NUMBER = /^case-\d{4,}$/;
+
 export default function CaseDetails() {
   const { caseId = '' } = useParams();
   const { user } = useSession();
@@ -43,7 +46,7 @@ export default function CaseDetails() {
 
   if (error instanceof ApiFailure && error.status === 404) return <CaseNotFound id={caseId} />;
   return (
-    <Page title={caseId} focusKey={tries}>
+    <Page title={CASE_NUMBER.test(caseId) ? caseId : 'Case'} focusKey={tries}>
       {data ? (
         <CaseView c={data} user={user} query={query} isNew={isNew} />
       ) : error ? (
@@ -74,13 +77,14 @@ export default function CaseDetails() {
 /** The same for an unknown number and a case of the other team. */
 function CaseNotFound({ id }: { id: string }) {
   const { user } = useSession();
+  const what = CASE_NUMBER.test(id) ? id : 'such case';
   const where = user.role === 'ADMIN' ? '' : ' among the cases of your team';
   return (
     <Page
       title="Case not found"
       lead={
         <span className="wrap-anywhere">
-          {`There is no ${id}${where}. The number in the link may be wrong.`}
+          {`There is no ${what}${where}. The number in the link may be wrong.`}
         </span>
       }
     >
@@ -127,12 +131,13 @@ function CaseView({ c, user, query, isNew }: CaseViewProps) {
       (attempt.phase === 'open' && actions.includes(attempt.action)));
   const hasOutcome = attempt !== null && !isAsking;
   const news = attempt ? c.events.slice(attempt.seen.events.length) : [];
+  const isUncertain = hasOutcome && query.isError && isUnclear(attempt, news, user);
   const hasPanel = actions.length > 0 || reason !== null;
 
   return (
     <>
       {hasOutcome && <Outcome attempt={attempt} c={c} user={user} news={news} query={query} />}
-      {query.isError && !(hasOutcome && news.length === 0) && <OutOfDate query={query} />}
+      {query.isError && !isUncertain && <OutOfDate query={query} />}
       {isNew && attempt === null && c.events.length === 1 && <Created c={c} />}
       <Standing c={c} user={user} />
       <div
@@ -214,10 +219,10 @@ function useAttempt(c: Case, { refetch }: UseQueryResult<Case>) {
       client.setQueryData(caseKey(c.id), answer);
       change({ phase: 'closed' });
     } catch (failure) {
-      const isConflict = failure instanceof ApiFailure && failure.status === 409;
-      if (isConflict) await refetch();
+      const hasMet = isConflict(failure);
+      if (hasMet) await refetch();
       else if (!isRefusal(failure)) void refetch(); // it may have counted
-      change({ phase: isConflict ? 'closed' : 'open', failure });
+      change({ phase: hasMet ? 'closed' : 'open', failure });
       // The client's consent may be what has changed.
       void client.invalidateQueries({ queryKey: ['clients'] });
     }
@@ -251,6 +256,25 @@ const eventOf: Record<CaseAction, CaseEventType> = {
   cancel: 'CANCELLED',
 };
 
+/** Where the person's own action is among the news, or -1. */
+function indexOfOwn({ action }: Attempt, news: readonly CaseEvent[], user: User): number {
+  return news.findIndex(({ type, by }) => type === eventOf[action] && by.id === user.id);
+}
+
+function isConflict(failure: unknown): boolean {
+  return failure instanceof ApiFailure && failure.status === 409;
+}
+
+/**
+ * Whether only the case, loaded anew, can tell what became of the action. A 409 belongs to it: an
+ * earlier sending, whose answer was lost, may have counted.
+ */
+function isUnclear(attempt: Attempt, news: readonly CaseEvent[], user: User): boolean {
+  const { failure } = attempt;
+  const isOpen = failure !== null && (!isRefusal(failure) || isConflict(failure));
+  return isOpen && indexOfOwn(attempt, news, user) < 0;
+}
+
 interface OutcomeProps {
   attempt: Attempt;
   c: Case;
@@ -263,10 +287,14 @@ interface OutcomeProps {
 /** Says what became of an action, going by the history of the case and not by the answer alone. */
 function Outcome({ attempt, c, user, news, query }: OutcomeProps) {
   const { action, text, failure } = attempt;
-  const mine = news.findIndex(({ type, by }) => type === eventOf[action] && by.id === user.id);
+  const mine = indexOfOwn(attempt, news, user);
   if (mine >= 0) {
     return (
-      <FocusedNotice kind="success" title={`You ${doneWords[action]} the case`}>
+      <FocusedNotice
+        kind="success"
+        title={`You ${doneWords[action]} the case`}
+        action={(action === 'approve' || action === 'reject') && <NextToDecide after={c} />}
+      >
         {news.slice(0, mine).map((event) => (
           <p key={event.type}>{`${didWords(event)} before that.`}</p>
         ))}
@@ -280,10 +308,31 @@ function Outcome({ attempt, c, user, news, query }: OutcomeProps) {
       <TypedText>{text}</TypedText>
     </p>
   );
+  const done = doneWords[action];
+  if (query.isError && isUnclear(attempt, news, user)) {
+    const title = isConflict(failure)
+      ? 'The case has changed, but cannot be loaded'
+      : `It is not certain whether the case was ${done}`;
+    return (
+      <FocusedNotice kind="warning" title={title} action={<LoadAgain query={query} />}>
+        {isConflict(failure) && <p>It is not certain where the case stands now.</p>}
+        <p>{`${failureWords(query.error)} Below is the case as it was loaded last.`}</p>
+        {news.length > 0 && <p>{`Known so far: ${newsWords(news)}.`}</p>}
+        {typed}
+      </FocusedNotice>
+    );
+  }
+  if (query.isFetching && failure !== null && !isRefusal(failure)) {
+    return (
+      <FocusedNotice kind="info" title={`Checking whether the case was ${done}…`}>
+        <p>Below is the case as it was before.</p>
+      </FocusedNotice>
+    );
+  }
   if (news.length > 0) {
     return (
       <FocusedNotice kind="warning" title={`You did not ${action} the case`}>
-        <p>{`Somebody was faster: ${news.map(didWords).join(', then ')}.`}</p>
+        <p>{`Somebody was faster: ${newsWords(news)}.`}</p>
         {allowedActions(user, c).includes(action) && (
           <p>{`You can still ${action} it, if that is right now.`}</p>
         )}
@@ -291,29 +340,9 @@ function Outcome({ attempt, c, user, news, query }: OutcomeProps) {
       </FocusedNotice>
     );
   }
-  const isConflict = isRefusal(failure);
-  const done = doneWords[action];
-  if (query.isError) {
-    const title = isConflict
-      ? 'The case has changed, but cannot be loaded'
-      : `It is not certain whether the case was ${done}`;
-    return (
-      <FocusedNotice kind="warning" title={title} action={<LoadAgain query={query} />}>
-        <p>{`${failureWords(query.error)} Below is the case as it was before.`}</p>
-        {typed}
-      </FocusedNotice>
-    );
-  }
-  if (query.isFetching) {
-    return (
-      <FocusedNotice kind="info" title={`Checking whether the case was ${done}…`}>
-        <p>Below is the case as it was before.</p>
-      </FocusedNotice>
-    );
-  }
   return (
     <FocusedNotice kind="warning" title={`The case has not been ${done} so far`}>
-      <p>{`${isConflict ? `${failureWords(failure)} ` : ''}The case was just loaded again. If you still want to ${action} it, do it once more.`}</p>
+      <p>{`${isRefusal(failure) ? `${failureWords(failure)} ` : ''}The case was just loaded again. If you still want to ${action} it, do it once more.`}</p>
       {typed}
     </FocusedNotice>
   );
@@ -323,15 +352,36 @@ function didWords({ type, by }: CaseEvent): string {
   return `${by.name} ${eventWords[type]} it`;
 }
 
+function newsWords(news: readonly CaseEvent[]): string {
+  return news.map(didWords).join(', then ');
+}
+
+/** Leads an approver on, while other cases still wait for them. */
+function NextToDecide({ after }: { after: Case }) {
+  const { user } = useSession();
+  const { data = [] } = usePendingCases();
+  // The list may still have the case that was just decided.
+  const count = data.filter(
+    ({ id, createdBy }) => id !== after.id && createdBy.id !== user.id,
+  ).length;
+  if (count === 0) return null;
+  return (
+    <ButtonLink to="/approvals" kind="secondary">
+      {`Next: ${count} ${count === 1 ? 'case waits' : 'cases wait'} for your decision`}
+    </ButtonLink>
+  );
+}
+
 /** What comes after the action has counted, as the case is now. */
 function afterwards(action: CaseAction, c: Case): string {
+  const told = `${c.createdBy.name} sees this when opening the case. No message is sent.`;
   switch (action) {
     case 'approve':
       return c.status === 'APPROVED'
-        ? `The trade can go ahead at ${c.deskName}. When it is done, settle the case with the reference.`
-        : 'The history shows what has happened since.';
+        ? `The trade can go ahead at ${c.deskName}. ${told} When the trade is done, settle the case with the reference.`
+        : `The history shows what has happened since. ${told}`;
     case 'reject':
-      return `${c.createdBy.name} can read your reason here. Nothing more has to be done.`;
+      return `${told} Nothing more has to be done.`;
     case 'settle':
       return 'The reference is in the history. Nothing more has to be done.';
     case 'cancel':
@@ -423,6 +473,43 @@ function LinkToActions() {
   );
 }
 
+interface EndingProps {
+  label: string;
+  /** What the person who ended the case typed. */
+  note: string | null | undefined;
+  children: ReactNode;
+}
+
+function Ending({ label, note, children }: EndingProps) {
+  return (
+    <>
+      {note && (
+        <p>
+          {`${label}: `}
+          <TypedText>{note}</TypedText>
+        </p>
+      )}
+      <p className="mt-1 text-quiet">{children}</p>
+    </>
+  );
+}
+
+/** The end of a rejected or cancelled case, and the way to a new request for those who may create one. */
+function NotDone({ note, user }: { note: string | null | undefined; user: User }) {
+  return (
+    <>
+      <Ending label="Reason" note={note}>
+        The trade does not go ahead. This is final: to try again, create a new request.
+      </Ending>
+      {user.role !== 'ADMIN' && (
+        <ButtonLink to="/cases/new" kind="secondary" className="mt-3">
+          New request
+        </ButtonLink>
+      )}
+    </>
+  );
+}
+
 function standingOf(c: Case, user: User): { headline: string; detail: ReactNode } {
   const team = `team ${teamName(c.teamId)}`;
   const last = c.events.at(-1);
@@ -446,28 +533,23 @@ function standingOf(c: Case, user: User): { headline: string; detail: ReactNode 
       };
     }
     case 'SETTLED':
-      return { headline: `${who} settled this case`, detail: 'It is finished. This is final.' };
+      return {
+        headline: `${who} settled this case`,
+        detail: (
+          <Ending label="Reference" note={last?.note}>
+            It is finished. This is final.
+          </Ending>
+        ),
+      };
     case 'REJECTED':
       return {
         headline: `${who} rejected this case`,
-        detail: (
-          <>
-            {last?.note && (
-              <p>
-                {'Reason: '}
-                <TypedText>{last.note}</TypedText>
-              </p>
-            )}
-            <p className="mt-1 text-quiet">
-              The trade does not go ahead. This is final: to try again, create a new request.
-            </p>
-          </>
-        ),
+        detail: <NotDone note={last?.note} user={user} />,
       };
     case 'CANCELLED':
       return {
         headline: `${who} cancelled this case`,
-        detail: 'The trade does not go ahead. This is final: to try again, create a new request.',
+        detail: <NotDone note={last?.note} user={user} />,
       };
   }
 }

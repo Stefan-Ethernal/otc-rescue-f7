@@ -24,7 +24,7 @@ export default function Approvals() {
   return (
     <Page
       title="Approvals"
-      lead="Requests of your team that may only go ahead once an approver has agreed. The one that has waited longest is on top."
+      lead="Cases of your team that may only go ahead once an approver has agreed. The one that has waited longest is on top."
       focusKey={tries}
     >
       {query.error && <LoadingFailure query={query} onTryAgain={tryAgain} />}
@@ -64,7 +64,7 @@ function PendingCases({ cases }: { cases: readonly CaseSummary[] }) {
     <>
       {others.length === 0 ? (
         <EmptyState title="Nothing waits for your decision">
-          New requests that need an approval appear here by themselves.
+          New cases that need an approval appear here by themselves.
         </EmptyState>
       ) : (
         <CaseList title="Waiting for your decision" cases={others} />

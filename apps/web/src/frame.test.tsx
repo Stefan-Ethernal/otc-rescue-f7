@@ -100,7 +100,6 @@ describe('the navigation works without the count', () => {
   it.each([
     ['nothing waits', pendingCases()],
     ['only her own case waits', pendingCases(nadia)],
-    ['the count cannot be loaded', http.get('/api/cases', () => refusal(500, 'INTERNAL_ERROR'))],
   ])('%s', async (_name, answer) => {
     server.use(sessionOf(nadia), answer);
     const fetch = vi.spyOn(globalThis, 'fetch');
@@ -117,6 +116,18 @@ describe('the navigation works without the count', () => {
     await userEvent.click(link);
     expect(await screen.findByRole('heading', { level: 1, name: 'Approvals' })).toBeVisible();
     expect(screen.getByRole('link', { name: 'Approvals' })).toBeVisible();
+  });
+
+  it('the count cannot be loaded, and the name of the link says so', async () => {
+    server.use(
+      sessionOf(nadia),
+      http.get('/api/cases', () => refusal(500, 'INTERNAL_ERROR')),
+    );
+    render(<App />);
+    const link = await screen.findByRole('link', { name: 'Approvals number of cases not known' });
+    expect(link).toHaveTextContent('?');
+    await userEvent.click(link);
+    expect(await screen.findByRole('heading', { level: 1, name: 'Approvals' })).toBeVisible();
   });
 });
 

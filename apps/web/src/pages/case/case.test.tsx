@@ -168,6 +168,7 @@ describe('an approval that is not possible says why', () => {
   it('every reason in words, and the case is still pending', async () => {
     await open(nadia, caseOf(nora));
     await main().findByText('France');
+    expect(main().getByText('Monday to Friday before 17:00, Berlin time')).toBeVisible();
     const details = { reasons: ['PAST_CUTOFF', 'OPEN_LIMIT_REACHED'] };
     server.use(
       http.post(`${PATH}/approve`, () =>
@@ -215,6 +216,9 @@ describe('a case works without clients and desks', () => {
     expect(main().getByText(/hours.*could not be loaded/i)).toBeVisible();
     expect(within(history()).getByText(/Nora Lind created/)).toBeVisible();
     await userEvent.click(button('Approve'));
+    expect(inDialog().getByText('Consent to trade').parentElement).toHaveTextContent(
+      'Not known now',
+    );
     await userEvent.click(inDialog().getByRole('button', { name: 'Approve the case' }));
     expect(await inDialog().findByRole('alert')).toHaveTextContent(
       'Quarry Lane Markets cannot take this trade now.',
@@ -376,6 +380,127 @@ describe('an unclear action is not shown as undone', () => {
     expect(await main().findByText('You did not approve the case')).toBeVisible();
     expect(main().getByRole('alert')).toHaveTextContent('Noah Vance rejected it');
   });
+});
+
+describe('news does not hide an unclear action', () => {
+  const approval = event('APPROVED', nadia);
+
+  it.each([
+    [
+      'the answer is lost',
+      () => HttpResponse.error(),
+      'It is not certain whether the case was cancelled',
+    ],
+    [
+      'the answer is a 409',
+      () => refusal(409, 'INVALID_STATE', 'It has changed.'),
+      'The case has changed, but cannot be loaded',
+    ],
+  ])('%s', async (_name, answer, title) => {
+    await open(nora, caseOf(nora));
+    await userEvent.click(button('Cancel the case'));
+    server.use(answerCase(caseOf(nora, approval)));
+    comeBack();
+    await inDialog().findByText(/Nadia Berg approved it in the meantime/);
+    server.use(http.post(`${PATH}/cancel`, answer), noCase());
+    await userEvent.click(inDialog().getByRole('button', { name: 'Cancel the case' }));
+    if (title.startsWith('It is not certain')) {
+      await inDialog().findByText(/may have been cancelled/);
+      await userEvent.click(inDialog().getByRole('button', { name: 'Go back' }));
+    }
+
+    const notice = (await main().findByText(title)).closest('[role=alert]');
+    expect(notice).toHaveTextContent('not certain');
+    expect(notice).toHaveTextContent('Nadia Berg approved it');
+    expect(main().getAllByRole('alert')).toHaveLength(1);
+    expect(screen.queryByText(/You did not cancel|has not been cancelled/)).not.toBeInTheDocument();
+
+    server.use(answerCase(caseOf(nora, approval, event('CANCELLED', nora))));
+    await userEvent.click(button('Try again'));
+    expect(await main().findByText('You cancelled the case')).toBeVisible();
+  });
+});
+
+describe('text in the address is not shown', () => {
+  it.each([
+    ['not found', () => refusal(404, 'NOT_FOUND'), 'Case not found'],
+    ['not loaded', () => refusal(500, 'INTERNAL_ERROR'), 'Case'],
+  ])('%s', async (_name, answer, title) => {
+    window.history.replaceState(null, '', '/cases/Your%20access%20is%20locked');
+    server.use(sessionOf(nora), http.get('/api/cases/:id', answer));
+    render(<App />);
+    expect(await screen.findByRole('heading', { level: 1, name: title })).toBeVisible();
+    if (title === 'Case') await main().findByRole('alert');
+    expect(document.body).not.toHaveTextContent('locked');
+    expect(document.title).toBe(`${title} · OTC Rescue`);
+  });
+});
+
+describe('a refusal names the next step', () => {
+  it.each([
+    [
+      'DESK_INELIGIBLE',
+      ['PAST_CUTOFF', 'OPEN_LIMIT_REACHED'],
+      'after the desk opens again and once another open case there is settled, cancelled or rejected.',
+    ],
+    ['CONSENT_EXPIRED', undefined, 'once the consent is renewed.'],
+  ])('%s', async (code, reasons, step) => {
+    await open(nadia, caseOf(nora));
+    server.use(
+      http.post(`${PATH}/approve`, () =>
+        HttpResponse.json({ code, message: 'No.', details: { reasons } }, { status: 422 }),
+      ),
+    );
+    await userEvent.click(button('Approve'));
+    await userEvent.click(inDialog().getByRole('button', { name: 'Approve the case' }));
+    const alert = await inDialog().findByRole('alert');
+    expect(alert).toHaveTextContent(`You can try again ${step} You can also reject it.`);
+  });
+
+  it('a trader is not told to reject', async () => {
+    await open(nora, caseOf(nora));
+    server.use(http.post(`${PATH}/cancel`, () => refusal(400, 'VALIDATION_ERROR', 'No.')));
+    await userEvent.click(button('Cancel the case'));
+    await userEvent.click(inDialog().getByRole('button', { name: 'Cancel the case' }));
+    const alert = await inDialog().findByRole('alert');
+    expect(alert).toHaveTextContent('The case is still “Waiting for approval”.');
+    expect(alert).not.toHaveTextContent('reject');
+  });
+});
+
+describe('a finished case shows its end on top', () => {
+  const approval = event('APPROVED', nadia);
+  it.each([
+    ['settled', nora, event('SETTLED', niels, 'REF 1'), 'Reference: REF 1', false],
+    ['cancelled', nora, event('CANCELLED', nora, 'Not needed'), 'Reason: Not needed', true],
+    ['cancelled, for the administrator', adam, event('CANCELLED', nora, 'No'), 'Reason: No', false],
+  ])('%s', async (_name, person, end, words, leadsOn) => {
+    await open(person, caseOf(nora, approval, end));
+    const top = main().getByRole('heading', { name: / this case$/ }).parentElement!;
+    expect(top).toHaveTextContent(words);
+    expect(within(top).queryAllByRole('link', { name: 'New request' })).toHaveLength(
+      leadsOn ? 1 : 0,
+    );
+  });
+});
+
+it('a decision leads to what still waits', async () => {
+  const decided = caseOf(nora, event('REJECTED', nadia, 'No.'));
+  const { events: _events, ...summary } = caseOf(nora);
+  const items = [{ ...summary, id: 'case-0002' }, summary];
+  await open(nadia, caseOf(nora));
+  server.use(
+    http.get('/api/cases', () => HttpResponse.json({ items, total: 2, page: 1, pageSize: 100 })),
+    http.post(`${PATH}/reject`, () => HttpResponse.json(decided)),
+  );
+  await userEvent.click(button('Reject'));
+  await paste(/^Reason/, 'No.');
+  await userEvent.click(inDialog().getByRole('button', { name: 'Reject the case' }));
+  const link = await main().findByRole('link', { name: 'Next: 1 case waits for your decision' });
+  expect(link).toHaveAttribute('href', '/approvals');
+  expect(
+    main().getByText(/Nora Lind sees this when opening the case\. No message is sent\./),
+  ).toBeVisible();
 });
 
 describe('coming back to an open dialog keeps the text', () => {

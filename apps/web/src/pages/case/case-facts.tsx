@@ -3,7 +3,7 @@ import type { UseQueryResult } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
 import { formatDay, formatMoment, formatMoney } from '../../lib/format';
 import { useClients, useDesks } from '../../lib/queries';
-import { jurisdictionName, teamName } from '../../lib/words';
+import { jurisdictionName, teamName, zoneWords } from '../../lib/words';
 import { Button } from '../../ui/button';
 import { type Fact, Facts } from '../../ui/facts';
 import { Notice } from '../../ui/notice';
@@ -77,7 +77,7 @@ export function CaseFacts({ c }: { c: Case }) {
           {
             label: 'Takes trades',
             value: ofDesk(
-              ({ cutoff, timezone }) => `Monday to Friday before ${cutoff} (${timezone})`,
+              ({ cutoff, timezone }) => `Monday to Friday before ${cutoff}, ${zoneWords(timezone)}`,
             ),
           },
         ]}
@@ -103,7 +103,8 @@ function Group({ title, items }: { title: string; items: readonly Fact[] }) {
   );
 }
 
-function valueOf<T>(
+/** What is shown of the one that is meant, or why it cannot be shown. */
+export function valueOf<T>(
   { data, isPending }: UseQueryResult<T[]>,
   isIt: (item: T) => boolean,
   show: (item: T) => ReactNode,

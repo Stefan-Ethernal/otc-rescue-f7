@@ -87,6 +87,7 @@ describe('approvals shows what waits', () => {
     server.use(sessionOf(nadia));
     await openApprovals();
     expect(await main().findByText('Nothing waits for your decision')).toBeVisible();
+    expect(main().getByText(/^New cases that need an approval/)).toBeVisible();
   });
 });
 

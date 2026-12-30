@@ -1,6 +1,6 @@
-import type { Case, CaseEvent } from '@otc/contract';
+import type { Case, CaseEvent, IneligibilityReason } from '@otc/contract';
 import { type SubmitEvent, useId, useRef, useState } from 'react';
-import { deskReasons, isRefusal } from '../../lib/api';
+import { ApiFailure, deskReasons, isRefusal } from '../../lib/api';
 import { useClients, useDesks } from '../../lib/queries';
 import { failureWords, reasonWords, statusWords } from '../../lib/words';
 import { Button } from '../../ui/button';
@@ -9,7 +9,7 @@ import { type Fact, Facts } from '../../ui/facts';
 import { Field, TextArea } from '../../ui/field';
 import { Notice } from '../../ui/notice';
 import type { CaseAction } from './allowed-actions';
-import { Consent, feeWords, tradeWords } from './case-facts';
+import { Consent, feeWords, tradeWords, valueOf } from './case-facts';
 import { eventWords } from './case-history';
 
 interface NoteTexts {
@@ -196,9 +196,13 @@ export function ActionDialog(props: ActionDialogProps) {
 }
 
 function DialogFacts({ action, c }: { action: CaseAction; c: Case }) {
-  const client = useClients().data?.find(({ id }) => id === c.clientId);
+  const consent = valueOf(
+    useClients(),
+    ({ id }) => id === c.clientId,
+    (client) => <Consent client={client} />,
+  );
   const forApproval: Fact[] = [
-    ...(client ? [{ label: 'Consent to trade', value: <Consent client={client} /> }] : []),
+    { label: 'Consent to trade', value: consent },
     { label: 'Fee of the desk', value: feeWords(c) },
     { label: 'Created by', value: c.createdBy.name },
   ];
@@ -261,12 +265,30 @@ function ActionFailure({ action, c, failure }: { action: CaseAction; c: Case; fa
         </ul>
       )}
       <p className="mt-2">
-        {c.status === 'PENDING'
-          ? 'The case is still waiting for approval. You can try again later, or reject it.'
+        {action === 'approve'
+          ? `The case is still waiting for approval. ${nextStepWords(failure)}`
           : `The case is still “${statusWords[c.status]}”.`}
       </p>
     </Notice>
   );
+}
+
+/** When a desk that refuses would take the trade after all. The other reasons do not pass by themselves. */
+const remedies: Partial<Record<IneligibilityReason, string>> = {
+  PAST_CUTOFF: 'after the desk opens again',
+  OPEN_LIMIT_REACHED: 'once another open case there is settled, cancelled or rejected',
+};
+
+/** What an approver can do after a refused approval. */
+function nextStepWords(failure: unknown): string {
+  if (failure instanceof ApiFailure && failure.code === 'CONSENT_EXPIRED') {
+    return 'You can try again once the consent is renewed. You can also reject it.';
+  }
+  const reasons = deskReasons(failure);
+  if (reasons.length === 0) return 'You can try again later, or reject it.';
+  const steps = reasons.flatMap((reason) => remedies[reason] ?? []);
+  if (steps.length < reasons.length) return 'You can reject it.';
+  return `You can try again ${steps.join(' and ')}. You can also reject it.`;
 }
 
 /** Why the desk refuses, in sentences; empty when it is not that, or the facts for them are missing. */

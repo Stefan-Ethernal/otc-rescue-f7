@@ -251,18 +251,20 @@ function Navigation({ role }: { role: Role }) {
   );
 }
 
-/** How many cases wait for this approver. Nothing while that is unknown, and nothing instead of 0. */
+/** How many cases wait for this approver: `?` when that cannot be loaded, and nothing instead of 0. */
 function WaitingCount() {
   const { user } = useSession();
-  const { data = [] } = usePendingCases();
+  const { data = [], isLoadingError } = usePendingCases();
   const count = data.filter(({ createdBy }) => createdBy.id !== user.id).length;
-  if (count === 0) return null;
+  if (count === 0 && !isLoadingError) return null;
   return (
     <>
       {' ' /* between the words of the link's name; it takes no room on the screen */}
       <span className="rounded-full bg-accent px-1.5 text-xs leading-5 font-semibold text-on-accent tabular-nums max-lg:absolute max-lg:top-1.5 max-lg:left-1/2 max-lg:ml-1.5">
-        {`${count} `}
-        <span className="sr-only">waiting for your decision</span>
+        {isLoadingError ? <span aria-hidden="true">?</span> : `${count} `}
+        <span className="sr-only">
+          {isLoadingError ? 'number of cases not known' : 'waiting for your decision'}
+        </span>
       </span>
     </>
   );
