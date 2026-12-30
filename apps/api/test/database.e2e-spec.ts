@@ -1,10 +1,12 @@
+import { Test } from '@nestjs/testing';
 import type { Client } from 'pg';
-import { randomUUID } from 'node:crypto';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { AppModule } from '../src/app.module.js';
 import { createDb, type Db } from '../src/db/db.js';
+import { DbService } from '../src/db/db.service.js';
 import { verifyPassword } from '../src/db/passwords.js';
 import { seedDatabase, seedFrom } from '../src/db/seed.js';
 import {
@@ -372,9 +374,38 @@ describe('database (e2e)', () => {
     await runScript(url, 'prisma', 'db', 'verify', '--strict');
   });
 
+  it('the application connects with its first query and lets go at the end', async () => {
+    const { url } = await database('connection');
+    const connections = () =>
+      withClient(process.env['DATABASE_URL']!, async (client) => {
+        const { rows } = await client.query<{ pid: number }>(
+          'SELECT pid FROM pg_stat_activity WHERE datname = $1',
+          [new URL(url).pathname.slice(1)],
+        );
+        return rows.length;
+      });
+
+    vi.stubEnv('DATABASE_URL', url);
+    const module = await Test.createTestingModule({ imports: [AppModule] })
+      .compile()
+      .finally(() => vi.unstubAllEnvs());
+    const app = module.createNestApplication({ logger: false });
+    cleanUps.push(() => app.close());
+    await app.listen(0);
+    expect(await connections()).toBe(0);
+
+    await app.get(DbService).db.orm.public.Team.all();
+    expect(await connections()).toBeGreaterThan(0);
+
+    await app.close();
+    // The server forgets a closed connection a moment later.
+    await expect.poll(connections, { timeout: 5_000 }).toBe(0);
+  });
+
   it('a suite drops only its own databases', async () => {
-    const own = testDatabasesOf(`/checkout/${randomUUID()}`);
-    const other = testDatabasesOf(`/checkout/${randomUUID()}`);
+    // The same names in every run, so that a run drops what a killed one left.
+    const own = testDatabasesOf(`${API_ROOT}#own`);
+    const other = testDatabasesOf(`${API_ROOT}#other`);
     const existing = () =>
       withClient(process.env['DATABASE_URL']!, async (client) => {
         const { rows } = await client.query<{ oid: string }>('SELECT oid::text FROM pg_database');

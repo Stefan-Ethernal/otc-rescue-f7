@@ -17,7 +17,9 @@ pnpm start
 ```
 
 `pnpm db:reset` creates the tables and loads the teams, people, desks and clients of `spec/seed.json`, which
-also holds the passwords to sign in with. **It deletes everything else in that database**, so run it once, or
+also holds the passwords to sign in with. Those passwords are public and for demonstration only: before real
+use, give every person a new password hash. The server listens on every network interface, so others on your
+network can reach it. **`pnpm db:reset` deletes everything else in that database**, so run it once, or
 whenever you want to start over.
 
 `pnpm start` builds the application, applies new migrations (the data stays) and serves the API and the user
@@ -62,7 +64,8 @@ pnpm check        # builds, then all of that, the API tests and the browser test
 ```
 
 The API tests create databases of their own beside the one in `DATABASE_URL`, and drop them afterwards. The
-user of `DATABASE_URL` therefore needs the right to create databases; its own data is never touched.
+user of `DATABASE_URL` needs the right to create databases for that, and only for running the tests; the data
+of that database is never touched.
 
 The browser tests need Chromium once: `pnpm --filter @otc/e2e exec playwright install chromium`.
 
