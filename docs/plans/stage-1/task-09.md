@@ -37,7 +37,7 @@ that an approval is still possible. Of two people who act at the same moment, on
 | S9 | negative | Given a case of the other team, when any action is tried, then 404 like an unknown id | test `cases of the other team cannot be acted on` (red at Step 2) |
 | S10 | negative | Given a pending case, when approved after the consent ended, after the cutoff, or with the limit used up (the test lowers the desk's `openLimit` in the database, because no route can bring this about), then 422 with the code and every reason; the case stays `PENDING` and its history unchanged; approved the next morning it works | test `an approval is checked at its own moment` (red at Step 2) |
 | S11 | interaction | Given a pending case that fills the desk's limit exactly, when approved, then it is not counted twice (D7) | test `a case does not stand in its own way` (red at Step 2) |
-| S12 | interaction | Given one pending case, when approve, reject and cancel arrive at once, ten times over, then exactly one is 200 and the rest 409, and one event is added | test `only one of two people succeeds` (red at Step 2) |
+| S12 | interaction | Given one pending case, when approve, reject and cancel arrive at once, ten times over, then exactly one is 200 and the rest 409, and one event is added; only a cancellation that follows the approval is a second 200, because an approved case can be cancelled | test `only one of two people succeeds` (red at Step 2) |
 | S13 | interaction | Given approvals and creations on one desk at once, when all end, then no deadlock, and the open sum is within the limit | test `approvals and new cases share the limit` (red at Step 2) |
 | S14 (round 0) | negative | Given requests with two faults, when sent, then the earlier check answers. A trader cancelling a colleague's settled case gets 403 `FORBIDDEN`, not 409. Approving a colleague's settled case after the cutoff gets 409, not 422. Approving one's own pending case after the cutoff gets 403 `OWN_CASE`, not 422 | test `the first failed check answers` (red at Step 2) |
 | S15 (round 0) | negative | Given a case or client of the other team, when a person of this team reads the case, acts on it, or uses the client for eligibility or creation, then the 404 is unchanged and one warning has the user id and the requested id. An id that exists nowhere, or is malformed (`case-0001%00`, `%0A`), gives the same 404 and no such warning | test `a refused look at the other team is logged` (red at Step 2), spying on `Logger.prototype.warn` |
@@ -49,23 +49,23 @@ that an approval is still possible. Of two people who act at the same moment, on
 
 ## Steps
 
-- [ ] **Step 1: Write the failing tests.** `case-life.spec.ts` covers S4's table without HTTP too. The races send
+- [x] **Step 1: Write the failing tests.** `case-life.spec.ts` covers S4's table without HTTP too. The races send
   real parallel requests and read the stored events. S9 also asserts the message for an unknown case, else it is green before the code.
 
-- [ ] **Step 2: Run them and see them fail.** `pnpm --filter @otc/api run test:unit case-life; pnpm test:api case-actions case-races`.
+- [x] **Step 2: Run them and see them fail.** `pnpm --filter @otc/api run test:unit case-life; pnpm test:api case-actions case-races`.
   Expected: fail, 404.
 
-- [ ] **Step 3: Implement the life of a case.** `nextStatus` as one table with an exhaustive check.
+- [x] **Step 3: Implement the life of a case.** `nextStatus` as one table with an exhaustive check.
   Command: `pnpm --filter @otc/api run test:unit case-life`. Expected: pass.
 
-- [ ] **Step 4: Implement the actions.** One path for all four, in a transaction: lock the case within the team
+- [x] **Step 4: Implement the actions.** One path for all four, in a transaction: lock the case within the team
   (404), whose case it is (403), the state (409), for an approval `lockForTrade` and `requirePossible` without the case itself
   (422), then `append`. All answer 200, not Nest's 201. Approving ignores a body. The fee is not computed again.
   For S15 `requireClient` takes the `User`, and `CaseStore` gets one method that looks an id up without the team and without a
   lock, only after a `null`; `find` and `lock` keep their signatures (task 08 uses them). Both controllers share the 404 of a case.
   Command: `pnpm test:api case-actions case-races`. Expected: pass.
 
-- [ ] **Step 5: Commit.**
+- [x] **Step 5: Commit.**
 
   ```bash
   git add apps/api
