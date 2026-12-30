@@ -21,6 +21,8 @@ stop_server() {
   # The whole group: pnpm, and node below it.
   kill -TERM -- "-$server" 2>/dev/null || true
   wait "$server" 2>/dev/null || true
+  # Node may end a moment after pnpm and still hold the port.
+  for _ in {1..50}; do port_is_taken || break; sleep 0.2; done
   server=''
 }
 

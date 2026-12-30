@@ -78,7 +78,7 @@ const tests = TEST_FILES.flatMap((pattern) => globSync(pattern, { cwd: root }))
   .join('\n')
   .replaceAll(/^\s*\/\/.*$/gm, '');
 /** A test that does not run proves nothing. */
-const idleTests = tests.match(/\.(?:skip|only|fixme|todo|fails)\(/g) ?? [];
+const idleTests = tests.match(/\.(?:skip|only|fixme|todo|fails)\b\s*[.(]/g) ?? [];
 const commands = new Set(
   [...read('package.json').matchAll(/^ {4}"([\w:]+)": /gm)].map(([, name]) => `pnpm ${name}`),
 );
