@@ -31,3 +31,4 @@
 - For task 07: throw `ApiError('FORBIDDEN', …)`, never Nest's `ForbiddenException`; an agent that signs in twice loses its first session. Why: security fixes of task 04. Approved by: main session.
 - For task 09: throw `ApiError('FORBIDDEN', …)`, never Nest's `ForbiddenException`; an agent that signs in twice loses its first session. Why: security fixes of task 04. Approved by: main session.
 - For task 15: the handover documents say that a reverse proxy has to pass the original `Host` on, and that `COOKIE_SECURE=1` belongs to HTTPS. Why: security fixes of task 04. Approved by: main session.
+- For task 06: the error filter logs one warning with method and path, without the cookie, when it refuses a page of another origin (`error.filter.ts` and the log test in `session.e2e-spec.ts` are then in its Touches). Why: security review finding 6 of task 04. Approved by: main session.
