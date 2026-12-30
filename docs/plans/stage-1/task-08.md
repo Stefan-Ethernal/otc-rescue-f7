@@ -86,3 +86,16 @@ Expected: exit 0, every test S1 to S17 passed; the timings of Step 5 are in the 
 - List, search, filters and pages follow the contract (S1–S6, S11, S13, S15).
 - The export equals the narrowed list and cannot start a formula (S8–S10, S12, S14, S16, S17).
 - Neither tells one team about the other (S7).
+
+## Plan revision
+
+**Problem** (security review): an export leaves no trace, and `q` is only limited by the size of a request line, although a longer text than
+a client's name cannot match anything.
+
+| Id | Kind | Given / When / Then | Proof |
+| --- | --- | --- | --- |
+| S18 | negative | Given Nora exports a narrowed list, then the log has one line with `user-nora` and the number of cases, and neither `q` nor a client's name | test `an export is logged with its person and size` (red at Step 7) |
+| S19 | negative | Given a `q` of 200 and one of 201 code points, when listed and exported, then the first searches, the second answers 200 with nothing (the header line in the file) and sends no search to the database | test `a text longer than any name finds nothing` and a row in `case-list-query.spec.ts` (red at Step 7) |
+
+- [ ] **Step 7: Close both gaps.** Tests first.
+  Command: `pnpm check`. Expected: exit 0.
