@@ -19,3 +19,8 @@
 - Four scenario rows and Step 8 were added after the reviews. Why: 2 majors and 3 minors (code), 2 majors and 6 minors (UX). Approved by: main session.
 - Decided (class 4): the page does not offer to rewrite an unclear amount (UX minor 7). Evidence: S8, nothing is guessed; the message gives the form. Undo: a button with the likely reading.
 - For task 15: the product text does not say whether a desk's fee comes on top of the amount or out of it; the page shows it beside the amount. Why: UX minor 8 of task 11. Approved by: main session.
+- Decided (class 3): the deadline reads "must come before 17:00, Berlin time, or wait until the desk is open again". Evidence: the product re-checks at approval, so a later day works too. Undo: drop the second half.
+- Decided (class 3): three files outside Touches: `same-trades.tsx`, `words.test.ts`, and `zoneWords` exported from `lib/words.ts`. Evidence: S28 and S29 need them. Undo: inline them.
+- Decided (class 4): the lead says "no clear answer came back". Evidence: a 502 is an answer. Undo: drop "clear".
+- Decided (class 4): above the maximum with a full desk, only "a smaller amount" is offered; below the minimum, "a larger amount" and waiting. Evidence: Step 8. Undo: `remedyFor`.
+- Decided (class 4): if the cases cannot be loaded, a quiet line says the check was not possible. Evidence: silence would read as "none". Undo: remove it.

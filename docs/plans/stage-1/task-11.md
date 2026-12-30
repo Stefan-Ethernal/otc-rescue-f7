@@ -102,7 +102,7 @@ phone that opens the application over plain HTTP.
 
 ## Plan revision (reviews of round 1)
 
-- [ ] **Step 8: Write the tests of S26 to S29 and see them fail, then implement them and the findings.**
+- [x] **Step 8: Write the tests of S26 to S29 and see them fail, then implement them and the findings.**
   - S29 reads `GET /api/cases?q=<client's name>` (page size 100) and keeps pending and approved cases that match.
   - `Search again` in the notice of a refusal goes through the form's own check, so a wrong field is named.
   - What would help never names one thing twice or two opposite directions of the amount; both pairs are tested.
