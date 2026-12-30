@@ -21,3 +21,5 @@
 - For task 08: custom Zod messages are predicates (`has to …`), because `validate` puts the field's name in front; a route without `@Roles` is open to everybody signed in. Why: how task 04 built it. Approved by: main session.
 - For task 09: an optional JSON body is `z.object({…}).optional()`; an encoded `U+0000` in a path is not caught centrally, so a route with an id answers 404 itself; custom Zod messages are predicates (`has to …`). Why: how task 04 built it. Approved by: main session.
 - For task 15: `REPORT.md` names as a known gap that signing in is limited per email address, not per network address. Why: task 04. Approved by: main session.
+- The task file has a Plan revision with S25 to S27: a writing request from a page of another origin is 403, signing in again ends the former session of that browser, and the log is tested. Why: security review findings 1, 2, 3 and 5. Approved by: docs/brief.md (decide yourself).
+- For task 15: `REPORT.md` names beside the missing limit per network address that failed attempts for unknown addresses are never removed. Why: security review finding 4 of task 04. Approved by: main session.

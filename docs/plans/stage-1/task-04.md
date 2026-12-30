@@ -108,7 +108,7 @@ curl -s localhost:3104/api/session -H 'X-As-Of: yesterday'
 kill "$(cat /tmp/otc-04.pid)"
 ```
 
-Expected: the gate exits 0 (S1–S24); 200 with the user of the contract and one `Set-Cookie` with
+Expected: the gate exits 0 (S1–S27); 200 with the user of the contract and one `Set-Cookie` with
 `HttpOnly; SameSite=Lax`; `401`; an error with `VALIDATION_ERROR`.
 
 ## Done when
@@ -118,3 +118,20 @@ Expected: the gate exits 0 (S1–S24); 200 with the user of the contract and one
 - The test clock works only when it is switched on (S7, S8).
 - Every later route gets the order of checks and the error shape for free (S9–S12).
 - The security review of the PR says `OK`.
+
+## Plan revision
+
+**Problem** (security review, findings 1, 2, 3 and 5): `SameSite=Lax` ignores the port, so a page on another port of the same
+host can send a form to a route without a body, such as approving a case; nothing tests what the log holds; signing in
+again leaves the browser's former session valid; the test clock can be on without anybody noticing.
+
+| Id | Kind | Given / When / Then | Proof |
+| --- | --- | --- | --- |
+| S25 | negative | Given a signed-in browser, when a writing request without a body carries a foreign `Origin` or `Sec-Fetch-Site: same-site`, then 403 `FORBIDDEN` and the handler does not run; with its own origin, or with neither header (another program), it passes | test `a page of another origin cannot act for somebody` (red at Step 7) |
+| S26 | negative | Given a wrong password of a known and of an unknown address, a lock, a success, a sign-out and a refused role, when the log is read, then each is there with the user id or `an unknown address`, and no line holds an address, a password or a token | test `the log names the event and the person, never a secret` (red at Step 7) |
+| S27 | interaction | Given a browser with A's session, when B signs in there, then A's old cookie answers 401; when the sign-in fails, then A's session still works; A's sessions elsewhere stay | test `signing in again replaces the session of that browser` (red at Step 7) |
+
+- [ ] **Step 7: Close the four gaps.** `app.enableCsrfProtection()` in `configureApp`, its refusal as 403 `FORBIDDEN` in the error
+  filter; S27 in the transaction of the sign-in; one warning at start when `TEST_CLOCK=1`. Tests first; S26 is seen red by
+  logging an address on purpose.
+  Command: `pnpm check`. Expected: exit 0.
