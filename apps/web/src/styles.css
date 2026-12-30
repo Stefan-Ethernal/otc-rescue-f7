@@ -1,1 +1,144 @@
 @import 'tailwindcss';
+
+/* The roles of colours. Components name a role, never a colour, so both schemes stay in step. */
+@theme inline {
+  --color-*: initial;
+  --color-page: var(--page);
+  --color-surface: var(--surface);
+  --color-line: var(--line);
+  --color-line-strong: var(--line-strong);
+  --color-text: var(--text);
+  --color-quiet: var(--quiet);
+  --color-accent: var(--accent);
+  --color-accent-strong: var(--accent-strong);
+  --color-accent-soft: var(--accent-soft);
+  --color-on-accent: var(--on-accent);
+  --color-brand: var(--brand);
+  --color-on-brand: var(--on-brand);
+  --color-danger: var(--danger);
+  --color-danger-strong: var(--danger-strong);
+  --color-on-danger: var(--on-danger);
+
+  /* A pair per status and kind of notice: text on its own ground. */
+  --color-pending: var(--pending);
+  --color-pending-soft: var(--pending-soft);
+  --color-approved: var(--approved);
+  --color-approved-soft: var(--approved-soft);
+  --color-settled: var(--settled);
+  --color-settled-soft: var(--settled-soft);
+  --color-rejected: var(--rejected);
+  --color-rejected-soft: var(--rejected-soft);
+  --color-cancelled: var(--cancelled);
+  --color-cancelled-soft: var(--cancelled-soft);
+
+  /* The system fonts by name: `system-ui` is a font without a bold weight on some Linux desktops. */
+  --font-sans:
+    -apple-system, 'Segoe UI', Roboto, 'Noto Sans', 'Helvetica Neue', 'Liberation Sans', Arial,
+    sans-serif;
+  --shadow-raised: 0 1px 2px rgb(16 32 28 / 0.06), 0 12px 32px -12px rgb(16 32 28 / 0.18);
+}
+
+:root {
+  color-scheme: light dark;
+
+  --page: #f3f5f3;
+  --surface: #ffffff;
+  --line: #d8deda;
+  --line-strong: #7c8a83;
+  --text: #17211d;
+  --quiet: #52605a;
+  --accent: #0d5c50;
+  --accent-strong: #08443b;
+  --accent-soft: #dcece7;
+  --on-accent: #ffffff;
+  --brand: #0b4a41;
+  --on-brand: #eef7f4;
+  --danger: #a5291f;
+  --danger-strong: #831d15;
+  --on-danger: #ffffff;
+
+  --pending: #7a4a00;
+  --pending-soft: #fbecd0;
+  --approved: #1c4f8c;
+  --approved-soft: #dfeafa;
+  --settled: #1c6135;
+  --settled-soft: #dcf0e1;
+  --rejected: #98261c;
+  --rejected-soft: #fbe3e0;
+  --cancelled: #4c5853;
+  --cancelled-soft: #e5e9e6;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --page: #101614;
+    --surface: #19211e;
+    --line: #2f3a36;
+    --line-strong: #75857e;
+    --text: #e6ece9;
+    --quiet: #a3b1ab;
+    --accent: #7fd1bf;
+    --accent-strong: #a5e3d5;
+    --accent-soft: #1d3a34;
+    --on-accent: #06201b;
+    --brand: #122c27;
+    --on-brand: #dcebe6;
+    --danger: #f2a097;
+    --danger-strong: #f8c0b9;
+    --on-danger: #350905;
+
+    --pending: #f3c779;
+    --pending-soft: #3b2b0d;
+    --approved: #a4c8f7;
+    --approved-soft: #1a2f4b;
+    --settled: #94d8a8;
+    --settled-soft: #163722;
+    --rejected: #f5aca4;
+    --rejected-soft: #452019;
+    --cancelled: #b7c2bd;
+    --cancelled-soft: #2a3430;
+  }
+}
+
+@layer base {
+  html {
+    /* The navigation of a phone covers the bottom, and a focused control must not hide there. */
+    scroll-padding-block: 5rem;
+  }
+
+  body {
+    background: var(--page);
+    color: var(--text);
+    -webkit-text-size-adjust: 100%;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+
+  /* They get the focus from the page, not from a person who looks for it. */
+  h1:focus,
+  main:focus {
+    outline: none;
+  }
+
+  button:not([aria-disabled='true'], :disabled) {
+    cursor: pointer;
+  }
+
+  dialog::backdrop {
+    background: rgb(8 16 13 / 0.55);
+  }
+}
+
+/* What is over in a moment shows no sign of waiting. */
+@utility appear-late {
+  animation: appear 200ms ease-out 300ms backwards;
+}
+
+@keyframes appear {
+  from {
+    opacity: 0;
+  }
+}

@@ -1,8 +1,9 @@
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { join } from 'node:path';
+import { setTimeout as pause } from 'node:timers/promises';
 import { promisify } from 'node:util';
-import { Client, escapeIdentifier } from 'pg';
+import { Client, DatabaseError, escapeIdentifier } from 'pg';
 import { readConfig } from '../../src/config.js';
 
 const run = promisify(execFile);
@@ -58,8 +59,19 @@ function onServer<T>(work: (client: Client) => Promise<T>): Promise<T> {
   return withClient(readConfig(process.env).databaseUrl, work);
 }
 
-async function drop(client: Client, database: string): Promise<void> {
-  await client.query(`DROP DATABASE IF EXISTS ${escapeIdentifier(database)} WITH (FORCE)`);
+const DROP_ATTEMPTS = 10;
+const INSUFFICIENT_PRIVILEGE = '42501';
+
+/** FORCE may not end a process of the server itself, such as an autovacuum worker: it ends soon. */
+async function drop(client: Client, database: string, attempt = 1): Promise<void> {
+  try {
+    await client.query(`DROP DATABASE IF EXISTS ${escapeIdentifier(database)} WITH (FORCE)`);
+  } catch (error) {
+    const isServerBusy = error instanceof DatabaseError && error.code === INSUFFICIENT_PRIVILEGE;
+    if (!isServerBusy || attempt === DROP_ATTEMPTS) throw error;
+    await pause(300);
+    await drop(client, database, attempt + 1);
+  }
 }
 
 async function dropAll(prefix: string): Promise<void> {
