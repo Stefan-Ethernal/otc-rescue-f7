@@ -149,7 +149,7 @@ no value may contain a line break, so a record that spans lines is always wrong,
 | --- | --- | --- | --- |
 | S24 | negative | Given line 2 `a,"Alder,DE,2028-12-31,team-north`, line 3 with jurisdiction `de`, line 4 with the date `soon` and an unknown team, line 5 `d,Quay",DE,2028-12-31,team-north` and a right line 6, when read, then lines 2 (its quote is never closed), 3, 4 and 5 are reported and nothing else | test `an unclosed quote does not swallow the lines below it` (red at Step 7) |
 
-- [ ] **Step 7: Check the lines inside a record that spans lines.** `parseCsv` stays general (S11). In `readClientFile`, when a
+- [x] **Step 7: Check the lines inside a record that spans lines.** `parseCsv` stays general (S11). In `readClientFile`, when a
   record spans lines and one of its later physical lines gives five values on its own, its first line is an unclosed quote and
   the later lines are read one by one; otherwise it stays one error at its first line (S19). Write S24 first and see it fail.
   Command: `pnpm --filter @otc/api run test:unit csv client-file`. Expected: pass.
@@ -162,5 +162,5 @@ extended in the index), and a huge wrong file costs work after its 1,000th clien
 | S25 | negative | Given `x;=1+1`, `x\n=1+1`, `x\t@A1`, `x; "=1` and `x;＝1`, when made safe, then an apostrophe stands before the formula character; `a;b`, `a-b` and `a; b=1` do not change | test `typed text is no formula after a separator either` (red at Step 8) |
 | S26 | negative | Given a wrong line after the 1,000th client, when read, then its only reason is the limit | test `a line after the 1,000th client is not examined further` (red at Step 8) |
 
-- [ ] **Step 8: Extend the protection and stop examining after the limit.** Write S25 and S26 first and see them fail.
+- [x] **Step 8: Extend the protection and stop examining after the limit.** Write S25 and S26 first and see them fail.
   Command: `pnpm --filter @otc/api run test:unit csv client-file`. Expected: pass.
