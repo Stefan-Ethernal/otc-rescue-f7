@@ -76,23 +76,23 @@ the actions use.
 
 ## Steps
 
-- [ ] **Step 1: Write the failing tests.** The wrong values of S9 are a table in `case-schemas.spec.ts`; one 400 per
+- [x] **Step 1: Write the failing tests.** The wrong values of S9 are a table in `case-schemas.spec.ts`; one 400 per
   field goes over HTTP. S6 and S7 send real parallel HTTP requests and compare the stored
   sum and rows, not only the statuses. S13 changes the consent in an open transaction of the test, starts the
   creation, waits until `pg_blocking_pids` shows the creation blocked by it (and fails when that never happens),
   commits, and expects 422; it is also seen red once with the lock on the client taken out.
 
-- [ ] **Step 2: Run them and see them fail.** `pnpm test:api eligibility case-creation case-concurrency` and
+- [x] **Step 2: Run them and see them fail.** `pnpm test:api eligibility case-creation case-concurrency` and
   `pnpm --filter @otc/api run test:unit case-schemas`.
   Expected: 404 instead of the answers.
 
-- [ ] **Step 3: Implement the trade check and eligibility.** Eligibility reads one sum per desk for the
+- [x] **Step 3: Implement the trade check and eligibility.** Eligibility reads one sum per desk for the
   currency in one query and takes no locks. `lockForTrade` locks the desk `FOR UPDATE`, then the client
   `FOR SHARE`; `requirePossible` reads the sum of pending and approved cases without `exceptCaseId`. Both turn rows into
   `DeskRules` in one place. `POST /api/eligibility` answers 200, not Nest's 201.
   Command: `pnpm test:api eligibility`. Expected: pass.
 
-- [ ] **Step 4: Implement creation and reading.** Order inside: validated body (`z.guid()` for the
+- [x] **Step 4: Implement creation and reading.** Order inside: validated body (`z.guid()` for the
   request id), replay (D6), ids (the client looked up with the caller's team, as in eligibility), then one transaction: `lockForTrade`, the replay once more, `requirePossible`,
   the counter and the rows. A violation of the
   unique request id (by the name of its constraint; any other is thrown on) is caught outside the transaction and
@@ -101,9 +101,9 @@ the actions use.
   Command: `pnpm test:api case-creation case-concurrency` and `pnpm --filter @otc/api run test:unit case-schemas`.
   Expected: pass.
 
-- [ ] **Step 5: Add the slots, run the full gate.** `pnpm check`. Expected: exit 0.
+- [x] **Step 5: Add the slots, run the full gate.** `pnpm check`. Expected: exit 0.
 
-- [ ] **Step 6: Commit.**
+- [x] **Step 6: Commit.**
 
   ```bash
   git add apps/api
