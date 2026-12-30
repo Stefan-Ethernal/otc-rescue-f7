@@ -1,0 +1,107 @@
+import { execFile } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { join } from 'node:path';
+import { promisify } from 'node:util';
+import { Client, escapeIdentifier } from 'pg';
+import { readConfig } from '../../src/config.js';
+
+const run = promisify(execFile);
+
+const API_ROOT = join(import.meta.dirname, '../..');
+const REPOSITORY_ROOT = join(API_ROOT, '../..');
+
+/** PostgreSQL cuts longer names off without an error. */
+const LONGEST_NAME = 63;
+
+export type Suite = 'api' | 'e2e';
+
+export interface TestDatabase {
+  readonly url: string;
+  drop(): Promise<void>;
+}
+
+export interface TestDatabases {
+  /** Drops what earlier runs of the suite left and migrates its template; returns the clean-up. */
+  readonly prepare: (suite: Suite) => Promise<() => Promise<void>>;
+  /** A migrated database without rows. Two databases of a suite cannot share a name. */
+  readonly create: (suite: Suite, name: string) => Promise<TestDatabase>;
+}
+
+/** The address of another database on the server of `DATABASE_URL`. */
+export function urlOf(database: string): string {
+  const url = new URL(readConfig(process.env).databaseUrl);
+  url.pathname = `/${database}`;
+  return url.href;
+}
+
+/** Runs statements on the database at `url`, over a connection of its own. */
+export async function withClient<T>(url: string, work: (client: Client) => Promise<T>): Promise<T> {
+  const client = new Client({ connectionString: url });
+  await client.connect();
+  try {
+    return await work(client);
+  } finally {
+    await client.end();
+  }
+}
+
+/** Runs a script of the API's package on the database at `url`; rejects with its output. */
+export function runScript(url: string, name: string, ...args: string[]) {
+  return run('pnpm', ['run', name, ...args], {
+    cwd: API_ROOT,
+    env: { ...process.env, DATABASE_URL: url },
+  });
+}
+
+/** Databases are created and dropped from the one of `DATABASE_URL`, which itself stays as it is. */
+function onServer<T>(work: (client: Client) => Promise<T>): Promise<T> {
+  return withClient(readConfig(process.env).databaseUrl, work);
+}
+
+async function drop(client: Client, database: string): Promise<void> {
+  await client.query(`DROP DATABASE IF EXISTS ${escapeIdentifier(database)} WITH (FORCE)`);
+}
+
+async function dropAll(prefix: string): Promise<void> {
+  await onServer(async (client) => {
+    const { rows } = await client.query<{ datname: string }>(
+      'SELECT datname FROM pg_database WHERE starts_with(datname, $1)',
+      [prefix],
+    );
+    for (const { datname } of rows) await drop(client, datname);
+  });
+}
+
+/** The test databases of one checkout: the names of two checkouts never meet. */
+export function testDatabasesOf(checkout: string): TestDatabases {
+  const hash = createHash('sha256').update(checkout).digest('hex').slice(0, 8);
+  const prefixOf = (suite: Suite) => `otc_t_${hash}_${suite}_`;
+  const templateOf = (suite: Suite) => `${prefixOf(suite)}template`;
+
+  return {
+    async prepare(suite) {
+      const template = templateOf(suite);
+      await dropAll(prefixOf(suite));
+      await onServer((client) => client.query(`CREATE DATABASE ${escapeIdentifier(template)}`));
+      await runScript(urlOf(template), 'db:migrate');
+      return () => dropAll(prefixOf(suite));
+    },
+
+    async create(suite, name) {
+      const database = prefixOf(suite) + name;
+      if (Buffer.byteLength(database) > LONGEST_NAME) throw new Error(`${name} is too long`);
+      await onServer((client) =>
+        client.query(
+          `CREATE DATABASE ${escapeIdentifier(database)} TEMPLATE ${escapeIdentifier(templateOf(suite))}`,
+        ),
+      );
+      return {
+        url: urlOf(database),
+        drop: () => onServer((client) => drop(client, database)),
+      };
+    },
+  };
+}
+
+export const { prepare: prepareTestDatabases, create: createTestDatabase } =
+  testDatabasesOf(REPOSITORY_ROOT);

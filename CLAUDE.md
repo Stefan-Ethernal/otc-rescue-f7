@@ -8,14 +8,17 @@ and a case follows it until it is settled. `spec/product.md` says what it does a
 ## Stack
 
 - TypeScript 7.1 on Node 24, in a pnpm 12 workspace; Oxlint (type-aware) and Prettier
-- Backend: NestJS 12, Zod 4, PostgreSQL 18; Prisma 8 (installed, not used yet)
+- Backend: NestJS 12, Zod 4, PostgreSQL 18, Prisma 8 (not 7: no `generate`, no `@prisma/client`)
 - Frontend: React 19, Vite 8, Tailwind CSS 4; React Router 8 and TanStack Query 5 (installed, not used yet)
 - Tests: Vitest 5, supertest, Testing Library, Playwright 1.66
 
 ## Layout
 
 - `apps/api/`: the NestJS service; `src/configure-app.ts` holds the security headers and serves the
-  build of `apps/web`, `src/config.ts` reads the environment
+  build of `apps/web`, `src/config.ts` reads the environment;
+  `src/db/` holds the client, the seed and the passwords
+- `apps/api/src/prisma/`: `contract.prisma` is the schema; `contract.json` and `contract.d.ts` are
+  emitted from it. `apps/api/migrations/`: planned by Prisma, never edited once merged
 - `apps/web/`: the React application
 - `packages/contract/`: the types of the API's JSON, without runtime code
 - `e2e/`: Playwright tests; `support/app.ts` starts one server per worker
@@ -28,7 +31,12 @@ and a case follows it until it is settled. `spec/product.md` says what it does a
 ## Commands
 
 - `pnpm install`: install; a new worktree needs its own
-- `pnpm start`: build and serve everything on port 3000 (`PORT`); needs `DATABASE_URL`
+- `pnpm start`: build, migrate and serve everything on port 3000 (`PORT`); needs `DATABASE_URL`
+- `pnpm db:reset`: migrate the database of `DATABASE_URL` and replace all its data by `spec/seed.json`
+- `pnpm db:migrate`: only apply the pending migrations; `pnpm start` does it too
+- `pnpm db:plan --name <change>`: after an edit of `contract.prisma`, emit the contract and plan its
+  migration. Read the SQL it prints and commit all of it. A new table also goes into the `TRUNCATE`
+  of `src/db/seed.ts`
 - `pnpm dev:web`: the user interface with live reload, beside a running `pnpm start`
 - `pnpm build`, `pnpm lint`, `pnpm typecheck`, `pnpm format`
 - `pnpm test:unit`; one file: `pnpm --filter @otc/api test:unit src/config.spec.ts`
@@ -40,12 +48,13 @@ and a case follows it until it is settled. `spec/product.md` says what it does a
 - Before a push: `pnpm check:fast` (lint, types, unit tests).
 - Before a PR: `pnpm check` (build, then the fast gate, the API and the Playwright tests).
 - API (nestjs): E2E tests over HTTP (`apps/api/test`) against a real database beside the one in
-  `DATABASE_URL`, never in it (there is no Docker in this environment), then scripted HTTP requests
+  `DATABASE_URL`, never in it (there is no Docker in this environment;
+  `test/support/test-database.ts` creates and drops them), then scripted HTTP requests
   against the running service.
 - UI (react): Playwright tests in `e2e/tests` against the built application, Vitest component tests
   next to the components.
-- Database (sql): migrations applied, and rolled back where the tool has a down path, on a
-  disposable database.
+- Database (sql): migrations applied on a disposable database; Prisma has no down path, so a
+  mistake is fixed by a further migration.
 - A changed workflow: `actionlint` and `zizmor`.
 - Then ask Claude to run its verify skill: a Scenario, Layer, Outcome table from real output.
 - Results come from real output; anything not run is reported as not run.
