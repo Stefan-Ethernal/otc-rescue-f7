@@ -1,0 +1,18 @@
+# Task 05 deviations
+
+- Decided (class 4): task 04 shortens the sentence to "…, and no currency.". Evidence: round 0, `apps/web/src/lib/amount.ts:22-25`. Undo: drop the correction in the task file.
+- Decided (class 4): compare with `hundredths` (exported, not in Interfaces; task 04 must keep it). Show the rest only when the amount fits, with `amountLeft({ ...c, amount: amountLeft(c), settledAmount: typed })`. Evidence: round 0, `apps/web/src/lib/case-progress.ts:24-27`, `apps/web/src/lib/amount.ts:52`. Undo: drop the correction in the task file.
+- Decided (class 4): the nth `SETTLED` event is `settlements[n]`; both come from the same events in the same order (D25). Evidence: round 0, `packages/contract/index.d.ts` (`CaseEvent`), `apps/web/src/lib/shapes.ts:119-127`. Undo: drop the correction in the task file.
+- Decided (class 4): the count only while `approvalsMissing` is above 0, otherwise only names and times. Evidence: round 0, S10 of the same task; `DECISIONS.md:217-220` (D22). Undo: drop the correction in the task file.
+- Decided (class 4): pass the API's strings, which React's types allow, and give the element an accessible name. Evidence: round 0, `docs/plans/stage-2/index.md`, Global constraints: money is "Never a JS number". Undo: drop the correction in the task file.
+- Decided (class 4): choose the words by `c.approvalsNeeded`, keep the limits as literals in `case.tsx`, import nothing new from `lib/amount.ts`. Evidence: round 0, `apps/web/src/pages/case.tsx:526,534`. Undo: drop the correction in the task file.
+- Decided (class 4): the `settle` row expects the notice with amount and reference; the `reject` row stays. The PR names it. Evidence: round 0, `apps/web/src/pages/case/case.test.tsx:338-383` (row `settle`). Undo: drop the correction in the task file.
+- Decided (class 4): change both tests with the words and name them in the PR. Evidence: round 0, `apps/web/src/pages/case/case.test.tsx:227-259`. Undo: drop the correction in the task file.
+- Decided (class 4): a branch of its own for a settlement without an answer; the words stay for the other actions. Evidence: round 0, `apps/web/src/pages/case.tsx:341-357`. Undo: drop the correction in the task file.
+- Decided (class 4): a case settled at once keeps exactly these words; only parts get new ones. Evidence: round 0, `e2e/tests/journey.spec.ts:55-58`. Undo: drop the correction in the task file.
+- Decided (class 4): address the fields by label and adapt the tabs for "Settle"; all checks stay. Evidence: round 0, `e2e/tests/case.spec.ts:237-242`. Undo: drop the correction in the task file.
+- Decided (class 4): answer the case's address with `page.route`, as `showLargeCases` does for the list. Evidence: round 0, `spec/seed.json:20`, `e2e/tests/cases.spec.ts:203,235-240`. Undo: drop the correction in the task file.
+- Decided (class 4): S15 says "an approved case", and the test opens the dialog by keyboard. Evidence: round 0, `e2e/tests/case.spec.ts:27,54-79`. Undo: drop the correction in the task file.
+- Decided (class 4): S11 is a guard, seen red once by a scratch break. Evidence: round 0, `apps/web/src/pages/case/allowed-actions.test.ts:41-124`. Undo: drop the correction in the task file.
+- Decided (class 4): keep the headline, add the waiting sentence to `whoDecides`, extend that row of the test. Evidence: round 0, `apps/web/src/pages/case/allowed-actions.ts:69-72`, `apps/web/src/pages/case/allowed-actions.test.ts:109-114`. Undo: drop the correction in the task file.
+- Decided (class 4): both keep name, signature and output; no file is shared for writing. Evidence: round 0, `apps/web/src/pages/approvals.tsx:14`. Undo: drop the correction in the task file.
