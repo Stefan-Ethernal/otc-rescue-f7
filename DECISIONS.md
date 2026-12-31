@@ -1,7 +1,7 @@
 # Decisions
 
 What `spec/product.md` and `spec/api.md` leave open, and how this project settled it. Each entry has
-the decision, its reason and the option that was turned down. D1 to D21 are about behaviour, T1 to T8
+the decision, its reason and the option that was turned down. D1 to D29 are about behaviour, T1 to T8
 about technology.
 
 ## D1: The test clock takes only real moments
@@ -210,6 +210,29 @@ A `q` of more than 200 characters gives an empty list, and a `page` above 2^53 -
 
 - **Why:** a name has at most 200 characters (D11), and `spec/api.md` names no limit for `q`.
 - **Turned down:** 400 for a long `q`, which the contract does not announce.
+
+## D25: The events are the settlements
+
+A settlement is an event `SETTLED`, and `case_event.amount` holds its amount. `case."settledAmount"` holds the sum of
+them. The database refuses a sum below zero or above the amount of the case, a status that does not fit the sum, a
+settlement without an amount and any other event with one. A case that was settled before there were parts has one
+settlement: its whole amount, with the reference, the time and the person of its event.
+
+- **Why:** the history already says who did what and when, for approvals and for settlements. The sum in the case is
+  what the desk's limit and the list need, and a constraint can only compare values of one row.
+- **Turned down:** tables of their own for approvals and settlements. They would say the same as the events, and
+  the two could disagree.
+
+## D29: An installation is updated with the server stopped
+
+The order is: stop the old server, back up, `pnpm db:migrate`, start. All pending migrations run in one
+transaction, so a failed one changes nothing and can be repeated. `pnpm start` still migrates too (D14).
+
+- **Why:** on the new database the constraints stop the old server from creating and settling cases, but not from
+  approving a case above 1,500,000.00 with one approval. Nobody could tell that case from one that was approved
+  before the update.
+- **Turned down:** updating while the old server runs, with columns that it can leave out. The two teams can do without
+  the application for the seconds that this takes, and the database would have to accept wrong sums meanwhile.
 
 ## T1: Prisma 8, although it is new
 

@@ -1,0 +1,400 @@
+import type { Case, CasePage, CaseSummary } from '@otc/contract';
+import { escapeIdentifier } from 'pg';
+import { afterEach, describe, expect, it } from 'vitest';
+import { parseCsv } from '../src/domain/csv.js';
+import { createCase } from './support/cases.js';
+import { restoreStage1 } from './support/stage-1.js';
+import { startTestApp, type TestApp } from './support/test-app.js';
+import {
+  createEmptyDatabase,
+  runScript,
+  type TestDatabase,
+  withClient,
+} from './support/test-database.js';
+
+/** The columns of every table, as `schema.table`. */
+type Columns = ReadonlyMap<string, readonly string[]>;
+
+interface Failure {
+  readonly code: number;
+  readonly stdout: string;
+  readonly stderr: string;
+}
+
+async function rowsOf<T extends object>(url: string, query: string): Promise<T[]> {
+  return withClient(url, async (client) => (await client.query<T>(query)).rows);
+}
+
+async function columnsOf(url: string, schemas: readonly string[]): Promise<Columns> {
+  const columns = new Map<string, string[]>();
+  for (const { table, column } of await rowsOf<{ table: string; column: string }>(
+    url,
+    `SELECT table_schema || '.' || table_name AS table, column_name AS column
+     FROM information_schema.columns
+     WHERE table_schema IN (${schemas.map((schema) => `'${schema}'`).join()})
+     ORDER BY 1, ordinal_position`,
+  )) {
+    columns.set(table, [...(columns.get(table) ?? []), column]);
+  }
+  return columns;
+}
+
+/** Every row as text, with these columns only. */
+async function contentsOf(url: string, columns: Columns): Promise<Record<string, string[]>> {
+  const contents: Record<string, string[]> = {};
+  for (const [table, names] of columns) {
+    const from = table.split('.').map(escapeIdentifier).join('.');
+    const rows = await rowsOf<{ row: string }>(
+      url,
+      `SELECT ROW(${names.map(escapeIdentifier).join()})::text AS row FROM ${from} ORDER BY 1`,
+    );
+    contents[table] = rows.map(({ row }) => row);
+  }
+  return contents;
+}
+
+/** Where every counter stands. */
+function countersOf(url: string): Promise<object[]> {
+  return rowsOf(
+    url,
+    `SELECT schemaname, sequencename, last_value FROM pg_sequences ORDER BY schemaname, sequencename`,
+  );
+}
+
+/** All that a migration can change: rows, counters, columns, constraints and indexes. */
+async function everythingIn(url: string): Promise<object> {
+  const schemas = "('public', 'prisma')";
+  return {
+    contents: await contentsOf(url, await columnsOf(url, ['public', 'prisma'])),
+    counters: await countersOf(url),
+    columns: await rowsOf(
+      url,
+      `SELECT table_schema, table_name, column_name, data_type, numeric_precision, numeric_scale,
+              is_nullable, column_default
+       FROM information_schema.columns WHERE table_schema IN ${schemas} ORDER BY 1, 2, 3`,
+    ),
+    constraints: await rowsOf(
+      url,
+      `SELECT conrelid::regclass::text AS table, conname, convalidated,
+              pg_get_constraintdef(oid) AS definition
+       FROM pg_constraint
+       WHERE connamespace IN (SELECT oid FROM pg_namespace WHERE nspname IN ${schemas})
+       ORDER BY 1, 2`,
+    ),
+    indexes: await rowsOf(
+      url,
+      `SELECT indexdef FROM pg_indexes WHERE schemaname IN ${schemas} ORDER BY 1`,
+    ),
+  };
+}
+
+interface EventRow {
+  readonly caseId: string;
+  readonly type: string;
+  readonly at: Date;
+  readonly byId: string;
+  readonly by: string;
+  readonly note: string | null;
+}
+
+/** Every event with its case and person, in the columns that stage 1 has too. */
+function eventsOf(url: string): Promise<EventRow[]> {
+  return rowsOf<EventRow>(
+    url,
+    `SELECT c.id AS "caseId", e.type, e.at, e."byId", u.name AS by, e.note
+     FROM case_event e JOIN "case" c ON c.seq = e."caseSeq" JOIN "user" u ON u.id = e."byId"
+     ORDER BY e.seq`,
+  );
+}
+
+interface SettlementRow extends EventRow {
+  readonly settled: string;
+}
+
+/** The settlements of every case, with the amount of the case. */
+async function settledCasesOf(url: string): Promise<SettlementRow[]> {
+  const amounts = new Map(
+    (await rowsOf<{ id: string; amount: string }>(url, `SELECT id, amount FROM "case"`)).map(
+      ({ id, amount }) => [id, amount],
+    ),
+  );
+  return (await eventsOf(url))
+    .filter(({ type }) => type === 'SETTLED')
+    .map((event) => ({ ...event, settled: amounts.get(event.caseId)! }));
+}
+
+/** What stage 1 answered for its cases, newest first, made from its rows alone. */
+async function answersOfStage1(url: string): Promise<Case[]> {
+  const cases = await rowsOf<
+    Omit<CaseSummary, 'createdAt' | 'createdBy'> & {
+      createdAt: Date;
+      createdById: string;
+      createdByName: string;
+    }
+  >(
+    url,
+    `SELECT c.id, c.status, c."teamId", c."clientId", l.name AS "clientName", c.side, c.asset,
+            c.currency, c.amount, c."deskId", d.name AS "deskName", c."feePct", c."feeAmount",
+            c."createdAt", c."createdById", u.name AS "createdByName"
+     FROM "case" c JOIN client l ON l.id = c."clientId" JOIN desk d ON d.id = c."deskId"
+          JOIN "user" u ON u.id = c."createdById"
+     ORDER BY c."createdAt" DESC, c.seq DESC`,
+  );
+  const events = await eventsOf(url);
+  return cases.map(({ createdAt, createdById, createdByName, ...summary }) => ({
+    ...summary,
+    createdAt: createdAt.toISOString(),
+    createdBy: { id: createdById, name: createdByName },
+    events: events
+      .filter(({ caseId }) => caseId === summary.id)
+      .map(({ type, at, byId, by, note }) => ({
+        type: type as Case['events'][number]['type'],
+        at: at.toISOString(),
+        by: { id: byId, name: by },
+        note,
+      })),
+  }));
+}
+
+function withoutEvents(c: Case): CaseSummary {
+  const { events, ...summary } = c;
+  expect(events.length, `${c.id} has no history`).toBeGreaterThan(0);
+  return summary;
+}
+
+/** The migration to parts has run. Without this, "nothing has changed" would hold without it too. */
+async function expectNewColumns(url: string): Promise<void> {
+  const columns = await columnsOf(url, ['public']);
+  expect(columns.get('public.case')).toContain('settledAmount');
+  expect(columns.get('public.case_event')).toContain('amount');
+}
+
+/** Each settled case of stage 1 has its one settlement, and no other case has any. */
+async function expectSettlements(url: string, settled: readonly SettlementRow[]): Promise<void> {
+  expect(
+    await rowsOf(
+      url,
+      `SELECT c.id AS "caseId", e.type, e.at, e."byId", u.name AS by, e.note, e.amount AS settled
+       FROM case_event e JOIN "case" c ON c.seq = e."caseSeq" JOIN "user" u ON u.id = e."byId"
+       WHERE e.amount IS NOT NULL ORDER BY e.seq`,
+    ),
+  ).toEqual(settled);
+  const sums = new Map(settled.map(({ caseId, settled: sum }) => [caseId, sum]));
+  const cases = await rowsOf<{ id: string; status: string; settledAmount: string }>(
+    url,
+    `SELECT id, status, "settledAmount" FROM "case" ORDER BY seq`,
+  );
+  expect(cases).toEqual(
+    cases.map(({ id, status }) => ({ id, status, settledAmount: sums.get(id) ?? '0.00' })),
+  );
+  expect(cases.filter(({ status }) => status === 'SETTLED').map(({ id }) => id)).toEqual(
+    [...sums.keys()].toSorted(),
+  );
+}
+
+describe('an installation of stage 1 (e2e)', () => {
+  const cleanUps: (() => Promise<void>)[] = [];
+
+  afterEach(async () => {
+    for (const cleanUp of cleanUps.splice(0).toReversed()) await cleanUp();
+  });
+
+  async function stage1(name: string): Promise<TestDatabase> {
+    const database = await createEmptyDatabase('api', `stage1_${name}`);
+    cleanUps.push(() => database.drop());
+    await restoreStage1(database.url);
+    return database;
+  }
+
+  async function appOn(database: TestDatabase): Promise<TestApp> {
+    const app = await startTestApp({ database });
+    cleanUps.push(() => app.close());
+    return app;
+  }
+
+  /** Makes every migration fail that touches a settlement, after it has changed the cases. */
+  async function refuseSettlements(url: string): Promise<void> {
+    await rowsOf(
+      url,
+      `ALTER TABLE case_event ADD CONSTRAINT no_settlements CHECK (type <> 'SETTLED') NOT VALID`,
+    );
+  }
+
+  async function failureOfMigrating(url: string): Promise<Failure> {
+    const failure = await runScript(url, 'db:migrate').then(
+      () => undefined,
+      (error: Failure) => error,
+    );
+    expect(failure, 'the migration did not fail').toBeDefined();
+    return failure!;
+  }
+
+  it('a settled case of stage 1 has one settlement', async () => {
+    const { url } = await stage1('settled');
+    const settled = await settledCasesOf(url);
+    expect(settled.map(({ settled: amount }) => amount)).toEqual([
+      '100000.01',
+      '600000.00',
+      '2000000.00',
+      '100000.01',
+      '600000.00',
+      '2000000.00',
+    ]);
+
+    await runScript(url, 'db:migrate');
+
+    await expectNewColumns(url);
+    await expectSettlements(url, settled);
+  });
+
+  it('the migration loses nothing', async () => {
+    const { url } = await stage1('nothing_lost');
+    const columns = await columnsOf(url, ['public']);
+    const before = await contentsOf(url, columns);
+    const counters = await countersOf(url);
+    for (const [table, rows] of Object.entries(before)) expect(rows, `${table}`).not.toEqual([]);
+
+    await runScript(url, 'db:migrate');
+
+    await expectNewColumns(url);
+    expect(await contentsOf(url, columns)).toEqual(before);
+    expect((await countersOf(url)).filter((counter) => !isOfPrisma(counter))).toEqual(
+      counters.filter((counter) => !isOfPrisma(counter)),
+    );
+    expect([...(await columnsOf(url, ['public'])).keys()]).toEqual([...columns.keys()]);
+  });
+
+  it('migrating again changes nothing', async () => {
+    const { url } = await stage1('again');
+    await runScript(url, 'db:migrate');
+    await expectNewColumns(url);
+    const once = await everythingIn(url);
+
+    await runScript(url, 'db:migrate');
+
+    expect(await everythingIn(url)).toEqual(once);
+  });
+
+  it('a failed migration changes nothing', async () => {
+    const { url } = await stage1('failed');
+    await refuseSettlements(url);
+    const before = await everythingIn(url);
+
+    const failure = await failureOfMigrating(url);
+
+    expect(failure.code).toBeGreaterThan(0);
+    expect(failure.stdout + failure.stderr).toContain('no_settlements');
+    expect(await everythingIn(url)).toEqual(before);
+  });
+
+  it('a failed migration can be repeated', async () => {
+    const { url } = await stage1('repeated');
+    const settled = await settledCasesOf(url);
+    await refuseSettlements(url);
+    await failureOfMigrating(url);
+    await rowsOf(url, 'ALTER TABLE case_event DROP CONSTRAINT no_settlements');
+
+    const { stdout, stderr } = await runScript(url, 'db:migrate');
+    expect(stdout + stderr).toContain('Applied 1 migration(s)');
+
+    await expectNewColumns(url);
+    await expectSettlements(url, settled);
+  });
+
+  it('settling keeps the sum in the case', async () => {
+    const database = await stage1('settling');
+    await runScript(database.url, 'db:migrate');
+    const app = await appOn(database);
+    const nora = await app.as('user-nora');
+    const nadia = await app.as('user-nadia');
+    const niels = await app.as('user-niels');
+
+    const created = await createCase(nora, { amount: '600000.5' });
+    const approved = await nadia.post(`/api/cases/${created.id}/approve`);
+    const settled = await niels
+      .post(`/api/cases/${created.id}/settle`)
+      .send({ reference: 'SET-2027-001' });
+
+    const at = '2027-03-10T09:00:00.000Z';
+    const approval = {
+      type: 'APPROVED',
+      at,
+      by: { id: 'user-nadia', name: 'Nadia Berg' },
+      note: null,
+    };
+    const settlement = {
+      type: 'SETTLED',
+      at,
+      by: { id: 'user-niels', name: 'Niels Aro' },
+      note: 'SET-2027-001',
+    };
+    expect(created).toMatchObject({ id: 'case-0025', status: 'PENDING' });
+    expect([approved.status, approved.body]).toEqual([
+      200,
+      { ...created, status: 'APPROVED', events: [...created.events, approval] },
+    ]);
+    expect([settled.status, settled.body]).toEqual([
+      200,
+      { ...created, status: 'SETTLED', events: [...created.events, approval, settlement] },
+    ]);
+    expect(
+      await rowsOf(
+        database.url,
+        `SELECT c.status, c."settledAmount", e.type, e.amount
+         FROM "case" c JOIN case_event e ON e."caseSeq" = c.seq
+         WHERE c.id = 'case-0025' ORDER BY e.seq`,
+      ),
+    ).toEqual(
+      [
+        ['CREATED', null],
+        ['APPROVED', null],
+        ['SETTLED', '600000.50'],
+      ].map(([type, amount]) => ({ status: 'SETTLED', settledAmount: '600000.50', type, amount })),
+    );
+  });
+
+  it('cases of stage 1 are read as before', async () => {
+    const database = await stage1('read');
+    const before = await answersOfStage1(database.url);
+    expect(new Set(before.map(({ status }) => status)).size).toBe(5);
+    await runScript(database.url, 'db:migrate');
+    await expectNewColumns(database.url);
+    const adam = await (await appOn(database)).as('user-adam');
+
+    const list = (await adam.get('/api/cases?pageSize=100')).body as CasePage;
+    expect(list).toEqual({
+      items: before.map(withoutEvents),
+      total: 24,
+      page: 1,
+      pageSize: 100,
+    });
+
+    for (const expected of before) {
+      expect((await adam.get(`/api/cases/${expected.id}`)).body).toEqual(expected);
+    }
+
+    const [, ...lines] = parseCsv((await adam.get('/api/cases/export')).text);
+    expect(lines.map((line) => ('fields' in line ? line.fields : line))).toEqual(
+      before.map((c) => [
+        c.id,
+        c.createdAt,
+        c.status,
+        c.clientName,
+        c.side,
+        c.asset,
+        c.currency,
+        c.amount,
+        c.deskName,
+        c.feePct,
+        c.feeAmount,
+        c.createdBy.name,
+        // A spreadsheet must not take it for a formula.
+        (c.events.at(-1)?.note ?? '').replace(/^(?=[=+\-@])/, "'"),
+      ]),
+    );
+  });
+});
+
+function isOfPrisma(counter: object): boolean {
+  return 'schemaname' in counter && counter.schemaname === 'prisma';
+}

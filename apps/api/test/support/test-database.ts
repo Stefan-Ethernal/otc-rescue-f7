@@ -14,6 +14,9 @@ const REPOSITORY_ROOT = join(API_ROOT, '../..');
 /** PostgreSQL cuts longer names off without an error. */
 const LONGEST_NAME = 63;
 
+/** What the server itself has, without anything added to it. */
+const EMPTY_TEMPLATE = 'template0';
+
 export type Suite = 'api' | 'e2e';
 
 export interface TestDatabase {
@@ -26,6 +29,8 @@ export interface TestDatabases {
   readonly prepare: (suite: Suite) => Promise<() => Promise<void>>;
   /** A migrated database without rows. Two databases of a suite cannot share a name. */
   readonly create: (suite: Suite, name: string) => Promise<TestDatabase>;
+  /** `create` without any migration. */
+  readonly createEmpty: (suite: Suite, name: string) => Promise<TestDatabase>;
 }
 
 /** The address of another database on the server of `DATABASE_URL`. */
@@ -90,6 +95,20 @@ export function testDatabasesOf(checkout: string): TestDatabases {
   const prefixOf = (suite: Suite) => `otc_t_${hash}_${suite}_`;
   const templateOf = (suite: Suite) => `${prefixOf(suite)}template`;
 
+  async function createFrom(template: string, suite: Suite, name: string): Promise<TestDatabase> {
+    const database = prefixOf(suite) + name;
+    if (Buffer.byteLength(database) > LONGEST_NAME) throw new Error(`${name} is too long`);
+    await onServer((client) =>
+      client.query(
+        `CREATE DATABASE ${escapeIdentifier(database)} TEMPLATE ${escapeIdentifier(template)}`,
+      ),
+    );
+    return {
+      url: urlOf(database),
+      drop: () => onServer((client) => drop(client, database)),
+    };
+  }
+
   return {
     async prepare(suite) {
       const template = templateOf(suite);
@@ -99,21 +118,13 @@ export function testDatabasesOf(checkout: string): TestDatabases {
       return () => dropAll(prefixOf(suite));
     },
 
-    async create(suite, name) {
-      const database = prefixOf(suite) + name;
-      if (Buffer.byteLength(database) > LONGEST_NAME) throw new Error(`${name} is too long`);
-      await onServer((client) =>
-        client.query(
-          `CREATE DATABASE ${escapeIdentifier(database)} TEMPLATE ${escapeIdentifier(templateOf(suite))}`,
-        ),
-      );
-      return {
-        url: urlOf(database),
-        drop: () => onServer((client) => drop(client, database)),
-      };
-    },
+    create: (suite, name) => createFrom(templateOf(suite), suite, name),
+    createEmpty: (suite, name) => createFrom(EMPTY_TEMPLATE, suite, name),
   };
 }
 
-export const { prepare: prepareTestDatabases, create: createTestDatabase } =
-  testDatabasesOf(REPOSITORY_ROOT);
+export const {
+  prepare: prepareTestDatabases,
+  create: createTestDatabase,
+  createEmpty: createEmptyDatabase,
+} = testDatabasesOf(REPOSITORY_ROOT);

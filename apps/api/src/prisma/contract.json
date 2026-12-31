@@ -95,6 +95,10 @@
                 "value": "APPROVED"
               },
               {
+                "name": "PARTIALLY_SETTLED",
+                "value": "PARTIALLY_SETTLED"
+              },
+              {
                 "name": "REJECTED",
                 "value": "REJECTED"
               },
@@ -245,6 +249,17 @@
                 "type": {
                   "codecId": "pg/int8number@1",
                   "kind": "scalar"
+                }
+              },
+              "settledAmount": {
+                "nullable": false,
+                "type": {
+                  "codecId": "pg/numeric@1",
+                  "kind": "scalar",
+                  "typeParams": {
+                    "precision": 14,
+                    "scale": 2
+                  }
                 }
               },
               "side": {
@@ -400,6 +415,9 @@
                 "seq": {
                   "column": "seq"
                 },
+                "settledAmount": {
+                  "column": "settledAmount"
+                },
                 "side": {
                   "column": "side"
                 },
@@ -416,6 +434,17 @@
           },
           "CaseEvent": {
             "fields": {
+              "amount": {
+                "nullable": true,
+                "type": {
+                  "codecId": "pg/numeric@1",
+                  "kind": "scalar",
+                  "typeParams": {
+                    "precision": 14,
+                    "scale": 2
+                  }
+                }
+              },
               "at": {
                 "nullable": false,
                 "type": {
@@ -504,6 +533,9 @@
             },
             "storage": {
               "fields": {
+                "amount": {
+                  "column": "amount"
+                },
                 "at": {
                   "column": "at"
                 },
@@ -1123,13 +1155,23 @@
                   "prefix": "case_asset_check"
                 },
                 {
+                  "expression": "(status = 'SETTLED') = (\"settledAmount\" = amount) AND (status = 'PARTIALLY_SETTLED') = (\"settledAmount\" > 0 AND \"settledAmount\" < amount)",
+                  "name": "case_settled_by_status_8f579fb2",
+                  "prefix": "case_settled_by_status"
+                },
+                {
+                  "expression": "\"settledAmount\" >= 0 AND \"settledAmount\" <= amount",
+                  "name": "case_settled_within_amount_327a075b",
+                  "prefix": "case_settled_within_amount"
+                },
+                {
                   "expression": "\"side\" IN ('BUY', 'SELL')",
                   "name": "case_side_check_bd9cf7b6",
                   "prefix": "case_side_check"
                 },
                 {
-                  "expression": "\"status\" IN ('PENDING', 'APPROVED', 'REJECTED', 'SETTLED', 'CANCELLED')",
-                  "name": "case_status_check_85881694",
+                  "expression": "\"status\" IN ('PENDING', 'APPROVED', 'PARTIALLY_SETTLED', 'REJECTED', 'SETTLED', 'CANCELLED')",
+                  "name": "case_status_check_7eca1e94",
                   "prefix": "case_status_check"
                 }
               ],
@@ -1218,6 +1260,15 @@
                     "kind": "function"
                   },
                   "nullable": false
+                },
+                "settledAmount": {
+                  "codecId": "pg/numeric@1",
+                  "dataType": "pg/numeric",
+                  "nullable": false,
+                  "typeParams": {
+                    "precision": 14,
+                    "scale": 2
+                  }
                 },
                 "side": {
                   "codecId": "pg/text@1",
@@ -1368,12 +1419,26 @@
             "case_event": {
               "checks": [
                 {
+                  "expression": "(type = 'SETTLED') = (amount IS NOT NULL) AND (amount IS NULL OR amount > 0)",
+                  "name": "case_event_amount_of_settlement_2461081f",
+                  "prefix": "case_event_amount_of_settlement"
+                },
+                {
                   "expression": "\"type\" IN ('CREATED', 'APPROVED', 'REJECTED', 'SETTLED', 'CANCELLED')",
                   "name": "case_event_type_check_03d0dc8d",
                   "prefix": "case_event_type_check"
                 }
               ],
               "columns": {
+                "amount": {
+                  "codecId": "pg/numeric@1",
+                  "dataType": "pg/numeric",
+                  "nullable": true,
+                  "typeParams": {
+                    "precision": 14,
+                    "scale": 2
+                  }
+                },
                 "at": {
                   "codecId": "pg/timestamptz-date@1",
                   "dataType": "pg/timestamptz",
@@ -1894,6 +1959,7 @@
               "values": [
                 "PENDING",
                 "APPROVED",
+                "PARTIALLY_SETTLED",
                 "REJECTED",
                 "SETTLED",
                 "CANCELLED"
@@ -1920,7 +1986,7 @@
         "kind": "postgres-schema"
       }
     },
-    "storageHash": "7d8e84c26a130621ea6594218c6c281260333c3103688466672d2c808df601b2"
+    "storageHash": "02b63bbe0398000f68b514c61941d65e3eff398f3e9c7dedbc4710407f22cdfd"
   },
   "requiredCapabilities": [
     "conn.interactiveTransactions",

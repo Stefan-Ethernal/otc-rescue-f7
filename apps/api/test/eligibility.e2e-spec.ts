@@ -1,6 +1,6 @@
 import type { Eligibility, IneligibilityReason, TradeRequest } from '@otc/contract';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { type Agent, createCase } from './support/cases.js';
+import { type Agent, createCase, putInStatus } from './support/cases.js';
 import { startTestApp, type TestApp } from './support/test-app.js';
 
 const SATURDAY = '2027-03-13T09:00:00Z';
@@ -120,8 +120,7 @@ describe('eligibility (e2e)', () => {
     await createCase(sami, { ...atTidewater, clientId: 'client-11', amount: '1000000' });
     await createCase(sami, { ...atTidewater, clientId: 'client-11', currency: 'USD' });
     for (const status of ['REJECTED', 'SETTLED', 'CANCELLED'] as const) {
-      const { id } = await createCase(nora, { ...atTidewater, amount: '50000' });
-      await app.db.orm.public.Case.where({ id }).updateFirst({ status });
+      await putInStatus(app, await createCase(nora, { ...atTidewater, amount: '50000' }), status);
     }
 
     expect(await reasonsOf('desk-tidewater', { amount: '599999.50' })).toBeNull();

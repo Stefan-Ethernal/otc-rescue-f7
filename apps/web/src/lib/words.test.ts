@@ -36,7 +36,7 @@ it('the team names are those of the seed', () => {
 });
 
 it('every status has words of its own', () => {
-  expect(new Set(Object.values(statusWords)).size).toBe(5);
+  expect(new Set(Object.values(statusWords)).size).toBe(6);
 });
 
 it('a failure of the page itself has words', () => {

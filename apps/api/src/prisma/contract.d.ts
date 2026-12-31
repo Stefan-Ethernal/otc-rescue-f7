@@ -18,7 +18,7 @@ import type {
 } from '@prisma/orm-postgres/contract-types';
 
 export type StorageHash =
-  StorageHashBase<'7d8e84c26a130621ea6594218c6c281260333c3103688466672d2c808df601b2'>;
+  StorageHashBase<'02b63bbe0398000f68b514c61941d65e3eff398f3e9c7dedbc4710407f22cdfd'>;
 export type ExecutionHash = ExecutionHashBase<string>;
 export type ProfileHash =
   ProfileHashBase<'920532fde7341fbe4f5288c999ab3fa01252b7c83634ff4234ad3e8c751e2cc7'>;
@@ -299,8 +299,10 @@ type FieldTypeOverrides = {
         };
         readonly side: { readonly output: 'BUY' | 'SELL'; readonly input: 'BUY' | 'SELL' };
         readonly status: {
-          readonly output: 'PENDING' | 'APPROVED' | 'REJECTED' | 'SETTLED' | 'CANCELLED';
-          readonly input: 'PENDING' | 'APPROVED' | 'REJECTED' | 'SETTLED' | 'CANCELLED';
+          readonly output:
+            'PENDING' | 'APPROVED' | 'PARTIALLY_SETTLED' | 'REJECTED' | 'SETTLED' | 'CANCELLED';
+          readonly input:
+            'PENDING' | 'APPROVED' | 'PARTIALLY_SETTLED' | 'REJECTED' | 'SETTLED' | 'CANCELLED';
         };
       };
       readonly CaseEvent: {
@@ -343,8 +345,10 @@ type ColumnTypeOverrides = {
       };
       readonly side: { readonly output: 'BUY' | 'SELL'; readonly input: 'BUY' | 'SELL' };
       readonly status: {
-        readonly output: 'PENDING' | 'APPROVED' | 'REJECTED' | 'SETTLED' | 'CANCELLED';
-        readonly input: 'PENDING' | 'APPROVED' | 'REJECTED' | 'SETTLED' | 'CANCELLED';
+        readonly output:
+          'PENDING' | 'APPROVED' | 'PARTIALLY_SETTLED' | 'REJECTED' | 'SETTLED' | 'CANCELLED';
+        readonly input:
+          'PENDING' | 'APPROVED' | 'PARTIALLY_SETTLED' | 'REJECTED' | 'SETTLED' | 'CANCELLED';
       };
     };
     readonly case_event: {
@@ -390,6 +394,7 @@ export namespace Models {
     id: FieldOutputTypes['public']['Case']['id'];
     requestId: FieldOutputTypes['public']['Case']['requestId'];
     seq: FieldOutputTypes['public']['Case']['seq'];
+    settledAmount: FieldOutputTypes['public']['Case']['settledAmount'];
     side: FieldOutputTypes['public']['Case']['side'];
     status: FieldOutputTypes['public']['Case']['status'];
     teamId: FieldOutputTypes['public']['Case']['teamId'];
@@ -401,6 +406,7 @@ export namespace Models {
     readonly [RelationKeys]?: 'client' | 'createdBy' | 'desk' | 'events' | 'team';
   };
   export type public_CaseEvent = {
+    amount: FieldOutputTypes['public']['CaseEvent']['amount'];
     at: FieldOutputTypes['public']['CaseEvent']['at'];
     byId: FieldOutputTypes['public']['CaseEvent']['byId'];
     caseSeq: FieldOutputTypes['public']['CaseEvent']['caseSeq'];
@@ -586,6 +592,13 @@ type ContractBase = Omit<
                   };
                   readonly many: false;
                 };
+                readonly settledAmount: {
+                  readonly dataType: 'pg/numeric';
+                  readonly codecId: 'pg/numeric@1';
+                  readonly nullable: false;
+                  readonly typeParams: { readonly precision: 14; readonly scale: 2 };
+                  readonly many: false;
+                };
                 readonly side: {
                   readonly dataType: 'pg/text';
                   readonly codecId: 'pg/text@1';
@@ -683,6 +696,13 @@ type ContractBase = Omit<
             };
             readonly case_event: {
               columns: {
+                readonly amount: {
+                  readonly dataType: 'pg/numeric';
+                  readonly codecId: 'pg/numeric@1';
+                  readonly nullable: true;
+                  readonly typeParams: { readonly precision: 14; readonly scale: 2 };
+                  readonly many: false;
+                };
                 readonly at: {
                   readonly dataType: 'pg/timestamptz';
                   readonly codecId: 'pg/timestamptz-date@1';
@@ -1090,7 +1110,14 @@ type ContractBase = Omit<
             };
             readonly CaseStatus: {
               readonly kind: 'valueSet';
-              readonly values: readonly ['PENDING', 'APPROVED', 'REJECTED', 'SETTLED', 'CANCELLED'];
+              readonly values: readonly [
+                'PENDING',
+                'APPROVED',
+                'PARTIALLY_SETTLED',
+                'REJECTED',
+                'SETTLED',
+                'CANCELLED',
+              ];
             };
             readonly Role: {
               readonly kind: 'valueSet';
@@ -1193,6 +1220,14 @@ type ContractBase = Omit<
                 readonly nullable: false;
                 readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/int8number@1' };
               };
+              readonly settledAmount: {
+                readonly nullable: false;
+                readonly type: {
+                  readonly kind: 'scalar';
+                  readonly codecId: 'pg/numeric@1';
+                  readonly typeParams: { readonly precision: 14; readonly scale: 2 };
+                };
+              };
               readonly side: {
                 readonly nullable: false;
                 readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/text@1' };
@@ -1274,6 +1309,7 @@ type ContractBase = Omit<
                 readonly id: { readonly column: 'id' };
                 readonly requestId: { readonly column: 'requestId' };
                 readonly seq: { readonly column: 'seq' };
+                readonly settledAmount: { readonly column: 'settledAmount' };
                 readonly side: { readonly column: 'side' };
                 readonly status: { readonly column: 'status' };
                 readonly teamId: { readonly column: 'teamId' };
@@ -1282,6 +1318,14 @@ type ContractBase = Omit<
           };
           readonly CaseEvent: {
             readonly fields: {
+              readonly amount: {
+                readonly nullable: true;
+                readonly type: {
+                  readonly kind: 'scalar';
+                  readonly codecId: 'pg/numeric@1';
+                  readonly typeParams: { readonly precision: 14; readonly scale: 2 };
+                };
+              };
               readonly at: {
                 readonly nullable: false;
                 readonly type: {
@@ -1335,6 +1379,7 @@ type ContractBase = Omit<
               readonly table: 'case_event';
               readonly namespaceId: 'public';
               readonly fields: {
+                readonly amount: { readonly column: 'amount' };
                 readonly at: { readonly column: 'at' };
                 readonly byId: { readonly column: 'byId' };
                 readonly caseSeq: { readonly column: 'caseSeq' };
@@ -1717,6 +1762,7 @@ type ContractBase = Omit<
             readonly members: readonly [
               { readonly name: 'PENDING'; readonly value: 'PENDING' },
               { readonly name: 'APPROVED'; readonly value: 'APPROVED' },
+              { readonly name: 'PARTIALLY_SETTLED'; readonly value: 'PARTIALLY_SETTLED' },
               { readonly name: 'REJECTED'; readonly value: 'REJECTED' },
               { readonly name: 'SETTLED'; readonly value: 'SETTLED' },
               { readonly name: 'CANCELLED'; readonly value: 'CANCELLED' },
@@ -1754,6 +1800,7 @@ type ContractBase = Omit<
           readonly CaseStatus: readonly [
             { readonly name: 'PENDING'; readonly value: 'PENDING' },
             { readonly name: 'APPROVED'; readonly value: 'APPROVED' },
+            { readonly name: 'PARTIALLY_SETTLED'; readonly value: 'PARTIALLY_SETTLED' },
             { readonly name: 'REJECTED'; readonly value: 'REJECTED' },
             { readonly name: 'SETTLED'; readonly value: 'SETTLED' },
             { readonly name: 'CANCELLED'; readonly value: 'CANCELLED' },

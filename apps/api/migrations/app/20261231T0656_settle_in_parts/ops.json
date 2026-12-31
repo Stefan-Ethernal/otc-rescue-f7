@@ -1,0 +1,466 @@
+[
+  {
+    "id": "dropCheckConstraint.case.case_status_check_85881694",
+    "label": "Drop check constraint \"case_status_check_85881694\" on \"case\"",
+    "operationClass": "widening",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "checkConstraint",
+        "name": "case_status_check_85881694",
+        "table": "case"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure constraint \"case_status_check_85881694\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": [
+          "case_status_check_85881694",
+          "public",
+          "\"public\".\"case\""
+        ],
+        "expectation": {
+          "expects": "present",
+          "object": "constraint \"case_status_check_85881694\" on \"case\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "drop check constraint \"case_status_check_85881694\"",
+        "sql": "ALTER TABLE \"public\".\"case\" DROP CONSTRAINT \"case_status_check_85881694\""
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify constraint \"case_status_check_85881694\" does not exist",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": [
+          "case_status_check_85881694",
+          "public",
+          "\"public\".\"case\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "constraint \"case_status_check_85881694\" on \"case\""
+        }
+      }
+    ]
+  },
+  {
+    "id": "column.public.case_event.amount",
+    "label": "Add column \"amount\" to \"case_event\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "column",
+        "name": "amount",
+        "table": "case_event"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure column \"amount\" is missing",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": [
+          "public",
+          "case_event",
+          "amount"
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "column \"amount\" on \"case_event\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "add column \"amount\"",
+        "sql": "ALTER TABLE \"public\".\"case_event\" ADD COLUMN \"amount\" numeric(14,2)"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify column \"amount\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": [
+          "public",
+          "case_event",
+          "amount"
+        ],
+        "expectation": {
+          "expects": "present",
+          "object": "column \"amount\" on \"case_event\""
+        }
+      },
+      {
+        "description": "verify column \"amount\" has type \"numeric(14,2)\"",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_attribute\" AS \"a\" INNER JOIN \"pg_class\" AS \"c\" ON \"c\".\"oid\" = \"a\".\"attrelid\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"relnamespace\" WHERE (\"n\".\"nspname\" = $1 AND \"c\".\"relname\" = $2 AND \"a\".\"attname\" = $3 AND (format_type(\"a\".\"atttypid\", \"a\".\"atttypmod\")) = $4 AND NOT (\"a\".\"attisdropped\"))) AS \"result\"",
+        "params": [
+          "public",
+          "case_event",
+          "amount",
+          "numeric(14,2)"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "column.public.case.settledAmount",
+    "label": "Add column \"settledAmount\" to \"case\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "column",
+        "name": "settledAmount",
+        "table": "case"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure column \"settledAmount\" is missing",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": [
+          "public",
+          "case",
+          "settledAmount"
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "column \"settledAmount\" on \"case\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "add column \"settledAmount\"",
+        "sql": "ALTER TABLE \"public\".\"case\" ADD COLUMN \"settledAmount\" numeric(14,2)"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify column \"settledAmount\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": [
+          "public",
+          "case",
+          "settledAmount"
+        ],
+        "expectation": {
+          "expects": "present",
+          "object": "column \"settledAmount\" on \"case\""
+        }
+      },
+      {
+        "description": "verify column \"settledAmount\" has type \"numeric(14,2)\"",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_attribute\" AS \"a\" INNER JOIN \"pg_class\" AS \"c\" ON \"c\".\"oid\" = \"a\".\"attrelid\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"relnamespace\" WHERE (\"n\".\"nspname\" = $1 AND \"c\".\"relname\" = $2 AND \"a\".\"attname\" = $3 AND (format_type(\"a\".\"atttypid\", \"a\".\"atttypmod\")) = $4 AND NOT (\"a\".\"attisdropped\"))) AS \"result\"",
+        "params": [
+          "public",
+          "case",
+          "settledAmount",
+          "numeric(14,2)"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "data_migration.backfill-case-settledAmount",
+    "label": "Data transform: backfill-case-settledAmount",
+    "operationClass": "data",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "column",
+        "name": "settledAmount",
+        "table": "case"
+      }
+    },
+    "precheck": [
+      {
+        "description": "Check backfill-case-settledAmount has work to do",
+        "sql": "SELECT EXISTS (SELECT seq FROM \"public\".\"case\" WHERE \"settledAmount\" IS NULL LIMIT 1) AS ok",
+        "params": []
+      }
+    ],
+    "execute": [
+      {
+        "description": "Run backfill-case-settledAmount",
+        "sql": "UPDATE \"public\".\"case\" SET \"settledAmount\" = CASE WHEN status = 'SETTLED' THEN amount ELSE 0 END WHERE \"settledAmount\" IS NULL",
+        "params": []
+      },
+      {
+        "description": "Run backfill-case-settledAmount",
+        "sql": "UPDATE \"public\".\"case_event\" AS event SET amount = settled.amount FROM \"public\".\"case\" AS settled WHERE settled.seq = event.\"caseSeq\" AND event.type = 'SETTLED'",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "Verify backfill-case-settledAmount resolved all violations",
+        "sql": "SELECT NOT EXISTS (SELECT seq FROM \"public\".\"case\" WHERE \"settledAmount\" IS NULL LIMIT 1) AS ok",
+        "params": [],
+        "meta": {
+          "requiredColumn": {
+            "table": "case",
+            "column": "settledAmount",
+            "reason": "backfillMissedRows"
+          }
+        }
+      }
+    ]
+  },
+  {
+    "id": "alterNullability.setNotNull.case.settledAmount",
+    "label": "Set NOT NULL on \"case\".\"settledAmount\"",
+    "operationClass": "widening",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "column",
+        "name": "settledAmount",
+        "table": "case"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure column \"settledAmount\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": [
+          "public",
+          "case",
+          "settledAmount"
+        ],
+        "expectation": {
+          "expects": "present",
+          "object": "column \"settledAmount\" on \"case\""
+        }
+      },
+      {
+        "description": "ensure no NULL values in \"settledAmount\"",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"public\".\"case\" WHERE \"settledAmount\" IS NULL) AS \"result\"",
+        "params": [],
+        "meta": {
+          "requiredColumn": {
+            "table": "case",
+            "column": "settledAmount",
+            "reason": "nullValues"
+          }
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "set NOT NULL on \"settledAmount\"",
+        "sql": "ALTER TABLE \"public\".\"case\" ALTER COLUMN \"settledAmount\" SET NOT NULL"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify column \"settledAmount\" is NOT NULL",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3 AND \"is_nullable\" = $4)) AS \"result\"",
+        "params": [
+          "public",
+          "case",
+          "settledAmount",
+          "NO"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "checkConstraint.case.case_settled_by_status_8f579fb2",
+    "label": "Add check constraint \"case_settled_by_status_8f579fb2\" on \"case\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "checkConstraint",
+        "name": "case_settled_by_status_8f579fb2",
+        "table": "case"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure constraint \"case_settled_by_status_8f579fb2\" does not exist",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": [
+          "case_settled_by_status_8f579fb2",
+          "public",
+          "\"public\".\"case\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "constraint \"case_settled_by_status_8f579fb2\" on \"case\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "add check constraint \"case_settled_by_status_8f579fb2\"",
+        "sql": "ALTER TABLE \"public\".\"case\" ADD CONSTRAINT \"case_settled_by_status_8f579fb2\" CHECK ((status = 'SETTLED') = (\"settledAmount\" = amount) AND (status = 'PARTIALLY_SETTLED') = (\"settledAmount\" > 0 AND \"settledAmount\" < amount))"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify check constraint \"case_settled_by_status_8f579fb2\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3) AND \"c\".\"contype\" = $4)) AS \"result\"",
+        "params": [
+          "case_settled_by_status_8f579fb2",
+          "public",
+          "\"public\".\"case\"",
+          "c"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "checkConstraint.case.case_settled_within_amount_327a075b",
+    "label": "Add check constraint \"case_settled_within_amount_327a075b\" on \"case\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "checkConstraint",
+        "name": "case_settled_within_amount_327a075b",
+        "table": "case"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure constraint \"case_settled_within_amount_327a075b\" does not exist",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": [
+          "case_settled_within_amount_327a075b",
+          "public",
+          "\"public\".\"case\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "constraint \"case_settled_within_amount_327a075b\" on \"case\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "add check constraint \"case_settled_within_amount_327a075b\"",
+        "sql": "ALTER TABLE \"public\".\"case\" ADD CONSTRAINT \"case_settled_within_amount_327a075b\" CHECK (\"settledAmount\" >= 0 AND \"settledAmount\" <= amount)"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify check constraint \"case_settled_within_amount_327a075b\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3) AND \"c\".\"contype\" = $4)) AS \"result\"",
+        "params": [
+          "case_settled_within_amount_327a075b",
+          "public",
+          "\"public\".\"case\"",
+          "c"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "checkConstraint.case.case_status_check_7eca1e94",
+    "label": "Add check constraint \"case_status_check_7eca1e94\" on \"case\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "checkConstraint",
+        "name": "case_status_check_7eca1e94",
+        "table": "case"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure constraint \"case_status_check_7eca1e94\" does not exist",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": [
+          "case_status_check_7eca1e94",
+          "public",
+          "\"public\".\"case\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "constraint \"case_status_check_7eca1e94\" on \"case\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "add check constraint \"case_status_check_7eca1e94\"",
+        "sql": "ALTER TABLE \"public\".\"case\" ADD CONSTRAINT \"case_status_check_7eca1e94\" CHECK (\"status\" IN ('PENDING', 'APPROVED', 'PARTIALLY_SETTLED', 'REJECTED', 'SETTLED', 'CANCELLED'))"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify check constraint \"case_status_check_7eca1e94\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3) AND \"c\".\"contype\" = $4)) AS \"result\"",
+        "params": [
+          "case_status_check_7eca1e94",
+          "public",
+          "\"public\".\"case\"",
+          "c"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "checkConstraint.case_event.case_event_amount_of_settlement_2461081f",
+    "label": "Add check constraint \"case_event_amount_of_settlement_2461081f\" on \"case_event\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "checkConstraint",
+        "name": "case_event_amount_of_settlement_2461081f",
+        "table": "case_event"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure constraint \"case_event_amount_of_settlement_2461081f\" does not exist",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": [
+          "case_event_amount_of_settlement_2461081f",
+          "public",
+          "\"public\".\"case_event\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "constraint \"case_event_amount_of_settlement_2461081f\" on \"case_event\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "add check constraint \"case_event_amount_of_settlement_2461081f\"",
+        "sql": "ALTER TABLE \"public\".\"case_event\" ADD CONSTRAINT \"case_event_amount_of_settlement_2461081f\" CHECK ((type = 'SETTLED') = (amount IS NOT NULL) AND (amount IS NULL OR amount > 0))"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify check constraint \"case_event_amount_of_settlement_2461081f\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3) AND \"c\".\"contype\" = $4)) AS \"result\"",
+        "params": [
+          "case_event_amount_of_settlement_2461081f",
+          "public",
+          "\"public\".\"case_event\"",
+          "c"
+        ]
+      }
+    ]
+  }
+]

@@ -12,6 +12,7 @@ const TIMEOUT_MS = 10_000;
 const STATUS_WORDS: Readonly<Record<CaseStatus, string>> = {
   PENDING: 'still pending',
   APPROVED: 'already approved',
+  PARTIALLY_SETTLED: 'already partly settled',
   REJECTED: 'already rejected',
   SETTLED: 'already settled',
   CANCELLED: 'already cancelled',
@@ -78,7 +79,8 @@ export class CaseActionsService {
       const trade = await this.trades.lockForTrade(tx, stored);
       await this.trades.requirePossible(tx, trade, now, stored.id);
     }
-    return this.cases.append(tx, stored, { status, type: status, at: now, by: user, note });
+    const amount = action === 'settle' ? stored.amount : null;
+    return this.cases.append(tx, stored, { status, type: status, at: now, by: user, note, amount });
   }
 }
 

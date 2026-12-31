@@ -535,6 +535,11 @@ function standingOf(c: Case, user: User): { headline: string; detail: ReactNode 
         detail: `${approval ? `${approval.by.name} approved it.` : `No approval was needed, because the amount is not above ${limit}.`} Once there is a reference of the settlement, any trader or approver of ${team} can settle the case.`,
       };
     }
+    case 'PARTIALLY_SETTLED':
+      return {
+        headline: 'A part of this case is settled',
+        detail: `The rest of the trade at ${c.deskName} is not settled yet.`,
+      };
     case 'SETTLED':
       return {
         headline: `${who} settled this case`,

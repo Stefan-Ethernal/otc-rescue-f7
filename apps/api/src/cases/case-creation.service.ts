@@ -76,6 +76,7 @@ export class CaseCreationService {
       asset: request.asset,
       currency: request.currency,
       amount: formatHundredths(request.amount),
+      settledAmount: formatHundredths(0n),
       feePct: formatHundredths(fee.feePct),
       feeAmount: formatHundredths(fee.feeAmount),
       createdAt: now,

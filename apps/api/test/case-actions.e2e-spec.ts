@@ -3,7 +3,7 @@ import type { Case, CaseStatus, ErrorBody, ErrorCode, IneligibilityReason } from
 import type { Response } from 'supertest';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { CaseAction } from '../src/domain/case-life.js';
-import { type Agent, caseRequest, createCase } from './support/cases.js';
+import { type Agent, caseRequest, createCase, putInStatus } from './support/cases.js';
 import { startTestApp, type TestApp } from './support/test-app.js';
 
 const STATUSES = ['PENDING', 'APPROVED', 'REJECTED', 'SETTLED', 'CANCELLED'] as const;
@@ -59,10 +59,10 @@ describe('acting on a case (e2e)', () => {
   }
 
   /** A case of Nora's that has the status, whatever it went through. */
-  async function caseThatIs(status: CaseStatus, agent = nora): Promise<Case> {
+  async function caseThatIs(status: (typeof STATUSES)[number], agent = nora): Promise<Case> {
     const created = await createCase(agent);
-    await app.db.orm.public.Case.where({ id: created.id }).updateFirst({ status });
-    return { ...created, status };
+    await putInStatus(app, created, status);
+    return read(created.id);
   }
 
   function expectCase(response: Response, status: CaseStatus): Case {

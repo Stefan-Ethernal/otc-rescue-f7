@@ -5,6 +5,7 @@ import { formatMoney } from './format';
 export const statusWords: Record<CaseStatus, string> = {
   PENDING: 'Waiting for approval',
   APPROVED: 'Approved',
+  PARTIALLY_SETTLED: 'Partly settled',
   REJECTED: 'Rejected',
   SETTLED: 'Settled',
   CANCELLED: 'Cancelled',
