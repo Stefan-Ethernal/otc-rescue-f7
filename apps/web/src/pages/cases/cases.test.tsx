@@ -157,12 +157,41 @@ const largeCase = (n: number, change: Partial<CaseSummary>): CaseSummary => ({
 });
 const rowOf = (id: string) => main().findByRole('row', { name: new RegExp(id) });
 
+it('a pending case says who has to act', async () => {
+  server.use(
+    listOf([
+      largeCase(6, { approvals: approvedBy('Noah Vance') }),
+      largeCase(4, {}),
+      caseNumber(2),
+    ]),
+  );
+  await open('/cases');
+  const half = await rowOf('case-0006');
+  expect(half).toHaveTextContent('Approved by Noah Vance (1 of 2)');
+  expect(within(half).getByText('Waiting for 1 more approver of the team')).toBeVisible();
+  for (const [id, words] of [
+    ['case-0004', 'Waiting for 2 approvers of the team'],
+    ['case-0002', 'Waiting for 1 approver of the team'],
+  ] as const)
+    expect(within(await rowOf(id)).getByText(words)).toBeVisible();
+});
+
+it('what is left comes first, then what is settled and who approved', async () => {
+  const approvals = approvedBy('Nadia Berg', 'Noah Vance');
+  const settledAmount = '250000.00';
+  server.use(listOf([largeCase(1, { status: 'PARTIALLY_SETTLED', approvals, settledAmount })]));
+  await open('/cases');
+  expect(await rowOf('case-0001')).toHaveTextContent(
+    /1,750,000\.00 EUR left\s*250,000\.00 of 2,000,000\.00 EUR settled\s*Approved by Nadia Berg and Noah Vance\s*Waiting for the team to settle the rest/,
+  );
+});
+
 it('an older approved case misses nothing', async () => {
   server.use(listOf([largeCase(1, { status: 'APPROVED', approvals: approvedBy('Nadia Berg') })]));
   await open('/cases');
   const row = await rowOf('case-0001');
   expect(row).toHaveTextContent('Approved');
-  expect(row).not.toHaveTextContent(/missing|\d of \d/);
+  expect(row).not.toHaveTextContent(/approver|\d of \d/);
 });
 
 it('a finished case misses nothing and has nothing left', async () => {
@@ -182,7 +211,7 @@ it('a finished case misses nothing and has nothing left', async () => {
   ] as const) {
     const row = await rowOf(id);
     expect(row).toHaveTextContent(words);
-    expect(row).not.toHaveTextContent(/missing|left|\d of \d/);
+    expect(row).not.toHaveTextContent(/approver|left|\d of \d/);
   }
 });
 

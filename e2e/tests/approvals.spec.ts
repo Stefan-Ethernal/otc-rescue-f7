@@ -56,10 +56,7 @@ test('an approver is told about their own case', async ({ apiAs, page, signIn })
   await page.reload();
   const own = page.getByRole('list', { name: 'Created by you' }).getByRole('listitem');
   await expect(own.filter({ hasText: large })).toContainText(
-    'Two other approvers of your team have to agree.',
-  );
-  await expect(page.getByRole('main')).toContainText(
-    'If the team has too few, a case waits until it has enough.',
+    'This needs two approvers besides you, so at least three in your team. With fewer, the case waits.',
   );
   await page.goto(`/cases/${id}`);
   await expect(page.getByRole('main')).toContainText('another approver of team North');
@@ -75,7 +72,9 @@ test('a case leaves the decisions of whoever approved it', async ({ apiAs, page,
   await page.goto('/approvals');
   const byHer = page.getByRole('list', { name: 'Approved by you' });
   await expect(byHer.getByRole('link')).toHaveText([`Open ${id}`]);
-  await expect(page.getByRole('main')).toContainText('Another approver of your team has to decide');
+  await expect(byHer).toContainText(
+    'Approved by you (1 of 2). One more approval is needed, from an approver other than you and Nora Lind, who created it.',
+  );
   await expect(waiting(page)).toHaveCount(0);
   await expect(approvals(page)).toHaveAccessibleName('Approvals');
 
@@ -85,8 +84,9 @@ test('a case leaves the decisions of whoever approved it', async ({ apiAs, page,
   await expect(approvals(page)).toHaveAccessibleName('Approvals 1 waiting for your decision');
   await approvals(page).click();
   const item = waiting(page).getByRole('listitem').filter({ hasText: id });
-  await expect(item).toContainText('1 of 2 approvals: Nadia Berg');
-  await expect(item).toContainText('Yours is the last one needed');
+  await expect(item).toContainText('Approved by Nadia Berg (1 of 2)');
+  await expect(item).toContainText('Yours is the last approval needed');
+  await expect(item).toContainText('Monday to Friday before 17:00, Berlin time');
   await expect(byHer).toHaveCount(0);
 });
 

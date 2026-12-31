@@ -59,7 +59,12 @@ export function approvalsNeeded(amount: string): 0 | 1 | 2 {
   return hundredths(amount) <= hundredths(one) ? 1 : 2;
 }
 
-/** `500,000.00 EUR`, up to which so many approvals are enough. A line never ends inside it. */
+/**
+ * `500,000.00 EUR`, up to which so many approvals are enough; `500,000.00 in any currency` before one
+ * is chosen. A line never ends inside the amount.
+ */
 export function approvalLimit(approvals: 0 | 1, currency?: string): string {
-  return formatMoney(APPROVAL_LIMITS[approvals], currency).replace(' ', '\u00a0');
+  const limit = APPROVAL_LIMITS[approvals];
+  if (currency === undefined) return `${formatMoney(limit)} in any currency`;
+  return formatMoney(limit, currency).replace(' ', '\u00a0');
 }

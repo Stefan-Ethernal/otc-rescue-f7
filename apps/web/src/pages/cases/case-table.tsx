@@ -1,20 +1,13 @@
-import type { Asset, CaseStatus, CaseSummary, Side } from '@otc/contract';
+import type { Asset, CaseSummary, Side } from '@otc/contract';
 import type { ReactNode } from 'react';
 import { Link } from 'react-router';
+import { approverNames, givenWords } from '../../lib/approval-words';
 import { amountLeft, approvalsMissing } from '../../lib/case-progress';
 import { formatMoment, formatMoney } from '../../lib/format';
 import { teamName } from '../../lib/words';
 import { StatusBadge } from '../../ui/status-badge';
 
 const sideWords: Record<Side, string> = { BUY: 'Buy', SELL: 'Sell' };
-
-const names = new Intl.ListFormat('en-GB', { type: 'conjunction' });
-
-/** Who has to act on an approved case. For a pending one, the missing approvals say it. */
-const nextSteps: Partial<Record<CaseStatus, string>> = {
-  APPROVED: 'Waiting for the team to settle it',
-  PARTIALLY_SETTLED: 'Waiting for the team to settle the rest',
-};
 
 const columns = ['Case', 'Client', 'Trade', 'Amount', 'Desk', 'Status', 'Created'] as const;
 
@@ -59,6 +52,7 @@ export function CaseTable({ cases, showTeam, isOld }: CaseTableProps) {
 }
 
 function CaseRow({ one, showTeam }: { one: CaseSummary; showTeam: boolean }) {
+  const next = nextStep(one);
   return (
     <tr className="relative hover:bg-accent-soft max-lg:grid max-lg:grid-cols-2 max-lg:gap-x-4 max-lg:gap-y-3 max-lg:rounded-xl max-lg:border max-lg:border-line max-lg:bg-surface max-lg:p-4 lg:border-t lg:border-line">
       <Cell className="max-lg:order-1 max-lg:col-start-1 max-lg:row-start-1">
@@ -91,7 +85,7 @@ function CaseRow({ one, showTeam }: { one: CaseSummary; showTeam: boolean }) {
           <StatusBadge status={one.status} />
         </div>
         <Progress one={one} />
-        {nextSteps[one.status] && <Quiet>{nextSteps[one.status]}</Quiet>}
+        {next && <Quiet>{next}</Quiet>}
       </Cell>
       <Cell className="max-lg:order-7" label="Created">
         <time dateTime={one.createdAt}>{formatMoment(one.createdAt)}</time>
@@ -101,25 +95,38 @@ function CaseRow({ one, showTeam }: { one: CaseSummary; showTeam: boolean }) {
   );
 }
 
-/** Who has approved, what is missing, and how much is settled and left. */
-function Progress({ one }: { one: CaseSummary }) {
+/** Who has to act on the case, or `null` when it has ended. */
+function nextStep(one: CaseSummary): string | null {
+  if (one.status === 'APPROVED') return 'Waiting for the team to settle it';
+  if (one.status === 'PARTIALLY_SETTLED') return 'Waiting for the team to settle the rest';
   const missing = approvalsMissing(one);
+  if (missing === 0) return null;
+  const more = one.approvals.length > 0 ? ' more' : '';
+  return `Waiting for ${missing}${more} ${missing === 1 ? 'approver' : 'approvers'} of the team`;
+}
+
+/** How much is left and settled, and who has approved. */
+function Progress({ one }: { one: CaseSummary }) {
+  const approved = approvalWords(one);
   return (
     <>
-      {approvalWords(one) && <Line>{approvalWords(one)}</Line>}
-      {missing > 0 && (
-        <Line>{missing === 1 ? '1 approval is missing' : `${missing} approvals are missing`}</Line>
-      )}
       {one.status === 'PARTIALLY_SETTLED' && (
-        <Line>
-          <Money>{formatMoney(one.settledAmount)}</Money>
-          {' of '}
-          <Money>{formatMoney(one.amount, one.currency)}</Money>
-          {' settled, '}
-          <Money>{formatMoney(amountLeft(one), one.currency)}</Money>
-          {' left'}
-        </Line>
+        <>
+          <Line>
+            <span className="font-medium">
+              <Money>{formatMoney(amountLeft(one), one.currency)}</Money>
+              {' left'}
+            </span>
+          </Line>
+          <Line>
+            <Money>{formatMoney(one.settledAmount)}</Money>
+            {' of '}
+            <Money>{formatMoney(one.amount, one.currency)}</Money>
+            {' settled'}
+          </Line>
+        </>
       )}
+      {approved && <Line>{approved}</Line>}
     </>
   );
 }
@@ -130,15 +137,6 @@ function approvalWords(one: CaseSummary): string | null {
   if (one.status === 'PENDING') return givenWords(one);
   if (one.status === 'REJECTED' || one.status === 'CANCELLED') return null;
   return `Approved by ${approverNames(one)}`;
-}
-
-/** `1 of 2 approvals: Nadia Berg`, for a pending case that has one. */
-export function givenWords(one: CaseSummary): string {
-  return `${one.approvals.length} of ${one.approvalsNeeded} approvals: ${approverNames(one)}`;
-}
-
-function approverNames({ approvals }: CaseSummary): string {
-  return names.format(approvals.map(({ by }) => by.name));
 }
 
 function tradeWords(side: Side, asset: Asset): string {

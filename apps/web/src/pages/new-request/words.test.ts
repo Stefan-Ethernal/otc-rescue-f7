@@ -26,11 +26,19 @@ it('the page says how many approvals an amount needs', () => {
     expect(words(amount, 'TRADER')).toMatch(/^An approver of your team must agree .*500,000\.00/);
     expect(words(amount, 'APPROVER')).toMatch(/^Another approver of your team must agree /);
   }
-  const tooFew = 'If the team has too few approvers, the case waits until it has enough.';
   expect(words('1500000.01', 'TRADER')).toBe(
-    `Two different approvers of your team must agree before the trade can go on, because the amount is above 1,500,000.00 EUR. ${tooFew}`,
+    'Two different approvers of your team must approve before the trade can go on, because the amount is above 1,500,000.00 EUR. If the team has too few approvers, the case waits until it has enough.',
   );
   expect(words('1500000.01', 'APPROVER')).toBe(
-    `Two other approvers of your team must agree before the trade can go on, because the amount is above 1,500,000.00 EUR and you cannot approve your own request. ${tooFew}`,
+    'The amount is above 1,500,000.00 EUR, and you cannot approve your own request. This needs two approvers besides you, so at least three in your team. With fewer, the case waits.',
   );
+});
+
+it.each([
+  ['500000.00', 'up to 500,000.00 in any currency:'],
+  ['500000.01', 'above 500,000.00 in any currency'],
+  ['1500000.01', 'above 1,500,000.00 in any currency'],
+])('without a currency, the limit for %s is one in any currency', (amount, limit) => {
+  for (const role of ['TRADER', 'APPROVER'] as const)
+    expect(approvalWords(amount, '', role).replaceAll('\u00a0', ' ')).toContain(limit);
 });

@@ -99,13 +99,12 @@ test('the list shows approvals and settlements at a glance', async ({ apiAs, pag
   await signIn(page, 'user-nora');
   for (const width of [1280, 390]) {
     await page.setViewportSize({ width, height: 844 });
-    await expect(rowOf(page, half)).toContainText('1 of 2 approvals: Nadia Berg');
-    await expect(rowOf(page, half)).toContainText('1 approval is missing');
-    await expect(rowOf(page, unapproved)).toContainText('1 approval is missing');
-    await expect(rowOf(page, partly)).toContainText(
-      '150,000.50 of 400,000.00 EUR settled, 249,999.50 EUR left',
-    );
-    await expect(rowOf(page, partly)).not.toContainText('missing');
+    await expect(rowOf(page, half)).toContainText('Approved by Nadia Berg (1 of 2)');
+    await expect(rowOf(page, half)).toContainText('Waiting for 1 more approver of the team');
+    await expect(rowOf(page, unapproved)).toContainText('Waiting for 1 approver of the team');
+    await expect(rowOf(page, partly)).toContainText('249,999.50 EUR left');
+    await expect(rowOf(page, partly)).toContainText('150,000.50 of 400,000.00 EUR settled');
+    await expect(rowOf(page, partly)).not.toContainText('approver');
   }
 });
 
@@ -309,11 +308,34 @@ async function expectLargeCases(page: Page): Promise<void> {
   await expect(caseLinks(page)).toHaveCount(20);
   const table = page.getByRole('table');
   for (const words of [
-    '1 of 2 approvals: Maximiliane Featherstonehaugh-Cholmondeley',
+    'Approved by Maximiliane Featherstonehaugh-Cholmondeley (1 of 2)',
+    'Waiting for 1 more approver of the team',
     'Approved by Maximiliane Featherstonehaugh-Cholmondeley and Bartholomew Wolfeschlegelstein',
-    '123,456,789,012.34 of 999,999,999,999.99 CHF settled, 876,543,210,987.65 CHF left',
+    '876,543,210,987.65 CHF left',
+    '123,456,789,012.34 of 999,999,999,999.99 CHF settled',
   ]) {
     await expect(table).toContainText(words);
+  }
+}
+
+const BADGE = /^(Waiting for approval|Approved|Partly settled|Settled|Rejected|Cancelled)$/;
+
+/** On a card the number of the case and its badge share one line. */
+async function expectBadgesBesideLinks(page: Page, where: string): Promise<void> {
+  const rows = main(page)
+    .getByRole('row')
+    .filter({ has: page.getByRole('link') });
+  await expect(rows).toHaveCount(20);
+  for (const row of await rows.all()) {
+    const link = row.getByRole('link');
+    const a = (await link.boundingBox())!;
+    const b = (await row.getByText(BADGE).boundingBox())!;
+    const isApart =
+      a.x + a.width <= b.x ||
+      b.x + b.width <= a.x ||
+      a.y + a.height <= b.y ||
+      b.y + b.height <= a.y;
+    expect(isApart, `${await link.textContent()} and its badge ${where}`).toBe(true);
   }
 }
 
@@ -348,10 +370,10 @@ test('the list is accessible at both widths', async ({ page, signIn }) => {
 });
 
 test('the list fits between phone and desk', async ({ page, signIn }) => {
-  test.slow(); // four long lists, each with a whole axe run
+  test.slow(); // five long lists, each with a whole axe run
   await signIn(page, 'user-adam');
   await showLargeCases(page);
-  for (const width of [320, 768, 1024, 1280]) {
+  for (const width of [320, 390, 768, 1024, 1280]) {
     await page.setViewportSize({ width, height: 844 });
     await page.goto('/cases?page=2');
     await expectLargeCases(page);
@@ -360,6 +382,7 @@ test('the list fits between phone and desk', async ({ page, signIn }) => {
       .getByRole('table')
       .evaluate((table) => table.getBoundingClientRect().width - table.parentElement!.clientWidth);
     expect(tooWide, `the table in its box at ${width} px`).toBeLessThanOrEqual(0);
+    await expectBadgesBesideLinks(page, `at ${width} px`);
     await expectAccessible(page, `The list at ${width} px`);
   }
 });
