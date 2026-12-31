@@ -49,23 +49,23 @@ beforehand how many approvals it takes.
 
 ## Steps
 
-- [ ] **Step 1: Write the failing tests** of the table. Component tests build cases with the new fields; Playwright creates them over
+- [x] **Step 1: Write the failing tests** of the table. Component tests build cases with the new fields; Playwright creates them over
   the API with `apiAs`.
 
-- [ ] **Step 2: Run them and see them fail.** `pnpm test:unit` and `pnpm build && pnpm test:e2e tests/approvals.spec.ts tests/cases.spec.ts
+- [x] **Step 2: Run them and see them fail.** `pnpm test:unit` and `pnpm build && pnpm test:e2e tests/approvals.spec.ts tests/cases.spec.ts
   tests/new-request.spec.ts`. Expected: only the new and extended tests fail, except the guard.
 
-- [ ] **Step 3: Implement.** Words first, numbers with them: "1 of 2 approvals: Nadia Berg", "250,000.00 of 2,000,000.00 EUR settled, 1,750,000.00 EUR
+- [x] **Step 3: Implement.** Words first, numbers with them: "1 of 2 approvals: Nadia Berg", "250,000.00 of 2,000,000.00 EUR settled, 1,750,000.00 EUR
   left". Colour never says something alone. The status column of the table holds it, so that no column is added. `waitsFor` decides in
   the navigation and on Approvals; no page compares names or amounts itself. `lib/amount.ts` says 0, 1 or 2 approvals from the two
   limits; `needsApproval` goes.
 
-- [ ] **Step 4: Run them and see them pass.** The commands of Step 2. Expected: all pass.
+- [x] **Step 4: Run them and see them pass.** The commands of Step 2. Expected: all pass.
 
-- [ ] **Step 5: UX review.** `/core:ux-review` of the list, Approvals as Nadia and Noah, and the new request with 2,000,000, at both widths and in
+- [x] **Step 5: UX review.** `/core:ux-review` of the list, Approvals as Nadia and Noah, and the new request with 2,000,000, at both widths and in
   both schemes, with the accounts of the seed. Fix what it finds at major or above; write the decision on each other finding down.
 
-- [ ] **Step 6: Commit.**
+- [x] **Step 6: Commit.**
 
   ```bash
   git add apps/web e2e
