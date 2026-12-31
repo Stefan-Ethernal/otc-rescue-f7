@@ -58,6 +58,19 @@ describe('isLongerThanAnyName', () => {
       expect(isLongerThanAnyName(character.repeat(201)), `${character}`).toBe(true);
     }
   });
+
+  it('does not count the marks of letters that have a composed form', () => {
+    const separate = 'é'.normalize('NFD');
+    expect(isLongerThanAnyName(separate.repeat(200))).toBe(false);
+    expect(isLongerThanAnyName(separate.repeat(201))).toBe(true);
+  });
+
+  it('takes a name as it was typed when its composed form is longer', () => {
+    const letter = '\u0958';
+    expect(Array.from(letter.normalize('NFC'))).toHaveLength(2);
+    expect(isLongerThanAnyName(letter.repeat(200))).toBe(false);
+    expect(isLongerThanAnyName(letter.repeat(201))).toBe(true);
+  });
 });
 
 describe('offsetOf', () => {

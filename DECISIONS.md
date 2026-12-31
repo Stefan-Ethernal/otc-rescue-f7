@@ -1,7 +1,7 @@
 # Decisions
 
 What `spec/product.md` and `spec/api.md` leave open, and how this project settled it. Each entry has
-the decision, its reason and the option that was turned down. D1 to D31 are about behaviour, T1 to T8
+the decision, its reason and the option that was turned down. D1 to D32 are about behaviour, T1 to T8
 about technology. "The brief" in D22 to D30 is `docs/brief-2.md`, from D31 on
 `docs/brief-3.md`.
 
@@ -208,10 +208,14 @@ interpreted.
 
 ## D21: A search that is too long finds nothing
 
-A `q` of more than 200 characters gives an empty list, and a `page` above 2^53 - 1 is 400.
+A `q` of more than 200 characters gives an empty list, and a `page` above 2^53 - 1 is 400. What counts is the shorter
+of the text as it was typed and its composed form (NFC): a Mac may send each accent as a character of its own, and a few
+letters are longer when composed.
 
 - **Why:** a name has at most 200 characters (D11), and `spec/api.md` names no limit for `q`.
 - **Turned down:** 400 for a long `q`, which the contract does not announce.
+- **Accepted:** a name of nearly 200 characters that is typed whole with `ss`, `ae` or `oe` for one letter (D32) can pass
+  the limit and is then not found. A part of it is.
 
 ## D22: The amount alone says how many approvals a case needs
 
@@ -364,6 +368,21 @@ the saved clients keep commas.
   look as if clients were to be renamed to them.
 - **Turned down:** guessing for each line, where a character inside a name would decide. Guessing another encoding, which would
   store garbled names without anybody noticing.
+
+## D32: What the search takes as the same letter
+
+Letter case, accents and other marks do not count, in what is typed and in the name of the client. `ß` is `ss`, `ø` is `o`,
+`ł` is `l`, `đ` is `d`, `æ` is `ae` and `œ` is `oe`, small and capital. "Mueller" does not find "Müller". The list, its file
+and the page Clients follow the same rule; the API applies it in SQL and the page in the browser, because they share no
+code (T2). The number of a case is compared as before.
+
+What was found before is still found, because the older comparison stays beside the new one. So text of marks alone, such as
+`´`, finds only a name that has it as typed, such as "O´Brien Ltd", and never every name.
+
+- **Why:** people type a name without its accents and then believe that their cases are gone. Folding both sides
+  also finds a name whose accents are stored in the other of the two forms that Unicode has.
+- **Turned down:** the extension `unaccent`, which an installation may not have. A second, folded name in the table, which
+  could disagree with the first. `ü` as `ue`, which is right in German only and would need a second comparison.
 
 ## T1: Prisma 8, although it is new
 

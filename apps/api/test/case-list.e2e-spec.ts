@@ -38,9 +38,13 @@ describe('the list of cases (e2e)', () => {
     return items.map(({ id }) => id);
   }
 
-  /** Adds or renames clients of North, whom Quarry Lane takes. */
-  async function importClients(...clients: { id: string; name: string }[]): Promise<void> {
-    const lines = clients.map(({ id, name }) => `${id},${name},DE,2028-12-31,team-north`);
+  /** Adds or renames clients, of North unless they say otherwise, whom Quarry Lane takes. */
+  async function importClients(
+    ...clients: { id: string; name: string; teamId?: string }[]
+  ): Promise<void> {
+    const lines = clients.map(
+      ({ id, name, teamId = 'team-north' }) => `${id},${name},DE,2028-12-31,${teamId}`,
+    );
     const response = await (
       await app.as('user-adam')
     )
@@ -276,14 +280,17 @@ describe('the list of cases (e2e)', () => {
     await importClients(
       { id: 'client-31', name: String.raw`50%_Off\ Co` },
       { id: 'client-32', name: '50 percent' },
+      { id: 'client-35', name: "O'Brien Ltd" },
     );
     const special = await createCase(nora, { clientId: 'client-31' });
     const plain = await createCase(nora, { clientId: 'client-32' });
+    const quoted = await createCase(nora, { clientId: 'client-35' });
 
-    for (const q of ['%', '_', '\\', '50%_', String.raw`f\ c`]) {
+    for (const q of ['%', '_', '\\', '50%_', String.raw`f\ c`, '％']) {
       expect(await idsOf(nora, { q }), `${q}`).toEqual([special.id]);
     }
     expect(await idsOf(nora, { q: '50' })).toEqual([plain.id, special.id]);
+    expect(await idsOf(nora, { q: "'" })).toEqual([quoted.id]);
   });
 
   it('letter case does not matter beyond ASCII', async () => {
@@ -292,6 +299,107 @@ describe('the list of cases (e2e)', () => {
 
     for (const q of ['öSTERBERG', 'ñANDÚ']) {
       expect(await idsOf(nora, { q }), `${q}`).toEqual([id]);
+    }
+  });
+
+  it('the search does not mind accents', async () => {
+    await importClients(
+      { id: 'client-41', name: 'Café Zoë Holding', teamId: 'team-south' },
+      { id: 'client-42', name: 'Müller & Söhne', teamId: 'team-south' },
+      { id: 'client-43', name: 'Muller Ltd', teamId: 'team-south' },
+      { id: 'client-44', name: 'Café Zoë Holding' },
+      { id: 'client-45', name: 'Müller & Söhne' },
+    );
+    const sami = await app.as('user-sami');
+    const cafe = await createCase(sami, { clientId: 'client-41' });
+    const sons = await createCase(sami, { clientId: 'client-42' });
+    const ltd = await createCase(sami, { clientId: 'client-43' });
+    await createCase(sami, OF_KESTREL);
+    const cafeOfNorth = await createCase(nora, { clientId: 'client-44' });
+    await createCase(nora, { clientId: 'client-45' });
+
+    for (const q of ['cafe zoe', 'CAFE', 'café zoë', 'CAFÉ ZOE']) {
+      expect(await idsOf(sami, { q }), `${q}`).toEqual([cafe.id]);
+      expect(await idsOf(nora, { q }), `${q}`).toEqual([cafeOfNorth.id]);
+    }
+    for (const q of ['Muller', 'Müller', 'MÜLLER']) {
+      expect(await idsOf(sami, { q }), `${q}`).toEqual([ltd.id, sons.id]);
+    }
+    expect(await idsOf(sami, { q: 'sohne' })).toEqual([sons.id]);
+    expect(await idsOf(sami, { q: 'mueller' })).toEqual([]);
+
+    expect(await list(sami, { q: 'muller', page: '2', pageSize: '1' })).toMatchObject({
+      total: 2,
+      items: [{ id: sons.id }],
+    });
+    const narrowed = { q: 'cafe', status: 'PENDING', deskId: 'desk-quarry' };
+    expect(await idsOf(sami, narrowed)).toEqual([cafe.id]);
+    expect(await idsOf(sami, { ...narrowed, status: 'SETTLED' })).toEqual([]);
+    expect(await idsOf(sami, { ...narrowed, deskId: 'desk-tidewater' })).toEqual([]);
+  });
+
+  it('both ways to write an accent are the same', async () => {
+    const composed = 'é'.normalize('NFC').repeat(200);
+    await importClients(
+      { id: 'client-41', name: 'Café Zoë'.normalize('NFC') },
+      { id: 'client-42', name: 'Müller & Söhne'.normalize('NFD') },
+      { id: 'client-43', name: composed },
+    );
+    const cafe = await createCase(nora, { clientId: 'client-41' });
+    const sons = await createCase(nora, { clientId: 'client-42' });
+    const long = await createCase(nora, { clientId: 'client-43' });
+
+    for (const form of ['NFC', 'NFD']) {
+      expect(await idsOf(nora, { q: 'café zoë'.normalize(form) }), `${form}`).toEqual([cafe.id]);
+      expect(await idsOf(nora, { q: 'müller & sö'.normalize(form) }), `${form}`).toEqual([sons.id]);
+      expect(await idsOf(nora, { q: composed.normalize(form) }), `${form}`).toEqual([long.id]);
+    }
+  });
+
+  it('letters without a plain form are found by their usual spelling', async () => {
+    await importClients(
+      { id: 'client-41', name: 'Straßen AG' },
+      { id: 'client-42', name: 'Ørsted Łódź' },
+      { id: 'client-43', name: 'Ægir Œuvre' },
+      { id: 'client-44', name: 'Đorđe Invest' },
+    );
+    for (const [clientId, ...searches] of [
+      ['client-41', 'strassen', 'STRASSEN', 'Straßen AG', 'STRAẞEN'],
+      ['client-42', 'orsted lodz', 'Ørsted Łódź', 'ØRSTED ŁÓDŹ', 'ørsted łódź'],
+      ['client-43', 'aegir oeuvre', 'AEGIR OEUVRE', 'Ægir Œuvre', 'ægir œuvre'],
+      ['client-44', 'dorde', 'Đorđe', 'ĐORĐE'],
+    ] as const) {
+      const { id } = await createCase(nora, { clientId });
+      for (const q of searches) expect(await idsOf(nora, { q }), `${q}`).toEqual([id]);
+    }
+  });
+
+  it('marks alone find nothing', async () => {
+    await importClients(
+      { id: 'client-41', name: 'Café Zoë Holding' },
+      { id: 'client-42', name: 'O´Brien Ltd' },
+    );
+    await createCase(nora, OF_ALDER);
+    await createCase(nora, { clientId: 'client-41' });
+    const withMark = await createCase(nora, { clientId: 'client-42' });
+
+    for (const q of ['¨', '\u0301', '\u0308', '\u0301\u0308', '¨ ¨']) {
+      expect(await idsOf(nora, { q }), `${JSON.stringify(q)}`).toEqual([]);
+    }
+    expect(await idsOf(nora, { q: '´' })).toEqual([withMark.id]);
+  });
+
+  it('a name as it is stored finds its own cases', async () => {
+    const names = ['´´', 'O´Brien Ltd', '\u0958'.repeat(200)];
+    expect(Array.from(names[2]!.normalize('NFC'))).toHaveLength(400);
+    await importClients(...names.map((name, index) => ({ id: `client-4${index}`, name })));
+
+    for (const [index, name] of names.entries()) {
+      const { id } = await createCase(nora, { clientId: `client-4${index}` });
+      expect(await idsOf(nora, { q: name }), `${name}`).toEqual([id]);
+      const file = await nora.get(`${PATH}/export`).query({ q: name });
+      expect(file.text.trimEnd().split('\n'), `${name}`).toHaveLength(2);
+      expect(file.text, `${name}`).toContain(id);
     }
   });
 

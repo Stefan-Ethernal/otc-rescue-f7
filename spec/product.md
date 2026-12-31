@@ -81,7 +81,7 @@ import. How they are divided and what they look like is yours. `/cases`, `/cases
 because people send each other links. Someone who opens a link before signing in gets to that place after it.
 
 - The list of cases comes newest first. It can be narrowed by status and by desk and searched by case number and
-  client name, in upper or lower case.
+  client name, in upper or lower case, with or without accents. The clients are searched by name in the same way.
 - The list, as it is narrowed at that moment, can be downloaded as a CSV file, all pages of it. The file is opened in a
   spreadsheet. What people typed is text there, never a formula.
 - People see at a glance who has approved a case, what is still missing, how much is settled and how much is left.

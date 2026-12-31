@@ -1,8 +1,9 @@
 import type { User } from '@otc/contract';
-import { or } from '@prisma/orm-postgres/orm-client';
+import { type OrmFunctions, or } from '@prisma/orm-postgres/orm-client';
 import { z } from 'zod';
 import type { Db, Tx } from '../db/db.js';
 import { queryValue } from '../http/schemas.js';
+import type { Contract } from '../prisma/contract.js';
 
 const DEFAULT_PAGE_SIZE = 20;
 const LARGEST_PAGE_SIZE = 100;
@@ -50,10 +51,33 @@ export function matchingCases(on: Db | Tx, user: User, { status, deskId, q }: Ca
       return cases.where((row) =>
         or(
           row.id.ilike(pattern),
-          row.client.some((client) => client.name.ilike(pattern)),
+          row.client.some((client, { fns }) => {
+            const name = comparable(fns, client.name);
+            const wanted = comparable(fns, q);
+            return or(
+              client.name.ilike(pattern),
+              // Text of marks alone leaves nothing to look for, and `strpos` would find that everywhere
+              fns.raw`strpos(${name}, nullif(btrim(${wanted}), '')) > 0`.returns('pg/bool@1'),
+            );
+          }),
         ),
       );
     });
+}
+
+/**
+ * The text as the search compares it (decision D32). `searchable` of the page Clients does the same.
+ * The capital letters are listed too, because `lower` knows only ASCII under some collations.
+ */
+function comparable(
+  fns: OrmFunctions<Contract>,
+  text: Parameters<OrmFunctions<Contract>['raw']>[1],
+) {
+  return fns.raw`
+    replace(replace(replace(replace(replace(replace(translate(
+      lower(regexp_replace(normalize(${text}::text, NFKD), '[\\u0300-\\u036F]', '', 'g')),
+      'øØłŁđĐ', 'oolldd'),
+      'ß', 'ss'), 'ẞ', 'ss'), 'æ', 'ae'), 'Æ', 'ae'), 'œ', 'oe'), 'Œ', 'oe')`.returns('pg/text@1');
 }
 
 function visibleTo(on: Db | Tx, { id, role, teamId }: User) {
@@ -65,7 +89,9 @@ function visibleTo(on: Db | Tx, { id, role, teamId }: User) {
 
 /** Whether the search can be answered without the database, because nothing can contain the text. */
 export function isLongerThanAnyName(q: string | undefined): boolean {
-  return q !== undefined && Array.from(q).length > LONGEST_CLIENT_NAME;
+  if (q === undefined) return false;
+  // Separate marks make the typed text longer than the name, and a few letters are longer composed
+  return [q, q.normalize('NFC')].every((text) => Array.from(text).length > LONGEST_CLIENT_NAME);
 }
 
 /** The pattern of `ILIKE` for a text anywhere in a value, without wildcards of its own. */
