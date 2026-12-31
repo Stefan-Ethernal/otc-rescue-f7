@@ -22,6 +22,8 @@ owned, or an approver become its owner; whether anything tells one team about th
 - [ ] Accept or correct the estimates in `index.md`.
 - [ ] Say whether a case may go to an approver when the team then has too few left to approve it: the page warns, the brief allows it.
 - [ ] Activate `.github/rulesets/main.json` on GitHub (open since stage 1). Nothing in the plan waits for it.
+- [ ] Known flaky here, never in CI: `typed text is only text` in `e2e/tests/case.spec.ts` once ran into the 30 s of Playwright (33.1 s) while other work kept this
+  machine busy (2026-12-31, task 04); it takes about 11 s, and 8 s in CI. A second failure gets a fix.
 
 ## Critic findings
 
