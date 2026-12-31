@@ -1,5 +1,5 @@
 import type { CaseStatus, Desk } from '@otc/contract';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { useLocation, useNavigate, useNavigationType } from 'react-router';
 import { statusWords } from '../../lib/words';
 import { Field } from '../../ui/field';
@@ -16,10 +16,13 @@ export interface CaseFiltersProps {
   list: CaseList;
   /** `undefined` until they are loaded. */
   desks: readonly Desk[] | undefined;
+  /** Whether the reader is somebody who can own a case. */
+  canOwn: boolean;
 }
 
 /** Narrows the list by changing the address. */
-export function CaseFilters({ list, desks }: CaseFiltersProps) {
+export function CaseFilters({ list, desks, canOwn }: CaseFiltersProps) {
+  const id = useId();
   const navigate = useNavigate();
   const narrow = (change: Partial<CaseList>) =>
     void navigate(addressOf({ ...currentList(), ...change, page: 1 }));
@@ -58,6 +61,24 @@ export function CaseFilters({ list, desks }: CaseFiltersProps) {
           </option>
         ))}
       </Select>
+      {canOwn && (
+        <label className="flex min-h-11 cursor-pointer items-center gap-3 justify-self-start font-medium sm:col-span-full">
+          <input
+            type="checkbox"
+            className="size-5 shrink-0 cursor-pointer accent-accent"
+            checked={list.mine}
+            onChange={({ target }) => narrow({ mine: target.checked })}
+            aria-labelledby={`${id}-label`}
+            aria-describedby={`${id}-hint`}
+          />
+          <span>
+            <span id={`${id}-label`}>Only my cases</span>
+            <span id={`${id}-hint`} className="block text-sm font-normal text-quiet">
+              Those that you own now, without those that you have handed over
+            </span>
+          </span>
+        </label>
+      )}
     </search>
   );
 }

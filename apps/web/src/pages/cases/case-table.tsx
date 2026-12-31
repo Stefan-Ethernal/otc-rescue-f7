@@ -9,7 +9,16 @@ import { StatusBadge } from '../../ui/status-badge';
 
 const sideWords: Record<Side, string> = { BUY: 'Buy', SELL: 'Sell' };
 
-const columns = ['Case', 'Client', 'Trade', 'Amount', 'Desk', 'Status', 'Created'] as const;
+const columns = [
+  'Case',
+  'Client',
+  'Trade',
+  'Amount',
+  'Desk',
+  'Status',
+  'Owner',
+  'Created',
+] as const;
 
 export interface CaseTableProps {
   cases: readonly CaseSummary[];
@@ -87,9 +96,14 @@ function CaseRow({ one, showTeam }: { one: CaseSummary; showTeam: boolean }) {
         <Progress one={one} />
         {next && <Quiet>{next}</Quiet>}
       </Cell>
-      <Cell className="max-lg:order-7" label="Created">
+      <Cell className="max-lg:order-7" label="Owner">
+        {one.owner.name}
+        <Quiet>
+          {one.owner.id === one.createdBy.id ? 'created it' : `created by ${one.createdBy.name}`}
+        </Quiet>
+      </Cell>
+      <Cell className="max-lg:order-8 max-lg:col-span-2" label="Created">
         <time dateTime={one.createdAt}>{formatMoment(one.createdAt)}</time>
-        <Quiet>{`by ${one.createdBy.name}`}</Quiet>
       </Cell>
     </tr>
   );

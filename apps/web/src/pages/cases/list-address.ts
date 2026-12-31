@@ -8,11 +8,19 @@ export interface CaseList {
   readonly deskId: string | undefined;
   /** What is searched for, without spaces around it. */
   readonly q: string;
+  /** Only the cases that the reader owns now. */
+  readonly mine: boolean;
   /** Starts at 1. */
   readonly page: number;
 }
 
-export const EVERY_CASE: CaseList = { status: undefined, deskId: undefined, q: '', page: 1 };
+export const EVERY_CASE: CaseList = {
+  status: undefined,
+  deskId: undefined,
+  q: '',
+  mine: false,
+  page: 1,
+};
 
 /** Reads the query of an address. What the API would refuse is dropped, and of a repeated value the first counts. */
 export function readList(search: string): CaseList {
@@ -21,6 +29,7 @@ export function readList(search: string): CaseList {
     status: readStatus(params.get('status')),
     deskId: withoutNull(params.get('deskId')) || undefined,
     q: searchText(params.get('q')),
+    mine: params.get('mine') === 'true',
     page: readPage(params.get('page')),
   };
 }
@@ -29,9 +38,9 @@ export function addressOf(list: CaseList): string {
   return HOME + queryOf(list);
 }
 
-/** Whether the query says what it means in the one way that `addressOf` writes it. */
-export function isWellFormed(search: string): boolean {
-  return new URLSearchParams(search).toString() === paramsOf(readList(search)).toString();
+/** Whether the query says `list` in the one way that `addressOf` writes it. */
+export function isWellFormed(search: string, list: CaseList): boolean {
+  return new URLSearchParams(search).toString() === paramsOf(list).toString();
 }
 
 export function listPath(list: CaseList): string {
@@ -43,8 +52,8 @@ export function exportPath(list: CaseList): string {
   return `/api/cases/export${queryOf({ ...list, page: 1 })}`;
 }
 
-export function isNarrowed({ status, deskId, q }: CaseList): boolean {
-  return status !== undefined || deskId !== undefined || q !== '';
+export function isNarrowed({ status, deskId, q, mine }: CaseList): boolean {
+  return status !== undefined || deskId !== undefined || q !== '' || mine;
 }
 
 export function readStatus(value: string | null): CaseStatus | undefined {
@@ -71,11 +80,12 @@ function withoutNull(value: string | null): string {
 }
 
 /** The API names its parameters like the address does. */
-function paramsOf({ status, deskId, q, page }: CaseList): URLSearchParams {
+function paramsOf({ status, deskId, q, mine, page }: CaseList): URLSearchParams {
   const params = new URLSearchParams();
   if (status) params.set('status', status);
   if (deskId) params.set('deskId', deskId);
   if (q) params.set('q', q);
+  if (mine) params.set('mine', 'true');
   if (page > 1) params.set('page', String(page));
   return params;
 }

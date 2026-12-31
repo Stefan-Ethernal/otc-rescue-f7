@@ -390,6 +390,26 @@ describe('a case that is already there is named', () => {
     expect(screen.getByRole('button', { name: 'Create the case' })).toBeEnabled();
   });
 
+  it('with its owner, and its creator where that is somebody else', async () => {
+    const [nadiaBerg, nielsAro] = [sameTrade.owner, { id: 'user-niels', name: 'Niels Aro' }];
+    server.use(
+      search(() => HttpResponse.json(quarryTakesIt)),
+      http.get('/api/cases', () =>
+        casePage([
+          sameTrade,
+          { ...sameTrade, id: 'case-0008', owner: nielsAro, previousOwners: [nadiaBerg] },
+        ]),
+      ),
+    );
+    await goToConfirmation();
+    const [plain, given] = within(await screen.findByRole('alert')).getAllByRole('listitem');
+    expect(plain).toHaveTextContent('Larkspur Trading House, by Nadia Berg, 10 Mar 2027');
+    expect(plain!.textContent.match(/Nadia Berg/g)).toHaveLength(1);
+    expect(given).toHaveTextContent(
+      'Larkspur Trading House, owned by Niels Aro, created by Nadia Berg, 10 Mar 2027',
+    );
+  });
+
   it('a partly settled case is still open', async () => {
     server.use(
       search(() => HttpResponse.json(quarryTakesIt)),

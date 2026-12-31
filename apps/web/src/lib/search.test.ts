@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { searchable } from './search';
+import { searchable, umlautAdvice } from './search';
 
 describe('searchable', () => {
   // The same examples as in `case-list.e2e-spec.ts`: the two sides share no code (decision T2).
@@ -30,4 +30,14 @@ describe('searchable', () => {
       expect(searchable(text)).toBe('');
     },
   );
+});
+
+describe('umlautAdvice', () => {
+  it.each(['Soehne', 'Baer', 'MUELLER'])('tells what to type instead of %s', (text) => {
+    expect(umlautAdvice(text)).toContain('Müller or Muller, not Mueller');
+  });
+
+  it.each(['Müller', 'nobody', ''])('has nothing to say about %j', (text) => {
+    expect(umlautAdvice(text)).toBe('');
+  });
 });

@@ -33,17 +33,24 @@ export function SameTrades({ trade, clientName }: { trade: TradeRequest; clientN
         The client, the trade and the amount are the same. Create another only if you need both.
       </p>
       <ul className="mt-2 grid gap-1">
-        {cases.map(({ id, status, deskName, createdBy, createdAt }) => (
-          <li key={id}>
-            <Link to={`/cases/${id}`} className="font-semibold underline">
-              {id}
+        {cases.map((one) => (
+          <li key={one.id}>
+            <Link to={`/cases/${one.id}`} className="font-semibold underline">
+              {one.id}
             </Link>
-            {`: ${statusWords[status]}, ${deskName}, by ${createdBy.name}, ${formatMoment(createdAt)}`}
+            {`: ${statusWords[one.status]}, ${one.deskName}, ${whoseWords(one)}, ${formatMoment(one.createdAt)}`}
           </li>
         ))}
       </ul>
     </Notice>
   );
+}
+
+/** Names the creator, who usually owns it, and the owner where that is somebody else. */
+function whoseWords({ owner, createdBy }: CaseSummary): string {
+  return owner.id === createdBy.id
+    ? `by ${createdBy.name}`
+    : `owned by ${owner.name}, created by ${createdBy.name}`;
 }
 
 function isOpen({ status }: CaseSummary): boolean {

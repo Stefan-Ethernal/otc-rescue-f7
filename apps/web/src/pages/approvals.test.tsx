@@ -114,7 +114,7 @@ describe('approvals shows what waits', () => {
     expect(within(oldest!).getByRole('link')).toHaveAttribute('href', '/cases/case-0001');
     expect(within(newest!).getByRole('link')).toHaveAttribute('href', '/cases/case-0003');
 
-    const own = within(main().getByRole('list', { name: 'Created by you' }));
+    const own = within(main().getByRole('list', { name: 'Owned by you now or before' }));
     expect(own.getAllByRole('link')).toHaveLength(1);
     expect(own.getByRole('link')).toHaveAttribute('href', '/cases/case-0002');
     expect(
@@ -131,7 +131,7 @@ describe('approvals shows what waits', () => {
     const waiting = within(await main().findByRole('list', { name: 'Waiting for your decision' }));
     expect(await waiting.findByText('Takes trades')).toBeVisible();
     expect(waiting.getByText('Monday to Friday before 17:00, Berlin time')).toBeVisible();
-    const own = within(main().getByRole('list', { name: 'Created by you' }));
+    const own = within(main().getByRole('list', { name: 'Owned by you now or before' }));
     expect(own.queryByText('Takes trades')).not.toBeInTheDocument();
   });
 
@@ -215,7 +215,7 @@ describe('a case that needs two approvals', () => {
       listOf(() => [large(3, nadia, noah), large(2, nadia), pending(1, nadia)]),
     );
     await openApprovals();
-    const own = within(await main().findByRole('list', { name: 'Created by you' }));
+    const own = within(await main().findByRole('list', { name: 'Owned by you now or before' }));
     const [one, two, half] = own.getAllByRole('listitem');
     expect(one).toHaveTextContent('Another approver of your team has to approve.');
     expect(two).toHaveTextContent(
@@ -224,6 +224,119 @@ describe('a case that needs two approvals', () => {
     expect(half).toHaveTextContent(
       'Approved by Noah Vance (1 of 2). One more approval is needed, from an approver other than you and Noah Vance.',
     );
+  });
+});
+
+/** The case after each of `receivers` has got it, one after the other. */
+function handedOver(c: CaseSummary, ...receivers: User[]): CaseSummary {
+  const owners = [c.owner, ...receivers.map(({ id, name }) => ({ id, name }))];
+  return { ...c, owner: owners.at(-1)!, previousOwners: owners.slice(0, -1) };
+}
+const niels: User = { ...nora, id: 'user-niels', name: 'Niels Aro' };
+const OWNED = 'Owned by you now or before';
+
+it('approvals asks nobody who has owned the case', async () => {
+  server.use(
+    sessionOf(nadia),
+    listOf(() => [
+      handedOver(pending(6), niels),
+      pending(5),
+      handedOver(large(4, nora), nadia),
+      handedOver(pending(3), nadia),
+      handedOver(pending(2), nadia, niels),
+      handedOver(pending(1, nadia), nora),
+    ]),
+  );
+  await openApprovals();
+  const waiting = await main().findByRole('list', { name: 'Waiting for your decision' });
+  const [plain, given] = within(waiting).getAllByRole('listitem');
+  expect(within(waiting).getAllByRole('listitem')).toHaveLength(2);
+  expect(plain).toHaveTextContent(/case-0005/);
+  expect(plain).toHaveTextContent(/Owner and creatorNora Lind/);
+  expect(plain).not.toHaveTextContent('Created by');
+  expect(given).toHaveTextContent(/case-0006/);
+  expect(given).toHaveTextContent(/OwnerNiels Aro/);
+  expect(given).toHaveTextContent(/Created byNora Lind/);
+  expect(screen.getByRole('link', { name: 'Approvals 2 waiting for your decision' })).toBeVisible();
+
+  const owned = main().getByRole('list', { name: OWNED });
+  const items = within(owned).getAllByRole('listitem');
+  expect(items.map((item) => /case-\d+/.exec(item.textContent)?.[0])).toEqual([
+    'case-0001',
+    'case-0002',
+    'case-0003',
+    'case-0004',
+  ]);
+  expect(owned).not.toHaveTextContent(/Your approval is enough|After yours|Decide on/);
+  for (const [index, facts] of [
+    /OwnerNora LindCreated byNadia Berg/,
+    /OwnerNiels AroCreated byNora Lind/,
+    /OwnerNadia BergCreated byNora Lind/,
+    /OwnerNadia BergCreated byNora Lind/,
+  ].entries())
+    expect(items[index]).toHaveTextContent(facts);
+});
+
+describe('the second approver is somebody without a part in it', () => {
+  const NEITHER = 'from an approver who has neither owned nor approved the case: not from';
+  it.each<[string, User, CaseSummary, string]>([
+    [
+      'after her approval',
+      nadia,
+      handedOver(large(1, nora, nadia), niels),
+      `Approved by you (1 of 2). One more approval is needed, ${NEITHER} you, Nora Lind or Niels Aro. If there is none, the case waits.`,
+    ],
+    [
+      'when somebody else approved the case she received',
+      nadia,
+      handedOver(large(1, nora, noah), nadia),
+      `Approved by Noah Vance (1 of 2). One more approval is needed, ${NEITHER} you, Nora Lind or Noah Vance. If there is none, the case waits.`,
+    ],
+    [
+      'when the owner had it before',
+      nadia,
+      handedOver(large(1, nora, nadia), niels, nora),
+      `One more approval is needed, ${NEITHER} you, Nora Lind or Niels Aro. If`,
+    ],
+    [
+      'when she owned it twice',
+      nadia,
+      handedOver(large(1, nadia, noah), nora, nadia, niels),
+      `One more approval is needed, ${NEITHER} you, Nora Lind, Niels Aro or Noah Vance. If`,
+    ],
+    [
+      'of one, for the creator',
+      nadia,
+      handedOver(pending(1, nadia), noah),
+      'One approval is needed, from an approver who has never owned the case: not from you or Noah Vance. If there is none, the case waits.',
+    ],
+    [
+      'of one, for the owner',
+      noah,
+      handedOver(pending(1, nadia), noah),
+      'One approval is needed, from an approver who has never owned the case: not from you or Nadia Berg. If there is none, the case waits.',
+    ],
+    [
+      'of two, for the creator',
+      nadia,
+      handedOver(large(1, nadia), noah),
+      'Two approvals are needed, from two approvers who have never owned the case: not from you or Noah Vance. With fewer, the case waits.',
+    ],
+    [
+      'of two, for the owner',
+      noah,
+      handedOver(large(1, nadia), noah),
+      'Two approvals are needed, from two approvers who have never owned the case: not from you or Nadia Berg. With fewer, the case waits.',
+    ],
+  ])('%s', async (_name, reader, c, words) => {
+    server.use(
+      sessionOf(reader),
+      listOf(() => [c]),
+    );
+    await openApprovals();
+    const item = await main().findByRole('listitem');
+    expect(item).toHaveTextContent(words);
+    expect(item).not.toHaveTextContent('at least three in your team');
   });
 });
 
