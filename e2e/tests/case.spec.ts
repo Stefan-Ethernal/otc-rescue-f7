@@ -1,5 +1,5 @@
 import type { APIRequestContext, Page } from '@playwright/test';
-import type { Case, CreateCaseRequest } from '@otc/contract';
+import type { Case, CreateCaseRequest, TeamMember } from '@otc/contract';
 import { randomUUID } from 'node:crypto';
 import { expectAccessible } from '../support/accessibility.js';
 import { expect, test } from '../support/app.js';
@@ -320,8 +320,9 @@ test('a case is handed over on the screen', async ({ apiAs, page, signIn }) => {
   await signIn(page, 'user-nora');
   await openCase(page, id);
   await chooseReceiver(page, NIELS, 'On holiday until Monday');
-  await dialog(page).getByRole('button', { name: 'Hand the case over' }).click();
+  await dialog(page).getByRole('button', { name: 'Hand over to Niels Aro' }).click();
   await expect(main.getByText('You handed the case over to Niels Aro')).toBeVisible();
+  await expect(main.getByText('Owner: Niels Aro')).toBeVisible();
   await expect(main).toContainText(
     'Niels Aro owns the case now. No message is sent, so tell Niels Aro.',
   );
@@ -337,6 +338,8 @@ test('a case is handed over on the screen', async ({ apiAs, page, signIn }) => {
   await signOut(page);
   await signIn(page, 'user-niels');
   await openCase(page, id);
+  await expect(main.getByText('Owner: you')).toBeVisible();
+  await expect(main.getByText('Nora Lind handed it over.')).toBeVisible();
   await expect(main.getByRole('button')).toHaveText(['Cancel the case', 'Hand over']);
 });
 
@@ -345,7 +348,7 @@ test('an approver takes a case over', async ({ apiAs, page, signIn }) => {
   const main = page.getByRole('main');
   await signIn(page, 'user-nadia');
   await openCase(page, id);
-  await button(page, 'Hand over').click();
+  await button(page, 'Hand over or take over').click();
   await expect(newOwner(page).getByRole('option')).toHaveText([
     'Choose a person',
     'You (Approver)',
@@ -353,7 +356,9 @@ test('an approver takes a case over', async ({ apiAs, page, signIn }) => {
     'Noah Vance (Approver)',
   ]);
   await newOwner(page).selectOption('You (Approver)');
-  await expect(dialog(page)).toContainText('You can then never approve or reject this case.');
+  await expect(dialog(page)).toContainText(
+    'You can then never approve or reject this case. After this, only Noah Vance can approve or reject it.',
+  );
   await dialog(page).getByRole('button', { name: 'Take the case over' }).click();
   await expect(main.getByText('You took the case over')).toBeVisible();
   await expect(history(page)).toContainText('Nadia Berg took the case over from Nora Lind');
@@ -373,7 +378,7 @@ test('a case that moved on is not handed over', async ({ apiAs, page, signIn }) 
     await openCase(page, created.id);
     await chooseReceiver(page, 'Noah Vance (Approver)', 'On holiday');
     await act(nadia, created, path, data);
-    await dialog(page).getByRole('button', { name: 'Hand the case over' }).click();
+    await dialog(page).getByRole('button', { name: 'Hand over to Noah Vance' }).click();
     const alert = main.getByRole('alert');
     await expect(alert).toContainText('You did not hand the case over');
     await expect(alert).toContainText(words);
@@ -386,7 +391,7 @@ test('a case that moved on is not handed over', async ({ apiAs, page, signIn }) 
   await openCase(page, large.id);
   await chooseReceiver(page, NIELS, 'On holiday');
   await act(nadia, large, 'approve');
-  await dialog(page).getByRole('button', { name: 'Hand the case over' }).click();
+  await dialog(page).getByRole('button', { name: 'Hand over to Niels Aro' }).click();
   await expect(main.getByText('You handed the case over to Niels Aro')).toBeVisible();
   await expect(main.getByText('Nadia Berg approved it before that.')).toBeVisible();
   await expect(main.getByText('1 of 2')).toBeVisible();
@@ -486,7 +491,7 @@ test('typed text is only text: a note, and long names', async ({ apiAs, page, si
     });
   });
   await signIn(page, 'user-nadia');
-  for (const width of [390, 1280]) {
+  for (const width of [320, 390, 1280]) {
     await page.setViewportSize({ width, height: 844 });
     await openCase(page, created.id);
     await expect(history(page)).toContainText(note);
@@ -517,6 +522,49 @@ const PHONES = [
 ] as const;
 
 for (const size of PHONES) {
+  test(`the dialog of a handover is compact at ${size.width} x ${size.height}`, async ({
+    apiAs,
+    page,
+    signIn,
+  }) => {
+    const name = 'Maximiliane Friederike Wolkenstein-Trostburg';
+    const { id } = await createCase(await apiAs('user-nora'), { amount: '2000000' });
+    await page.route('**/api/team', async (route) => {
+      const response = await route.fetch();
+      const team = (await response.json()) as TeamMember[];
+      await route.fulfill({
+        response,
+        json: team.map((person) => (person.id === 'user-noah' ? { ...person, name } : person)),
+      });
+    });
+    await signIn(page, 'user-nora');
+    await page.setViewportSize(size);
+    await openCase(page, id);
+    await button(page, 'Hand over').click();
+    await newOwner(page).selectOption(`${name} (Approver)`);
+    await expect(dialog(page).getByRole('alert')).toContainText('only Nadia Berg can approve');
+    await expectFramed(page);
+    await expectNothingCutOff(page, 'A long name on the button');
+    // Its facts stand beside each other, so they take less of the small screen.
+    const [trade, client] = await Promise.all(
+      ['Trade', 'Client'].map((label) =>
+        dialog(page).getByText(label, { exact: true }).boundingBox(),
+      ),
+    );
+    expect(client?.y).toBe(trade?.y);
+    const note = dialog(page).getByLabel('Note');
+    // The buttons are framed, and what is above them scrolls in this order.
+    const places = await Promise.all(
+      [newOwner(page), dialog(page).getByRole('alert'), note].map(
+        async (part) => (await part.boundingBox())!.y,
+      ),
+    );
+    expect(places).toEqual(places.toSorted((a, b) => a - b));
+    await page.keyboard.press('Tab');
+    await expect(note).toBeFocused();
+    await expectUncovered(page);
+  });
+
   test(`a dialog keeps its title and its buttons in view at ${size.width} x ${size.height}`, async ({
     apiAs,
     page,

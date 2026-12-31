@@ -36,6 +36,8 @@ interface Question {
   readonly title: string;
   /** On the button that does it. */
   readonly submit: string;
+  /** On that button while it is sent. */
+  readonly busy: string;
   /** What happens, and what cannot be undone. */
   readonly meaning: string;
 }
@@ -53,11 +55,10 @@ interface Asked {
 
 interface ActionTexts {
   /** On the button of the page. */
-  readonly name: string;
+  readonly name: (c: Case, user: User) => string;
   /** Beside that button: when to choose it and what follows, never as if it had happened. */
   readonly purpose: (c: Case, user: User) => string;
   readonly question: (c: Case, asked: Asked) => Question;
-  readonly busy: string;
   readonly note: NoteTexts | null;
   readonly isDestructive: boolean;
 }
@@ -98,10 +99,12 @@ function approvalMeaning(c: Case): string {
 }
 
 function settlementQuestion(c: Case, amount: string | null): Question {
+  const busy = 'Settling…';
   if (amount === null) {
     return {
       title: `Settle ${c.id}?`,
       submit: 'Settle',
+      busy,
       meaning: 'What you record as settled is final: nobody can change it afterwards.',
     };
   }
@@ -109,6 +112,7 @@ function settlementQuestion(c: Case, amount: string | null): Question {
     return {
       title: `Settle a part of ${c.id}?`,
       submit: `Settle ${formatMoney(amount, c.currency)}`,
+      busy,
       meaning: `You record that ${formatMoney(amount, c.currency)} of the trade with ${c.deskName} is settled. The case stays open until the rest is settled too. This is final: afterwards nobody can change it or cancel the case.`,
     };
   }
@@ -117,25 +121,41 @@ function settlementQuestion(c: Case, amount: string | null): Question {
     submit: isPartlySettled(c)
       ? `Settle ${leftWords(c)}, the rest`
       : `Settle the case: ${leftWords(c)}`,
+    busy,
     meaning: `You record that ${isPartlySettled(c) ? 'all that is left' : `the whole trade with ${c.deskName}`}, ${leftWords(c)}, is settled. This is final: afterwards nobody can change or cancel the case.`,
+  };
+}
+
+function handoverQuestion(
+  { id }: Case,
+  user: User,
+  receiver: TeamMember | null,
+): Omit<Question, 'meaning'> {
+  if (receiver?.id === user.id) {
+    return { title: `Take over ${id}?`, submit: 'Take the case over', busy: 'Taking over…' };
+  }
+  return {
+    title: `Hand over ${id}?`,
+    submit: receiver ? `Hand over to ${receiver.name}` : 'Hand the case over',
+    busy: 'Handing over…',
   };
 }
 
 export const actionTexts: Record<CaseAction, ActionTexts> = {
   approve: {
-    name: 'Approve',
+    name: () => 'Approve',
     purpose: approvalPurpose,
     question: (c) => ({
       title: `Approve ${c.id}?`,
       submit: 'Approve the case',
+      busy: 'Approving…',
       meaning: approvalMeaning(c),
     }),
-    busy: 'Approving…',
     note: null,
     isDestructive: false,
   },
   reject: {
-    name: 'Reject',
+    name: () => 'Reject',
     purpose: (c, user) => {
       const overruled = overruledWords(c, user);
       const end = overruled ? `${overruled} This is final.` : 'It ends the case for good.';
@@ -144,26 +164,26 @@ export const actionTexts: Record<CaseAction, ActionTexts> = {
     question: (c, { user }) => ({
       title: `Reject ${c.id}?`,
       submit: 'Reject the case',
+      busy: 'Rejecting…',
       meaning:
         `${overruledWords(c, user) ?? ''} The trade does not go ahead. This is final: to try again, somebody has to create a new request.`.trim(),
     }),
-    busy: 'Rejecting…',
     note: {
       label: 'Reason',
-      hint: ({ owner }) => `${owner.name} and the team read it in the history.`,
+      hint: ({ owner }) =>
+        `${owner.name}, your team and the administrators can read it in the history.`,
       missing: 'Enter the reason, so that the team knows why.',
       isLong: true,
     },
     isDestructive: true,
   },
   settle: {
-    name: 'Settle',
+    name: () => 'Settle',
     purpose: (c) => {
       const what = isPartlySettled(c) ? `the rest, ${leftWords(c)},` : 'the trade';
       return `Choose this when the desk has settled all or a part of ${what} and you have its reference. This only records it: no money is moved here.`;
     },
     question: (c, { amount }) => settlementQuestion(c, amount),
-    busy: 'Settling…',
     note: {
       label: 'Reference of the settlement',
       hint: () => 'The number or text by which the settlement can be found.',
@@ -173,39 +193,37 @@ export const actionTexts: Record<CaseAction, ActionTexts> = {
     isDestructive: false,
   },
   cancel: {
-    name: 'Cancel the case',
+    name: () => 'Cancel the case',
     purpose: () => 'Choose this if the trade is no longer wanted. It ends the case for good.',
     question: ({ id }) => ({
       title: `Cancel ${id}?`,
       submit: 'Cancel the case',
+      busy: 'Cancelling…',
       meaning:
         'The trade does not go ahead. This is final: to try again, somebody has to create a new request.',
     }),
-    busy: 'Cancelling…',
     note: {
       label: 'Reason (optional)',
-      hint: () => 'The team reads it in the history.',
+      hint: () => 'Your team and the administrators can read it in the history.',
       missing: null,
       isLong: true,
     },
     isDestructive: true,
   },
   handover: {
-    name: 'Hand over',
+    name: (c, user) => (mayTakeOver(user, c) ? 'Hand over or take over' : 'Hand over'),
     purpose: (c, user) => {
       const who = c.owner.id === user.id ? 'you are' : `${c.owner.name} is`;
       const self = mayTakeOver(user, c) ? ' You can also take it over yourself.' : '';
       return `Choose this when somebody else should look after the case, for example while ${who} away.${self}`;
     },
     question: (c, { user, receiver, team }) => ({
-      title: `Hand over ${c.id}?`,
-      submit: receiver?.id === user.id ? 'Take the case over' : 'Hand the case over',
+      ...handoverQuestion(c, user, receiver),
       meaning: handoverMeaning(c, user, team),
     }),
-    busy: 'Handing over…',
     note: {
       label: 'Note (optional)',
-      hint: () => 'The team reads it in the history.',
+      hint: () => 'Your team and the administrators can read it in the history.',
       missing: null,
       isLong: true,
     },
@@ -213,18 +231,27 @@ export const actionTexts: Record<CaseAction, ActionTexts> = {
   },
 };
 
-/** What an action makes of the case: `approved`. */
-export const doneWords: Record<CaseAction, string> = {
+/** An action by its name to the person: taking a case over is a handover to oneself. */
+export type Deed = CaseAction | 'takeover';
+
+export function deedOf(action: CaseAction, receiver: TeamMember | null, user: User): Deed {
+  return action === 'handover' && receiver?.id === user.id ? 'takeover' : action;
+}
+
+/** What it makes of the case: `approved`. */
+export const doneWords: Record<Deed, string> = {
   approve: 'approved',
   reject: 'rejected',
   settle: 'settled',
   cancel: 'cancelled',
   handover: 'handed over',
+  takeover: 'taken over',
 };
 
 /** As in `You did not … the case` and `You can still … it`: `hand the case over`. */
-export function doWords(action: CaseAction, what: 'the case' | 'it'): string {
-  return action === 'handover' ? `hand ${what} over` : `${action} ${what}`;
+export function doWords(deed: Deed, what: 'the case' | 'it'): string {
+  if (deed === 'handover') return `hand ${what} over`;
+  return deed === 'takeover' ? `take ${what} over` : `${deed} ${what}`;
 }
 
 const MAX_LENGTH = 500;
@@ -268,6 +295,8 @@ export interface ActionDialogProps {
   /** Who was chosen to receive the case. */
   receiver: TeamMember | null;
   onReceiver: (receiver: TeamMember | null) => void;
+  /** Whom the last try was for, which `failure` and `blocked` speak of. */
+  tried: TeamMember | null;
   text: string;
   onText: (text: string) => void;
   isSending: boolean;
@@ -283,7 +312,8 @@ export interface ActionDialogProps {
 /** Asks before an action, with the facts it is about. It stays open until the action has counted. */
 export function ActionDialog(props: ActionDialogProps) {
   const { action, c, user, news, amount, onAmount, onReceiver, text, onText, isSending } = props;
-  const { failure, blocked, isOutdated, onSend, onClose } = props;
+  const { tried, failure, blocked, isOutdated, onSend, onClose } = props;
+  const triedDeed = deedOf(action, tried, user);
   const texts = actionTexts[action];
   const [isChecked, setIsChecked] = useState(false);
   /** What the dialog asks about, while the person is still writing another amount. */
@@ -339,7 +369,8 @@ export function ActionDialog(props: ActionDialogProps) {
       onClose={onClose}
       actions={
         <>
-          <Button kind="secondary" busy={isSending} onClick={onClose}>
+          {/* A long name on the other button must not squeeze this one. */}
+          <Button kind="secondary" busy={isSending} onClick={onClose} className="shrink-0">
             Go back
           </Button>
           {!isImpossible && (
@@ -348,7 +379,8 @@ export function ActionDialog(props: ActionDialogProps) {
               form={formId}
               kind={texts.isDestructive ? 'danger' : 'primary'}
               busy={isSending}
-              busyText={texts.busy}
+              busyText={question.busy}
+              className="py-2" // a long name takes several lines
             >
               {question.submit}
             </Button>
@@ -407,7 +439,7 @@ export function ActionDialog(props: ActionDialogProps) {
       </form>
       {blocked && (
         <BroughtIntoView>
-          <NotSent action={action} blocked={blocked} />
+          <NotSent deed={triedDeed} blocked={blocked} />
         </BroughtIntoView>
       )}
       {failure !== null && !blocked && (
@@ -415,7 +447,7 @@ export function ActionDialog(props: ActionDialogProps) {
           {action === 'settle' ? (
             <SettlementRefusal c={c} failure={failure} isOutdated={isOutdated} />
           ) : (
-            <ActionFailure action={action} c={c} failure={failure} isOutdated={isOutdated} />
+            <ActionFailure deed={triedDeed} c={c} failure={failure} isOutdated={isOutdated} />
           )}
         </BroughtIntoView>
       )}
@@ -485,12 +517,12 @@ function News({ c, user, news }: Pick<ActionDialogProps, 'c' | 'user' | 'news'>)
   );
 }
 
-function NotSent({ action, blocked }: { action: CaseAction; blocked: Blocked }) {
-  if (action === 'handover') {
+function NotSent({ deed, blocked }: { deed: Deed; blocked: Blocked }) {
+  if (deed === 'handover' || deed === 'takeover') {
     return (
       <Notice kind="warning" title="Nothing was sent again">
         {blocked.why === 'changed'
-          ? 'Your first try is not in the case so far, but the case has changed since you looked at it. Check above what happened, and hand it over again if it is still right.'
+          ? `Your first try is not in the case so far, but the case has changed since you looked at it. Check above what happened, and ${doWords(deed, 'it')} if it is still right.`
           : `Your first try may have counted, so the case has to be loaded before anything is sent again, and it could not be loaded. ${failureWords(blocked.error)}`}
       </Notice>
     );
@@ -544,7 +576,7 @@ function DialogFacts({ action, c }: { action: CaseAction; c: Case }) {
     { label: 'Owner', value: c.owner.name },
     { label: 'Created by', value: c.createdBy.name },
   ];
-  return (
+  const facts = (
     <Facts
       items={[
         { label: 'Trade', value: tradeWords(c) },
@@ -557,6 +589,13 @@ function DialogFacts({ action, c }: { action: CaseAction; c: Case }) {
           : []),
       ]}
     />
+  );
+  if (action !== 'handover') return facts;
+  // Two columns also on a phone, so that a warning does not push the note out of view.
+  return (
+    <div className="max-sm:[&>dl]:grid-cols-2 max-sm:[&>dl]:gap-x-4 max-sm:[&>dl]:gap-y-2">
+      {facts}
+    </div>
   );
 }
 
@@ -587,17 +626,18 @@ function NoteField({ texts, hint, error, text, onText, isSending }: NoteFieldPro
 }
 
 function ActionFailure({
-  action,
+  deed,
   c,
   failure,
   isOutdated,
-}: Pick<ActionDialogProps, 'action' | 'c' | 'failure' | 'isOutdated'>) {
+}: Pick<ActionDialogProps, 'c' | 'failure' | 'isOutdated'> & { deed: Deed }) {
+  const isHandover = deed === 'handover' || deed === 'takeover';
   const reasons = useReasonWords(c, failure);
-  const done = doneWords[action];
+  const done = doneWords[deed];
   if (!isRefusal(failure)) {
     return (
       <Notice kind="danger" title={`The case may have been ${done}, or not`}>
-        {action === 'handover'
+        {isHandover
           ? // Whoever has received the case may have handed it on, and a second handover would take it back.
             `${failureWords(failure)} Before it is sent again, the case is loaded to see whether it has counted.`
           : `${failureWords(failure)} Sending it again is safe: it counts only once.`}
@@ -616,9 +656,9 @@ function ActionFailure({
         </ul>
       )}
       <p className="mt-2">
-        {action === 'handover' && isOutdated
+        {isHandover && isOutdated
           ? 'The case could not be loaded again, so what you see may be out of date.'
-          : action === 'approve'
+          : deed === 'approve'
             ? `The case is still waiting for approval. ${nextStepWords(failure)}`
             : `The case is still “${statusWords[c.status]}”.`}
       </p>

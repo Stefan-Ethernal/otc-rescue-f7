@@ -9,6 +9,15 @@ import {
 } from '../../lib/case-progress';
 import { teamName } from '../../lib/words';
 
+const eitherOf = new Intl.ListFormat('en-GB', { type: 'disjunction' });
+
+/** `Nadia Berg or Nora Lind`. */
+export const eitherWords = (names: readonly string[]): string => eitherOf.format(names);
+
+/** Whether something can still be done with the case. */
+export const isOpen = ({ status }: Case): boolean =>
+  status === 'PENDING' || status === 'APPROVED' || status === 'PARTIALLY_SETTLED';
+
 export type CaseAction = 'approve' | 'reject' | 'settle' | 'cancel' | 'handover';
 
 /** What the API would let this person do now. The API decides; this only leaves out the impossible. */
@@ -40,30 +49,29 @@ export function whyNot(user: User, c: Case): string | null {
   const team = `team ${teamName(c.teamId)}`;
   if (c.status === 'PARTIALLY_SETTLED') {
     if (user.role === 'ADMIN') {
-      return `As an administrator you can only look. A trader or an approver of ${team} settles the rest.`;
+      return `As an administrator you can only look. A trader or an approver of ${team} settles the rest. ${onlyOwner(c)} can hand it over.`;
     }
     const settled = 'A part is settled, so nobody can cancel this case any more.';
     return mayDispose(user, c) ? settled : `${settled} ${onlyOwner(c)} can hand it over.`;
   }
-  const isOpen = c.status === 'PENDING' || c.status === 'APPROVED';
-  if (!isOpen) return null;
+  if (!isOpen(c)) return null;
   if (user.role === 'ADMIN') {
-    return c.status === 'PENDING'
-      ? `As an administrator you can only look. ${whoDecides(user, c)}`
-      : `As an administrator you can only look. A trader or an approver of ${team} settles this case.`;
+    const who =
+      c.status === 'PENDING'
+        ? `${whoDecides(user, c)}${ownersOut(user, c)}`
+        : `A trader or an approver of ${team} settles this case.`;
+    return `As an administrator you can only look. ${who} ${onlyOwner(c)} can cancel it or hand it over.`;
   }
   const sentences: string[] = [];
   if (c.status === 'PENDING' && hasApproved(user, c)) {
     sentences.push(
-      `You have approved this case. Another approver of ${team} has to approve it too.`,
-      // Without a name: the API does not say whether an owner could approve otherwise.
-      'Nobody who owns a case or has owned it can approve it.',
+      `You have approved this case. Another approver of ${team} has to approve it too.${ownersOut(user, c)}`,
       'If the team has no other approver, the case waits until it has one.',
       urgentWords(user),
     );
   } else if (c.status === 'PENDING' && !waitsFor(user, c)) {
     sentences.push(
-      whoDecides(user, c),
+      `${whoDecides(user, c)}${ownersOut(user, c)}`,
       approvalsMissing(c) > 1
         ? urgentWords(user)
         : 'No message is sent, so tell an approver if it is urgent.',
@@ -76,6 +84,17 @@ export function whyNot(user: User, c: Case): string | null {
 }
 
 const onlyOwner = ({ owner }: Case) => `Only ${owner.name}, who owns it, or an approver`;
+
+/**
+ * Whom not to ask for the approval, as a further sentence. It names every owner but the reader and
+ * holds for traders too, because the case does not tell who of them is an approver.
+ */
+function ownersOut(user: User, c: Case): string {
+  const others = new Map([...c.previousOwners, c.owner].map(({ id, name }) => [id, name]));
+  others.delete(user.id);
+  if (others.size === 0) return '';
+  return ` Nobody who owns or has owned it can approve or reject it, so not ${eitherWords([...others.values()])}.`;
+}
 
 /** For somebody who can neither approve nor reject the pending case, and has not approved it. */
 function whoDecides(user: User, c: Case): string {

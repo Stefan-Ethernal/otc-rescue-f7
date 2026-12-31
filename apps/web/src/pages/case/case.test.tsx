@@ -132,6 +132,9 @@ const PATH = '/api/cases/case-0001';
 const answerCase = (c: Case) => http.get(PATH, () => HttpResponse.json(c));
 const noCase = () => http.get(PATH, () => refusal(500, 'INTERNAL_ERROR', 'It broke.'));
 
+/** For an approver who may also take the case over. */
+const TAKE = 'Hand over or take over';
+
 const team: TeamMember[] = [nadia, niels, noah, nora].map(({ id, name, role }) => ({
   id,
   name,
@@ -333,7 +336,7 @@ describe('only possible actions are offered', () => {
       main()
         .getAllByRole('button')
         .map(({ textContent }) => textContent),
-    ).toEqual(['Approve', 'Reject', 'Cancel the case', 'Hand over']);
+    ).toEqual(['Approve', 'Reject', 'Cancel the case', TAKE]);
   });
 
   it('to a trader of the team: who has to act instead', async () => {
@@ -348,7 +351,7 @@ describe('only possible actions are offered', () => {
       main()
         .getAllByRole('button')
         .map(({ textContent }) => textContent),
-    ).toEqual(['Settle', 'Hand over']);
+    ).toEqual(['Settle', TAKE]);
     expect(main().getByText(/nobody can cancel this case any more/)).toBeVisible();
     expect(main().queryByText(/only be settled further/)).not.toBeInTheDocument();
   });
@@ -1900,7 +1903,9 @@ const optionNames = () =>
     .map(({ textContent }) => textContent);
 const offersPerson = (name: string) => inDialog().findByRole('option', { name });
 const pressHandOver = () =>
-  userEvent.click(inDialog().getByRole('button', { name: 'Hand the case over' }));
+  userEvent.click(
+    inDialog().getByRole('button', { name: /^(Hand (the case over|over to)|Take the case over)/ }),
+  );
 const buttonNames = () =>
   main()
     .queryAllByRole('button')
@@ -1908,7 +1913,7 @@ const buttonNames = () =>
 
 /** Opens the dialog and chooses, as `Niels Aro (Trader)`. */
 async function chooseReceiver(option: string, note = ''): Promise<void> {
-  await userEvent.click(button('Hand over'));
+  await userEvent.click(main().getByRole('button', { name: /^Hand over/ }));
   await offersPerson(option);
   await userEvent.selectOptions(newOwner(), option);
   if (note) await paste(/^Note/, note);
@@ -1983,7 +1988,12 @@ describe('the dialog offers only who can receive the case', () => {
   });
 
   it.each<[string, User, Case, string]>([
-    ['their owner, a trader', nora, large, 'can cancel it or hand it over. You no longer can.'],
+    [
+      'their owner, a trader',
+      nora,
+      large,
+      'can cancel it or hand it over. You no longer can. You cannot take it back yourself: only the new owner or an approver can hand it back.',
+    ],
     ['an approver, of a trader', noah, large, 'hand it over. Nora Lind no longer can.'],
     [
       'an approver, of their own',
@@ -2005,7 +2015,7 @@ describe('the dialog offers only who can receive the case', () => {
     ],
   ])('says what changes, to %s', async (_name, person, c, words) => {
     await open(person, c);
-    await userEvent.click(button('Hand over'));
+    await userEvent.click(main().getByRole('button', { name: /^Hand over/ }));
     await waitFor(() => expect(dialog()).toHaveTextContent(words));
   });
 
@@ -2076,7 +2086,7 @@ describe('giving a case to an approver has a price', () => {
     await open(nora, caseOf(nora));
     await chooseReceiver(NOAH);
     expect(inDialog().getByRole('alert')).toHaveTextContent(
-      'Noah Vance can then never approve or reject this case. If your team has too few other approvers, the case waits until it has them.',
+      'Noah Vance can then never approve or reject this case. After this, only Nadia Berg can approve or reject it.',
     );
     await userEvent.selectOptions(newOwner(), NIELS);
     expect(dialog()).not.toHaveTextContent(never);
@@ -2091,8 +2101,92 @@ describe('giving a case to an approver has a price', () => {
     await open(nadia, caseOf(nora));
     await chooseReceiver('You (Approver)');
     expect(inDialog().getByRole('alert')).toHaveTextContent(
-      'You can then never approve or reject this case.',
+      'You can then never approve or reject this case. After this, only Noah Vance can approve or reject it.',
     );
+    expect(inDialog().getByRole('alert')).toHaveTextContent(
+      'You can already cancel it or hand it over without owning it, because you are an approver.',
+    );
+    cleanup();
+
+    await open(nadia, caseOf(nora, event('APPROVED', noah)));
+    await chooseReceiver('You (Approver)');
+    expect(dialog()).not.toHaveTextContent('You can already cancel it');
+  });
+
+  const olga: TeamMember = { id: 'user-olga', name: 'Olga Reyes', role: 'APPROVER' };
+  const pat: TeamMember = { id: 'user-pat', name: 'Pat Sorel', role: 'APPROVER' };
+  it.each<[string, User, Case, TeamMember[], string, string]>([
+    [
+      'two are left for one approval',
+      nora,
+      caseOf(nora),
+      [...team, olga],
+      NOAH,
+      'After this, Nadia Berg or Olga Reyes can approve or reject it.',
+    ],
+    [
+      'the reader is left',
+      nadia,
+      caseOf(nora),
+      team,
+      NOAH,
+      'After this, only you can approve or reject it.',
+    ],
+    [
+      'nobody is left',
+      nora,
+      caseOf(nora, handover(nora, nadia, null, 10), handover(nadia, nora)),
+      team,
+      NOAH,
+      'After this, nobody else in your team can approve or reject it. Your team then has too few approvers for this case. It waits until the team has another one.',
+    ],
+    [
+      'one is left for two approvals',
+      nora,
+      caseWith(twoMillion),
+      team,
+      NOAH,
+      'After this, only Nadia Berg can approve or reject it. Your team then has too few approvers for this case. It waits until the team has another one.',
+    ],
+    [
+      'nobody is left for two approvals',
+      nora,
+      caseWith(twoMillion),
+      team.filter(({ id }) => id !== nadia.id),
+      NOAH,
+      'After this, nobody else in your team can approve or reject it. Your team then has too few approvers for this case. It waits until the team has two more.',
+    ],
+    [
+      'two are left for two approvals',
+      nora,
+      caseWith(twoMillion),
+      [...team, olga],
+      NOAH,
+      'After this, Nadia Berg or Olga Reyes can approve or reject it. Both have to approve it.',
+    ],
+    [
+      'three are left for two approvals',
+      nora,
+      caseWith(twoMillion),
+      [...team, olga, pat],
+      NOAH,
+      'After this, Nadia Berg, Olga Reyes or Pat Sorel can approve or reject it. Two of them have to approve it.',
+    ],
+    [
+      'the first approval is there',
+      nora,
+      caseWith(twoMillion, approvedBy(nadia)),
+      [...team, olga],
+      NOAH,
+      'After this, only Olga Reyes can approve it.',
+    ],
+  ])('and names who can still decide: %s', async (_name, person, c, members, option, words) => {
+    await open(person, c);
+    server.use(answerTeam(members));
+    await chooseReceiver(option);
+    const alert = inDialog().getByRole('alert');
+    expect(alert).toHaveTextContent(words);
+    expect(alert.textContent.includes('too few')).toBe(words.includes('too few'));
   });
 
   it.each<[string, User, string, string]>([
@@ -2176,6 +2270,18 @@ describe('without the team nobody can be chosen', () => {
     await userEvent.click(inDialog().getByRole('button', { name: 'Try again' }));
     expect(await offersPerson(NIELS)).toBeInTheDocument();
     expect(inDialog().queryByText('Your team could not be loaded')).not.toBeInTheDocument();
+    expect(newOwner()).toHaveFocus();
+  });
+
+  it('nor when the second try finds nobody, which takes the focus', async () => {
+    await open(nora, caseOf(nora));
+    server.use(http.get('/api/team', () => refusal(500, 'INTERNAL_ERROR', 'It broke.')));
+    await userEvent.click(button('Hand over'));
+    await inDialog().findByText('Your team could not be loaded');
+    server.use(answerTeam(team.filter(({ id }) => id === nora.id)));
+    await userEvent.click(inDialog().getByRole('button', { name: 'Try again' }));
+    const title = await inDialog().findByText('Nobody can take this case over now');
+    expect(title.closest('[role=alert]')).toHaveFocus();
   });
 
   it.each<[string, TeamMember[], Case, string]>([
@@ -2314,7 +2420,179 @@ describe('a lost handover is looked up', () => {
     await userEvent.click(await loadButton());
     expect(await main().findByText('The case has not been handed over so far')).toBeVisible();
     expect(main().getByText(/still want to hand it over, do it once more/)).toBeVisible();
-    expect(button('Hand over')).toBeVisible();
+    expect(button(TAKE)).toBeVisible();
+  });
+});
+
+describe('a lost handover goes by who was sent, not by who is chosen now', () => {
+  const people: [string, User][] = [
+    ['the owner', nora],
+    ['an approver', nadia],
+  ];
+  const mayHaveCounted = () => inDialog().findByText('The case may have been handed over, or not');
+  const expectSentToNiels = async () => {
+    const title = await main().findByText('You handed the case over to Niels Aro');
+    expect(title.closest('[tabindex]')).toHaveTextContent('Niels Aro owns the case now.');
+    expect(main().queryByText(/You did not/)).not.toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  };
+
+  it.each(people)('loaded before the second press, for %s', async (_name, person) => {
+    await open(person, caseOf(nora));
+    const { posted } = actingApi('handover', caseOf(nora), () => HttpResponse.error());
+    server.use(noCase());
+    await chooseReceiver(NIELS);
+    await pressHandOver();
+    await mayHaveCounted();
+    await userEvent.selectOptions(newOwner(), NOAH);
+    server.use(answerCase(caseOf(nora, handover(person, niels))));
+    comeBack();
+    await expectSentToNiels();
+    expect(posted).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(people)('loaded by the second press, for %s', async (_name, person) => {
+    await open(person, caseOf(nora));
+    const { posted } = actingApi('handover', caseOf(nora), () => HttpResponse.error());
+    server.use(noCase());
+    await chooseReceiver(NIELS);
+    await pressHandOver();
+    await mayHaveCounted();
+    await userEvent.selectOptions(newOwner(), NOAH);
+    server.use(answerCase(caseOf(nora, handover(person, niels))));
+    await pressHandOver();
+    await expectSentToNiels();
+    expect(posted).toHaveBeenCalledTimes(1);
+  });
+
+  it('the first arrives before the second, which is refused', async () => {
+    await open(nora, caseOf(nora));
+    const { state, posted } = actingApi('handover', caseOf(nora), () => {
+      if (posted.mock.calls.length === 1) return HttpResponse.error();
+      state.c = caseOf(nora, handover(nora, niels));
+      return refusal(403, 'FORBIDDEN', 'No.');
+    });
+    await chooseReceiver(NIELS);
+    await pressHandOver();
+    await mayHaveCounted();
+    await userEvent.selectOptions(newOwner(), NOAH);
+    await pressHandOver();
+    await expectSentToNiels();
+    expect(posted).toHaveBeenLastCalledWith({ userId: noah.id });
+  });
+
+  it('the first arrives after the second to somebody else', async () => {
+    await open(nadia, caseOf(nora));
+    const second = caseOf(nora, handover(nadia, noah));
+    const { state, posted } = actingApi('handover', caseOf(nora), () => {
+      if (posted.mock.calls.length === 1) return HttpResponse.error();
+      state.c = second;
+      return HttpResponse.json(second);
+    });
+    await chooseReceiver(NIELS);
+    await pressHandOver();
+    await mayHaveCounted();
+    await userEvent.selectOptions(newOwner(), NOAH);
+    await pressHandOver();
+    await main().findByText('You handed the case over to Noah Vance');
+    state.c = caseOf(nora, handover(nadia, noah), handover(nadia, niels, null, 12));
+    comeBack();
+    await expectSentToNiels();
+    expect(
+      main().getByText('You yourself handed it over to Noah Vance before that.'),
+    ).toBeVisible();
+  });
+
+  it('when it is left and not certain, it names who was sent', async () => {
+    await open(nadia, caseOf(nora));
+    actingApi('handover', caseOf(nora), () => HttpResponse.error());
+    server.use(noCase());
+    await chooseReceiver(NIELS);
+    await pressHandOver();
+    await mayHaveCounted();
+    await userEvent.selectOptions(newOwner(), NOAH);
+    await userEvent.click(inDialog().getByRole('button', { name: 'Go back' }));
+    const title = await main().findByText('It is not certain whether the case was handed over');
+    expect(title.closest('[role=alert]')).toHaveTextContent(
+      'You had sent it to Niels Aro, without a clear answer. You had chosen Noah Vance',
+    );
+  });
+
+  it('starting again looks first, also after another dialog', async () => {
+    await open(nadia, caseOf(nora));
+    const { state, posted } = actingApi('handover', caseOf(nora), () => HttpResponse.error());
+    await chooseReceiver(NIELS);
+    await pressHandOver();
+    await mayHaveCounted();
+    await userEvent.click(inDialog().getByRole('button', { name: 'Go back' }));
+    await main().findByText('The case has not been handed over so far');
+    await userEvent.click(button('Cancel the case'));
+    await userEvent.click(inDialog().getByRole('button', { name: 'Go back' }));
+
+    await chooseReceiver(NOAH);
+    server.use(noCase());
+    await pressHandOver();
+    expect(await inDialog().findByText('Nothing was sent again')).toBeVisible();
+    state.c = caseOf(nora, handover(nadia, niels));
+    server.use(answerWith(() => HttpResponse.json(state.c)));
+    await pressHandOver();
+    await expectSentToNiels();
+    expect(posted).toHaveBeenCalledTimes(1);
+  });
+});
+
+it('a dialog that went away does not come back by itself', async () => {
+  await open(nora, caseOf(nora));
+  await chooseReceiver(NOAH, 'On holiday');
+  server.use(answerCase(caseOf(nora, handover(nadia, niels))));
+  comeBack();
+  expect(await main().findByText('You did not hand the case over')).toBeVisible();
+  server.use(answerCase(caseOf(nora, handover(nadia, niels), handover(niels, nora, null, 12))));
+  comeBack();
+  const again = await main().findByText('You can still hand it over, if that is right now.');
+  expect(again.closest('[role=alert]')).toHaveTextContent(
+    'You had chosen Noah Vance, with the note On holiday',
+  );
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  expect(buttonNames()).toEqual(['Cancel the case', 'Hand over']);
+});
+
+describe('the notice about a handover says what followed', () => {
+  it.each<[string, Case, string, RegExp]>([
+    [
+      'cancelled by now',
+      caseWith(
+        twoMillion,
+        approvedBy(nadia),
+        { event: handover(nora, niels) },
+        { event: event('CANCELLED', niels, null, 12) },
+      ),
+      'By now the case is cancelled. The history shows what has happened since.',
+      /owns the case now|tell Niels|approval by/,
+    ],
+    [
+      'approved by now',
+      caseWith(
+        twoMillion,
+        approvedBy(nadia),
+        { event: handover(nora, niels) },
+        approvedBy(noah, 12),
+      ),
+      'Niels Aro owns the case now. The history shows what has happened since. No message is sent, so tell Niels Aro. The approvals by Nadia Berg and Noah Vance stay.',
+      /By now/,
+    ],
+  ])('%s', async (_name, after, words, never) => {
+    const before = caseWith(twoMillion, approvedBy(nadia));
+    await open(nora, before);
+    const { state } = actingApi('handover', before, () => {
+      state.c = after;
+      return HttpResponse.error();
+    });
+    await chooseReceiver(NIELS);
+    await pressHandOver();
+    const title = await main().findByText('You handed the case over to Niels Aro');
+    expect(title.parentElement).toHaveTextContent(words);
+    expect(title.parentElement).not.toHaveTextContent(never);
   });
 });
 
@@ -2401,7 +2679,7 @@ describe('an act on a case that changed hands is explained', () => {
           'You can still hand it over, if that is right now.',
         ],
         kept: ['Noah Vance', 'What I typed'],
-        left: ['Approve', 'Reject', 'Cancel the case', 'Hand over'],
+        left: ['Approve', 'Reject', 'Cancel the case', TAKE],
       },
     ],
   ];
@@ -2442,7 +2720,9 @@ describe('an act on a case that changed hands is explained', () => {
 
     server.use(answerCase(meeting.after));
     await userEvent.click(await loadButton());
-    expect(await main().findByText(meeting.words[0]!)).toBeVisible();
+    const after = await main().findByText(meeting.words[0]!);
+    expect(after).toBeVisible();
+    expect(after.closest('[role=alert]')).toHaveFocus();
     expect(buttonNames()).toEqual(meeting.left);
   });
 
@@ -2498,7 +2778,7 @@ describe('the words follow the owner', () => {
 
   it('beside the buttons and in the dialogs', async () => {
     await open(nadia, caseOf(nora, given));
-    expect(button('Hand over').parentElement).toHaveTextContent('while Niels Aro is away');
+    expect(button(TAKE).parentElement).toHaveTextContent('while Niels Aro is away');
     await userEvent.click(button('Approve'));
     expect(dialog()).toHaveTextContent(
       'another approver or Niels Aro, who owns it, can still cancel',
@@ -2507,7 +2787,9 @@ describe('the words follow the owner', () => {
     expect(inDialog().getByText('Created by').parentElement).toHaveTextContent('Nora Lind');
     await userEvent.click(inDialog().getByRole('button', { name: 'Go back' }));
     await userEvent.click(button('Reject'));
-    expect(dialog()).toHaveTextContent('Niels Aro and the team read it in the history.');
+    expect(dialog()).toHaveTextContent(
+      'Niels Aro, your team and the administrators can read it in the history.',
+    );
   });
 
   it('after a rejection', async () => {
@@ -2544,8 +2826,106 @@ describe('the words follow the owner', () => {
     expect(title.parentElement).toHaveTextContent(
       'Nora Lind handed it over to Niels Aro before that.',
     );
-    expect(title.parentElement).toHaveTextContent('Noah Vance owns the case now.');
+    expect(title.parentElement).toHaveTextContent(
+      'Noah Vance owns the case now. No message is sent, so tell Noah Vance and Niels Aro.',
+    );
   });
+});
+
+describe('taking a case over is called so', () => {
+  it('from the button to its progress', async () => {
+    await open(nadia, caseOf(nora));
+    let release: () => void = () => undefined;
+    const released = new Promise<void>((resolve) => (release = resolve));
+    const after = caseOf(nora, handover(nadia, nadia));
+    actingApi('handover', caseOf(nora), async () => {
+      await released;
+      return HttpResponse.json(after);
+    });
+    await userEvent.click(button(TAKE));
+    expect(inDialog().getByRole('heading', { name: 'Hand over case-0001?' })).toBeVisible();
+    expect(inDialog().getByRole('button', { name: 'Hand the case over' })).toBeVisible();
+    await offersPerson(NIELS);
+    await userEvent.selectOptions(newOwner(), NIELS);
+    expect(inDialog().getByRole('button', { name: 'Hand over to Niels Aro' })).toBeVisible();
+    await userEvent.selectOptions(newOwner(), 'You (Approver)');
+    expect(inDialog().getByRole('heading', { name: 'Take over case-0001?' })).toBeVisible();
+    await pressHandOver();
+    expect(inDialog().getByRole('button', { name: 'Taking over…' })).toBeVisible();
+    release();
+    expect(await main().findByText('You took the case over')).toBeVisible();
+  });
+
+  it('after a lost answer, also when somebody else is chosen since', async () => {
+    await open(nadia, caseOf(nora));
+    actingApi('handover', caseOf(nora), () => HttpResponse.error());
+    await chooseReceiver('You (Approver)');
+    await pressHandOver();
+    await userEvent.selectOptions(newOwner(), NIELS);
+    expect(await inDialog().findByText('The case may have been taken over, or not')).toBeVisible();
+    await userEvent.selectOptions(newOwner(), 'You (Approver)');
+    await userEvent.click(inDialog().getByRole('button', { name: 'Go back' }));
+    const title = await main().findByText('The case has not been taken over so far');
+    expect(title.closest('[role=alert]')).toHaveTextContent(
+      /If you still want to take it over, do it once more\.\s*You had chosen yourself/,
+    );
+  });
+
+  it('after a refusal', async () => {
+    await open(nadia, caseOf(nora));
+    const { state } = actingApi('handover', caseOf(nora), () => {
+      state.c = caseOf(nora, handover(nora, niels));
+      return refusal(409, 'INVALID_STATE', 'No.');
+    });
+    await chooseReceiver('You (Approver)');
+    await pressHandOver();
+    const title = await main().findByText('You did not take the case over');
+    expect(title.closest('[role=alert]')).toHaveTextContent('You can still take it over');
+  });
+});
+
+describe('the top card says whose case it is', () => {
+  const top = () => main().getByText(/^Owner: /).parentElement;
+
+  it.each<[string, User, Case, string]>([
+    ['without a handover', niels, caseOf(nora), 'Owner: Nora Lind'],
+    ['to its owner', nora, caseOf(nora), 'Owner: you'],
+    [
+      'with the note, to the new owner',
+      niels,
+      caseOf(nora, handover(nora, niels, 'Call the client')),
+      'Owner: youNora Lind handed it over.Note: Call the client',
+    ],
+    [
+      'to an administrator, with the last of two handovers',
+      adam,
+      caseOf(nora, handover(nora, niels, 'Old', 10), handover(nadia, nadia)),
+      'Owner: Nadia BergNadia Berg took it over from Niels Aro.',
+    ],
+    [
+      'to whoever took it over',
+      nadia,
+      caseOf(nora, handover(nadia, nadia)),
+      'Owner: youYou took it over from Nora Lind.',
+    ],
+    [
+      'and only that once it is final',
+      nora,
+      caseOf(nora, handover(nora, niels, 'Old', 10), event('CANCELLED', niels, null, 12)),
+      'Owner: Niels Aro',
+    ],
+  ])('%s', async (_name, person, c, words) => {
+    await open(person, c);
+    expect(top()?.textContent).toBe(words);
+  });
+});
+
+it.each<[string, User, string]>([
+  ['a trader', nora, 'Next: an approver of team North decides, but not Nadia Berg'],
+  ['the owner', nadia, 'Next: another approver of team North decides'],
+])('an approver who took the case over does not decide: %s', async (_name, person, headline) => {
+  await open(person, caseOf(nora, handover(nadia, nadia)));
+  expect(main().getByRole('heading', { name: headline })).toBeVisible();
 });
 
 describe('an approval from before a handover still counts', () => {
@@ -2566,7 +2946,9 @@ describe('an approval from before a handover still counts', () => {
   it('for the one who gave it', async () => {
     await open(nadia, after);
     expect(buttonNames()).toEqual(['Reject', 'Cancel the case', 'Hand over']);
-    expect(main().getByText(/Nobody who owns a case or has owned it can approve it/)).toBeVisible();
+    expect(
+      main().getByText(/Nobody who owns or has owned it can approve or reject it/),
+    ).toBeVisible();
     expect(button('Hand over').parentElement).not.toHaveTextContent('take it over yourself');
   });
 

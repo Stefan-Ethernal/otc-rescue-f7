@@ -165,6 +165,8 @@ test.describe('everybody sees what the product gives them', () => {
 
   const CANCEL = 'Cancel the case';
   const HAND_OVER = 'Hand over';
+  /** The same action for an approver who may also take the case. */
+  const OR_TAKE_OVER = 'Hand over or take over';
   const FINISHED = { settled: [], rejected: [], cancelled: [] } as const;
   /** For each person and creator, what `spec/product.md` allows in each state that can occur. */
   const ALLOWED: Record<string, Record<string, Partial<Record<StateName, readonly string[]>>>> = {
@@ -196,12 +198,12 @@ test.describe('everybody sees what the product gives them', () => {
         ...FINISHED,
       },
       'user-nora': {
-        [PENDING]: ['Approve', 'Reject', CANCEL, HAND_OVER],
-        [PENDING_FOR_TWO]: ['Approve', 'Reject', CANCEL, HAND_OVER],
+        [PENDING]: ['Approve', 'Reject', CANCEL, OR_TAKE_OVER],
+        [PENDING_FOR_TWO]: ['Approve', 'Reject', CANCEL, OR_TAKE_OVER],
         [APPROVED_BY_NADIA]: ['Reject', CANCEL, HAND_OVER],
-        [APPROVED_BY_NOAH]: ['Approve', 'Reject', CANCEL, HAND_OVER],
-        [APPROVED]: ['Settle', CANCEL, HAND_OVER],
-        [PARTLY_SETTLED]: ['Settle', HAND_OVER],
+        [APPROVED_BY_NOAH]: ['Approve', 'Reject', CANCEL, OR_TAKE_OVER],
+        [APPROVED]: ['Settle', CANCEL, OR_TAKE_OVER],
+        [PARTLY_SETTLED]: ['Settle', OR_TAKE_OVER],
         ...FINISHED,
       },
     },
@@ -254,7 +256,8 @@ test.describe('everybody sees what the product gives them', () => {
           await page.goto(`/cases/${await newCase(creatorId, state)}`);
           await expect(page.getByRole('list', { name: 'History' }), where).toBeVisible();
           const offered = await main(page).getByRole('button').allInnerTexts();
-          expect(accepted.toSorted(), `accepted: ${where}`).toEqual(allowed.toSorted());
+          const wanted = allowed.map((action) => (action === OR_TAKE_OVER ? HAND_OVER : action));
+          expect(accepted.toSorted(), `accepted: ${where}`).toEqual(wanted.toSorted());
           expect(offered.toSorted(), `offered: ${where}`).toEqual(allowed.toSorted());
         }
       }

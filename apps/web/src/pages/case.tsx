@@ -1,4 +1,4 @@
-import type { Case, CaseEventType, HandoverRequest, Person, TeamMember, User } from '@otc/contract';
+import type { Case, CaseEventType, HandoverRequest, TeamMember, User } from '@otc/contract';
 import { useQuery, useQueryClient, type UseQueryResult } from '@tanstack/react-query';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate, useParams } from 'react-router';
@@ -18,7 +18,7 @@ import { pendingCasesKey, usePendingCases, useReloadOnFocus } from '../lib/queri
 import { HOME } from '../lib/return-to';
 import { useSession } from '../lib/session';
 import { caseShape } from '../lib/shapes';
-import { failureWords, teamName } from '../lib/words';
+import { failureWords, statusWords, teamName } from '../lib/words';
 import { Button, ButtonLink } from '../ui/button';
 import { Notice } from '../ui/notice';
 import { Page, Section } from '../ui/page';
@@ -28,11 +28,12 @@ import {
   ActionDialog,
   actionTexts,
   type Blocked,
+  deedOf,
   doneWords,
   doWords,
   leftWords,
 } from './case/action-dialog';
-import { allowedActions, type CaseAction, whyNot } from './case/allowed-actions';
+import { allowedActions, type CaseAction, isOpen, whyNot } from './case/allowed-actions';
 import { CaseFacts, tradeWords, useCountingWords } from './case/case-facts';
 import {
   CaseHistory,
@@ -152,20 +153,12 @@ interface CaseViewProps {
 
 function CaseView({ c, user, query, isNew }: CaseViewProps) {
   const { attempt, isUnresolved, start, change, send, leave } = useAttempt(c, user, query);
-  const possible = allowedActions(user, c);
   // What was sent last may have counted, so nothing is offered before the case has been loaded.
-  const actions = isUnresolved ? [] : possible;
+  const actions = isUnresolved ? [] : allowedActions(user, c);
   const reason = isUnresolved
     ? 'Load the case again first. Then you see here what you can do.'
     : whyNot(user, c);
-  const isAsking =
-    attempt !== null &&
-    (attempt.phase === 'sending' ||
-      // When the case has moved on under the dialog, the page says what happened instead.
-      (attempt.phase === 'open' &&
-        possible.includes(attempt.action) &&
-        // An approver may hand a case over again and again, so only the history says that it is done.
-        (attempt.failure === null || indexOfOwn(attempt, c, user) < 0)));
+  const isAsking = attempt !== null && attempt.phase !== 'closed';
   const hasOutcome = attempt !== null && !isAsking;
   const isUncertain =
     hasOutcome &&
@@ -233,7 +226,8 @@ interface AttemptDialogProps {
 }
 
 function AttemptDialog({ attempt, c, user, isOutdated, onChange, ...on }: AttemptDialogProps) {
-  const { action, seen, amount, receiver, text, phase, posted, sentOn, failure, blocked } = attempt;
+  const { action, seen, amount, receiver, tried, text, phase, posted, sentOn } = attempt;
+  const { failure, blocked } = attempt;
   const isSending = phase === 'sending';
   // What is on its way may show in the case before its answer comes; it is no news.
   const shown = posted?.on ?? (isSending && action === 'handover' && sentOn ? sentOn : c);
@@ -247,6 +241,7 @@ function AttemptDialog({ attempt, c, user, isOutdated, onChange, ...on }: Attemp
       onAmount={(typed) => onChange({ amount: typed })}
       receiver={receiver}
       onReceiver={(chosen) => onChange({ receiver: chosen })}
+      tried={tried}
       text={text}
       onText={(typed) => onChange({ text: typed })}
       isSending={isSending}
@@ -272,7 +267,7 @@ function ActionButton({ action, c, user, onPress }: ActionButtonProps) {
   return (
     <div className="grid gap-1.5">
       <Button kind={isAside ? 'secondary' : 'primary'} onClick={onPress}>
-        {name}
+        {name(c, user)}
       </Button>
       <p className="text-sm text-quiet">{purpose(c, user)}</p>
     </div>
@@ -288,6 +283,13 @@ interface Attempt {
   readonly amount: string;
   /** Who was chosen to receive the case, kept like the text. */
   readonly receiver: TeamMember | null;
+  /** Whom the last try was for. Meanwhile somebody else may be chosen. */
+  readonly tried: TeamMember | null;
+  /**
+   * Every handover that may be in the case: the last one unless it was refused, and all before it
+   * without a clear answer, also from an earlier dialog. Any of them can still arrive.
+   */
+  readonly sendings: readonly Sending[];
   /** The reason, the reference or the note, kept until it has counted. */
   readonly text: string;
   readonly phase: 'open' | 'sending' | 'closed';
@@ -297,10 +299,16 @@ interface Attempt {
   readonly blocked: Blocked | null;
   /** The settlement that was sent and not refused, or `null`. */
   readonly posted: Posted | null;
-  /** The case as it was when a handover was sent last. Only what comes after it can be this handover. */
+  /** The case as the dialog shows it while a handover is sent. */
   readonly sentOn: Case | null;
   /** How often the case had been loaded when the answer to a handover was lost, or `null`. */
   readonly lostAt: number | null;
+}
+
+interface Sending {
+  readonly receiver: TeamMember;
+  /** The case as it was then. Only what comes after it can be this handover. */
+  readonly on: Case;
 }
 
 interface Posted {
@@ -328,8 +336,19 @@ function useAttempt(c: Case, user: User, query: UseQueryResult<Case>) {
   const { refetch } = query;
   const client = useQueryClient();
   const [attempt, setAttempt] = useState<Attempt | null>(null);
+  /** The handovers from this page without a clear answer. They outlive the dialog. */
+  const [lost, setLost] = useState<readonly Sending[]>([]);
   const change = (part: Partial<Attempt>) => setAttempt((last) => last && { ...last, ...part });
   const loads = client.getQueryState(caseKey(c.id))?.dataUpdateCount ?? 0;
+
+  // When the case has moved on under the dialog, the page says what happened instead. That is final:
+  // the case may come back to the person, and the dialog must not.
+  if (
+    attempt?.phase === 'open' &&
+    (!allowedActions(user, c).includes(attempt.action) || indexOfOwn(attempt, c, user) >= 0)
+  ) {
+    setAttempt({ ...attempt, phase: 'closed' });
+  }
 
   const post = async (
     action: CaseAction,
@@ -347,19 +366,24 @@ function useAttempt(c: Case, user: User, query: UseQueryResult<Case>) {
 
   /** Repeating it is safe, because it counts only once; but see `handOver`. */
   const decide = async (decision: Attempt) => {
+    const { action, receiver, sendings } = decision;
+    const sending = action === 'handover' && receiver ? { receiver, on: c } : null;
+    if (sending) change({ sendings: [...sendings, sending] });
     try {
       await post(decision.action, bodyOf(decision));
       change({ phase: 'closed' });
     } catch (failure) {
       const hasMet = isOvertaken(failure);
-      const isHandover = decision.action === 'handover';
       const isLost = !isRefusal(failure);
-      if (isHandover && isLost) change({ lostAt: countLoads() });
+      if (sending && isLost) {
+        setLost((others) => [...others, sending]);
+        change({ lostAt: countLoads() });
+      } else if (sending) change({ sendings });
       // A refused receiver may have approved the case meanwhile.
-      if (hasMet || (isHandover && !isLost)) await refetch();
+      if (hasMet || (sending && !isLost)) await refetch();
       else if (isLost) void refetch(); // it may have counted
       change({ phase: hasMet ? 'closed' : 'open', failure });
-      if (isHandover) void client.invalidateQueries({ queryKey: ['team'] });
+      if (sending) void client.invalidateQueries({ queryKey: ['team'] });
       // The client's consent may be what has changed.
       void client.invalidateQueries({ queryKey: ['clients'] });
     }
@@ -371,13 +395,13 @@ function useAttempt(c: Case, user: User, query: UseQueryResult<Case>) {
    * somebody to whom the new owner has given it since.
    */
   const handOver = async (handover: Attempt) => {
-    const { failure } = handover;
-    if (failure !== null && !isRefusal(failure)) {
+    const { failure, sendings } = handover;
+    if (sendings.length > 0) {
       const look = await refetch();
       if (look.isError || look.data === undefined) {
         return change({ phase: 'open', failure, blocked: { why: 'unloaded', error: look.error } });
       }
-      if (indexOfOwn({ ...handover, sentOn: c }, look.data, user) >= 0) {
+      if (indexOfSent(sendings, look.data, user) >= 0) {
         return change({ phase: 'closed', failure });
       }
       if (look.data.events.length > c.events.length) {
@@ -419,7 +443,8 @@ function useAttempt(c: Case, user: User, query: UseQueryResult<Case>) {
 
   const send = async () => {
     if (attempt === null || attempt.phase === 'sending') return;
-    change({ phase: 'sending', failure: null, blocked: null, sentOn: c });
+    const { receiver } = attempt;
+    change({ phase: 'sending', failure: null, blocked: null, sentOn: c, tried: receiver });
     if (attempt.action === 'settle') await settle(attempt.amount, attempt.text);
     else if (attempt.action === 'handover') await handOver(attempt);
     else await decide(attempt);
@@ -453,6 +478,8 @@ function useAttempt(c: Case, user: User, query: UseQueryResult<Case>) {
         seen: c,
         amount: prefilled(c),
         receiver: null,
+        tried: null,
+        sendings: lost.filter((sending) => indexOfSent([sending], c, user) < 0),
         text: '',
         phase: 'open',
         failure: null,
@@ -486,9 +513,22 @@ function indexOfAnswered({ events }: Case, user: User): number {
   return own < 0 ? events.length - 1 : own;
 }
 
+/** Where the last of these handovers by the person is in the history, or -1. */
+function indexOfSent(sendings: readonly Sending[], c: Case, user: User): number {
+  return c.events.findLastIndex(
+    ({ by }, index) =>
+      by.id === user.id &&
+      sendings.some(
+        ({ receiver, on }) =>
+          index >= on.events.length && handoverAt(c, index)?.to.id === receiver.id,
+      ),
+  );
+}
+
 /** Where the person's own action is in the history, or -1. */
 function indexOfOwn(attempt: Attempt, c: Case, user: User): number {
-  const { action, seen, text, posted, receiver, sentOn } = attempt;
+  const { action, seen, text, posted, sendings } = attempt;
+  if (action === 'handover') return indexOfSent(sendings, c, user);
   if (action === 'settle') {
     if (posted === null) return -1;
     if (posted.answer) return indexOfAnswered(posted.answer, user);
@@ -504,11 +544,8 @@ function indexOfOwn(attempt: Attempt, c: Case, user: User): number {
     return mine ?? -1;
   }
   const isMine = (index: number) =>
-    c.events[index]?.type === eventOf[action] &&
-    c.events[index].by.id === user.id &&
-    // They may have handed it over to somebody else too.
-    (action !== 'handover' || handoverAt(c, index)?.to.id === receiver?.id);
-  return newsSince(action === 'handover' && sentOn ? sentOn : seen, c).find(isMine) ?? -1;
+    c.events[index]?.type === eventOf[action] && c.events[index].by.id === user.id;
+  return newsSince(seen, c).find(isMine) ?? -1;
 }
 
 function isForbidden(failure: unknown): boolean {
@@ -581,7 +618,7 @@ function Outcome({ attempt, c: loaded, user, query, isUnresolved }: OutcomeProps
       </FocusedNotice>
     );
   }
-  const typed = <Typed attempt={attempt} currency={c.currency} />;
+  const typed = <Typed attempt={attempt} currency={c.currency} user={user} />;
   if (posted && failure !== null) {
     const known = news.length > 0 && <p>{`In the meantime: ${newsWords}.`}</p>;
     return (
@@ -603,7 +640,8 @@ function Outcome({ attempt, c: loaded, user, query, isUnresolved }: OutcomeProps
       </FocusedNotice>
     );
   }
-  const done = doneWords[action];
+  const deed = deedOf(action, attempt.tried ?? attempt.receiver, user);
+  const done = doneWords[deed];
   if (query.isError && isUnclear(attempt, mine)) {
     const title = isOvertaken(failure)
       ? 'The case has changed, but cannot be loaded'
@@ -633,10 +671,10 @@ function Outcome({ attempt, c: loaded, user, query, isUnresolved }: OutcomeProps
   if (news.length > 0) {
     const isByOthers = news.some((index) => c.events[index]?.by.id !== user.id);
     return (
-      <FocusedNotice kind="warning" title={`You did not ${doWords(action, 'the case')}`}>
+      <FocusedNotice kind="warning" title={`You did not ${doWords(deed, 'the case')}`}>
         <p>{`${isByOthers ? 'Somebody was faster' : 'In the meantime'}: ${newsWords}.`}</p>
         {allowedActions(user, c).includes(action) && (
-          <p>{`You can still ${doWords(action, 'it')}, if that is right now.`}</p>
+          <p>{`You can still ${doWords(deed, 'it')}, if that is right now.`}</p>
         )}
         {typed}
       </FocusedNotice>
@@ -644,20 +682,29 @@ function Outcome({ attempt, c: loaded, user, query, isUnresolved }: OutcomeProps
   }
   return (
     <FocusedNotice kind="warning" title={`The case has not been ${done} so far`}>
-      <p>{`${isRefusal(failure) ? `${failureWords(failure)} ` : ''}The case was just loaded again. If you still want to ${doWords(action, 'it')}, do it once more.`}</p>
+      <p>{`${isRefusal(failure) ? `${failureWords(failure)} ` : ''}The case was just loaded again. If you still want to ${doWords(deed, 'it')}, do it once more.`}</p>
       {typed}
     </FocusedNotice>
   );
 }
 
+const names = new Intl.ListFormat('en-GB', { type: 'conjunction' });
+
 /** What the person had typed, where it did not count. */
-function Typed({ attempt, currency }: { attempt: Attempt; currency: string }) {
+function Typed({ attempt, currency, user }: { attempt: Attempt; currency: string; user: User }) {
   const { action, seen, amount, receiver, text } = attempt;
   const hasText = text.trim() !== '';
   if (action === 'handover' && receiver) {
+    const nameOf = ({ id, name }: TeamMember) => (id === user.id ? 'yourself' : name);
+    const others = new Map(
+      attempt.sendings.map((sending) => [sending.receiver.id, nameOf(sending.receiver)]),
+    );
+    others.delete(receiver.id);
     return (
       <p>
-        {`You had chosen ${receiver.name}`}
+        {others.size > 0 &&
+          `You had sent it to ${names.format(others.values())}, without a clear answer. `}
+        {`You had chosen ${nameOf(receiver)}`}
         {hasText && (
           <>
             {', with the note '}
@@ -804,12 +851,21 @@ function afterHandover(c: Case, mine: number, user: User): string {
   if (!handover) return '';
   const { from, to } = handover;
   const isReader = c.owner.id === user.id;
+  const since = 'The history shows what has happened since.';
+  if (!isOpen(c)) return `By now the case is ${statusWords[c.status].toLowerCase()}. ${since}`;
   if (c.owner.id !== to.id) {
-    return `By now ${isReader ? 'you own' : `${c.owner.name} owns`} the case. The history shows what has happened since.`;
+    return `By now ${isReader ? 'you own' : `${c.owner.name} owns`} the case. ${since}`;
   }
-  // Whoever takes a case over tells the one who had it.
-  const whom: Person = to.id === user.id ? from : to;
-  return `${isReader ? 'You own' : `${c.owner.name} owns`} the case now. No message is sent, so tell ${whom.name}. ${approvalsStayWords(c, user)}`.trim();
+  // Both the new and the former owner have to know, unless it is the reader.
+  const whom = names.format([to, from].filter(({ id }) => id !== user.id).map(({ name }) => name));
+  return [
+    `${isReader ? 'You own' : `${c.owner.name} owns`} the case now.`,
+    ...(c.events.length > mine + 1 ? [since] : []),
+    `No message is sent, so tell ${whom}.`,
+    approvalsStayWords(c, user),
+  ]
+    .join(' ')
+    .trim();
 }
 
 /** After a settlement of a case that is settled by now. */
@@ -833,10 +889,10 @@ interface FocusedNoticeProps {
   children: ReactNode;
 }
 
-/** Takes the focus, because the button that it answers may be gone. */
+/** Takes the focus, also when it says something new, because the button that it answers may be gone. */
 function FocusedNotice(props: FocusedNoticeProps) {
   const notice = useRef<HTMLDivElement>(null);
-  useEffect(() => notice.current?.focus(), []);
+  useEffect(() => notice.current?.focus(), [props.title]);
   return <Notice {...props} ref={notice} tabIndex={-1} />;
 }
 
@@ -906,6 +962,7 @@ function Standing({ c, user, actions }: StandingProps) {
       <div>
         <p className="text-xl font-semibold tabular-nums">{tradeWords(c)}</p>
         <p className="mt-1 break-words text-quiet">{`For ${c.clientName}, at ${c.deskName}`}</p>
+        <Ownership c={c} user={user} />
       </div>
       <div className="grid gap-2 border-t border-line pt-4">
         <StatusBadge status={c.status} />
@@ -916,6 +973,36 @@ function Standing({ c, user, actions }: StandingProps) {
       </div>
       <CaseProgressPanel c={c} />
     </Section>
+  );
+}
+
+/** Whose case it is, and as long as it is open, what the last handover left for the new owner. */
+function Ownership({ c, user }: { c: Case; user: User }) {
+  const index = c.events.findLastIndex(({ type }) => type === 'HANDED_OVER');
+  const event = c.events[index];
+  const handover = handoverAt(c, index);
+  const nameOf = ({ id, name }: { id: string; name: string }) => (id === user.id ? 'you' : name);
+  return (
+    <div className="mt-3 grid gap-1">
+      <p className="font-medium">{`Owner: ${nameOf(c.owner)}`}</p>
+      {isOpen(c) && event && handover && (
+        <>
+          <p className="text-quiet">
+            {`${event.by.id === user.id ? 'You' : event.by.name} ${
+              handover.to.id === event.by.id
+                ? `took it over from ${nameOf(handover.from)}`
+                : 'handed it over'
+            }.`}
+          </p>
+          {event.note !== null && (
+            <p>
+              {'Note: '}
+              <TypedText>{event.note}</TypedText>
+            </p>
+          )}
+        </>
+      )}
+    </div>
   );
 }
 
@@ -972,6 +1059,12 @@ function NotDone({ note, user }: { note: string | null | undefined; user: User }
   );
 }
 
+/** Whether the present owner took the case over themselves. */
+function tookItOver(c: Case): boolean {
+  const index = c.events.findLastIndex(({ type }) => type === 'HANDED_OVER');
+  return index >= 0 && c.events[index]?.by.id === c.owner.id;
+}
+
 interface StandingWords {
   headline: string;
   detail: ReactNode;
@@ -989,6 +1082,8 @@ function standingOf(c: Case, user: User, actions: readonly CaseAction[]): Standi
         approvalsMissing(c) > 1
           ? `two ${isOut ? 'other ' : ''}approvers of ${team} decide`
           : `${isOut || c.approvals.length > 0 ? 'another' : 'an'} approver of ${team} decides`;
+      // Only an approver can take a case over, so readers could think of the owner here.
+      const isOwnerOut = tookItOver(c) && c.owner.id !== user.id;
       const rule =
         c.approvalsNeeded > 1
           ? `Amounts above ${formatMoney('1500000.00', c.currency)} need two approvals, by two different approvers.`
@@ -996,7 +1091,7 @@ function standingOf(c: Case, user: User, actions: readonly CaseAction[]): Standi
       return {
         headline: actions.includes('approve')
           ? 'Your decision is needed: approve or reject'
-          : `Next: ${next}`,
+          : `Next: ${next}${isOwnerOut ? `, but not ${c.owner.name}` : ''}`,
         detail: `${rule} Until then the trade must not go ahead.`,
       };
     }

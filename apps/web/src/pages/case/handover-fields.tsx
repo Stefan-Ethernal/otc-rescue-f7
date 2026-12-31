@@ -1,11 +1,13 @@
 import type { Case, TeamMember, User } from '@otc/contract';
 import type { UseQueryResult } from '@tanstack/react-query';
+import { useEffect, useRef } from 'react';
 import { approverNames } from '../../lib/approval-words';
-import { hasApproved, isOwner } from '../../lib/case-progress';
+import { approvalsMissing, hasApproved, isOwner } from '../../lib/case-progress';
 import { failureWords, roleWords } from '../../lib/words';
 import { Button } from '../../ui/button';
 import { Notice } from '../../ui/notice';
 import { Select } from '../../ui/select';
+import { eitherWords } from './allowed-actions';
 
 type TeamQuery = UseQueryResult<TeamMember[]>;
 
@@ -54,7 +56,7 @@ function oldOwnerWords(c: Case, user: User, team: readonly TeamMember[]): string
   if (isOwner(user, c)) {
     return user.role === 'APPROVER'
       ? 'You still can, because you are an approver.'
-      : 'You no longer can.';
+      : 'You no longer can. You cannot take it back yourself: only the new owner or an approver can hand it back.';
   }
   const role = team.find(({ id }) => id === c.owner.id)?.role;
   if (role === undefined) return '';
@@ -78,16 +80,25 @@ interface HandoverFieldsProps {
 export function HandoverFields(props: HandoverFieldsProps) {
   const { c, user, team, receiver, onReceiver, error, isSending } = props;
   const receivers = receiversOf(c, team.data ?? []);
+  const isMissing = team.data === undefined;
+  const select = useRef<HTMLSelectElement>(null);
+  const nobody = useRef<HTMLDivElement>(null);
+  const hasAskedAgain = useRef(false);
+  useEffect(() => {
+    // The button that asked for the team again is gone.
+    if (isMissing || !hasAskedAgain.current) return;
+    hasAskedAgain.current = false;
+    (select.current ?? nobody.current)?.focus();
+  }, [isMissing]);
   if (hasNoReceiver(c, team)) {
     return (
-      <Notice kind="warning" title="Nobody can take this case over now">
+      <Notice ref={nobody} tabIndex={-1} kind="warning" title="Nobody can take this case over now">
         {c.approvals.length === 0
           ? 'Your team has no other trader or approver.'
           : `${capitalised(approverNames(c, user))} cannot, because whoever has approved a case cannot become its owner. Your team has nobody else.`}
       </Notice>
     );
   }
-  const isMissing = team.data === undefined;
   const placeholder = !isMissing
     ? 'Choose a person'
     : team.isError
@@ -96,6 +107,7 @@ export function HandoverFields(props: HandoverFieldsProps) {
   return (
     <>
       <Select
+        ref={select}
         name="receiver"
         label="New owner"
         hint={
@@ -125,7 +137,10 @@ export function HandoverFields(props: HandoverFieldsProps) {
               kind="secondary"
               busy={team.isFetching}
               busyText="Loading…"
-              onClick={() => void team.refetch()}
+              onClick={() => {
+                hasAskedAgain.current = true;
+                void team.refetch();
+              }}
             >
               Try again
             </Button>
@@ -134,13 +149,20 @@ export function HandoverFields(props: HandoverFieldsProps) {
           {failureWords(team.error)}
         </Notice>
       )}
-      {receiver && <Price c={c} user={user} receiver={receiver} />}
+      {receiver && <Price c={c} user={user} receiver={receiver} team={team.data ?? []} />}
     </>
   );
 }
 
+interface PriceProps {
+  c: Case;
+  user: User;
+  receiver: TeamMember;
+  team: readonly TeamMember[];
+}
+
 /** An approver who owns a case that waits can never decide on it. */
-function Price({ c, user, receiver }: { c: Case; user: User; receiver: TeamMember }) {
+function Price({ c, user, receiver, team }: PriceProps) {
   if (c.status !== 'PENDING' || receiver.role !== 'APPROVER') return null;
   const isSelf = receiver.id === user.id;
   const who = isSelf ? 'You' : receiver.name;
@@ -154,9 +176,44 @@ function Price({ c, user, receiver }: { c: Case; user: User; receiver: TeamMembe
   return (
     // Said anew for each person: a screen reader reads out an alert only when it appears.
     <Notice key={receiver.id} kind="warning">
-      {`${who} can then never approve or reject this case. If your team has too few other approvers, the case waits until it has them.`}
+      <p>{`${who} can then never approve or reject this case. ${decidersWords(c, user, receiver, team)}`}</p>
+      {isSelf && (
+        <p>
+          You can already cancel it or hand it over without owning it, because you are an approver.
+        </p>
+      )}
     </Notice>
   );
+}
+
+/** Who can still approve once this person owns the case, and whether they are enough. */
+function decidersWords(
+  c: Case,
+  user: User,
+  receiver: TeamMember,
+  team: readonly TeamMember[],
+): string {
+  const left = team
+    .filter(
+      (person) =>
+        person.role === 'APPROVER' &&
+        person.id !== receiver.id &&
+        !c.approvals.some(({ by }) => by.id === person.id) &&
+        ![...c.previousOwners, c.owner].some(({ id }) => id === person.id),
+    )
+    .map(({ id, name }) => (id === user.id ? 'you' : name));
+  const missing = approvalsMissing(c);
+  // Whoever has approved the case can still reject it.
+  const decide = c.approvals.length === 0 ? 'approve or reject' : 'approve';
+  if (left.length < missing) {
+    const who = left.length === 0 ? 'nobody else in your team' : `only ${eitherWords(left)}`;
+    const more = missing - left.length === 1 ? 'another one' : 'two more';
+    return `After this, ${who} can ${decide} it. Your team then has too few approvers for this case. It waits until the team has ${more}.`;
+  }
+  const only = left.length === 1 ? 'only ' : '';
+  const both =
+    missing > 1 ? ` ${left.length === 2 ? 'Both' : 'Two of them'} have to approve it.` : '';
+  return `After this, ${only}${eitherWords(left)} can ${decide} it.${both}`;
 }
 
 /** "you" begins a sentence like a name does. */

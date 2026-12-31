@@ -80,10 +80,16 @@ describe('only possible actions are offered', () => {
       other,
       'PARTIALLY_SETTLED',
       [],
-      /^As an administrator you can only look\. A trader or an approver of team North settles the rest\.$/,
+      /^As an administrator you can only look\. A trader or an approver of team North settles the rest\. Only Nora, who owns it, or an approver can hand it over\.$/,
     ],
-    ['ADMIN', other, 'PENDING', [], /only look.*approver of team North/],
-    ['ADMIN', other, 'APPROVED', [], /only look.*trader or an approver of team North/],
+    ['ADMIN', other, 'PENDING', [], /only look.*approver of team North.*Only Nora, who owns it/],
+    [
+      'ADMIN',
+      other,
+      'APPROVED',
+      [],
+      /only look.*trader or an approver of team North.*Only Nora, who owns it, or an approver can cancel it or hand it over\.$/,
+    ],
     // After a handover: from the first to the present owner.
     ['TRADER', [own, 'Niels'], 'PENDING', [], /Only Niels, who owns it, or an approver/],
     ['TRADER', [own, 'Niels'], 'APPROVED', ['settle'], /^Only Niels, who owns it/],
@@ -130,7 +136,7 @@ describe('only possible actions are offered', () => {
     expect(allowedActions(person(own, 'APPROVER'), c)).toEqual(['reject', 'cancel', 'handover']);
     expect(whyNot(person(own, 'APPROVER'), c)).toBe(
       'You have approved this case. Another approver of team North has to approve it too. ' +
-        'Nobody who owns a case or has owned it can approve it. ' +
+        'Nobody who owns or has owned it can approve or reject it, so not Nora. ' +
         'If the team has no other approver, the case waits until it has one. ' +
         'No message is sent, so tell the other approvers of your team if it is urgent.',
     );
@@ -143,7 +149,9 @@ describe('only possible actions are offered', () => {
   it('an approval from before a handover leaves its approver what the role gives', () => {
     const c = caseWithOneApproval([other, 'Niels'], own);
     expect(allowedActions(person(own, 'APPROVER'), c)).toEqual(['reject', 'cancel', 'handover']);
-    expect(whyNot(person(own, 'APPROVER'), c)).toMatch(/Nobody who owns a case or has owned it/);
+    expect(whyNot(person(own, 'APPROVER'), c)).toMatch(
+      /Nobody who owns or has owned it.*so not Nora or Niels\./,
+    );
   });
 
   it.each<[string, Role, string, string]>([
@@ -152,6 +160,7 @@ describe('only possible actions are offered', () => {
       'TRADER',
       other,
       'Noah has approved this case. A second approver of team North has to approve or reject it. ' +
+        'Nobody who owns or has owned it can approve or reject it, so not Nora. ' +
         'No message is sent, so tell an approver if it is urgent. ' +
         'Only Nora, who owns it, or an approver can cancel it or hand it over.',
     ],
@@ -175,7 +184,9 @@ describe('only possible actions are offered', () => {
       'ADMIN',
       other,
       'As an administrator you can only look. ' +
-        'Noah has approved this case. A second approver of team North has to approve or reject it.',
+        'Noah has approved this case. A second approver of team North has to approve or reject it. ' +
+        'Nobody who owns or has owned it can approve or reject it, so not Nora. ' +
+        'Only Nora, who owns it, or an approver can cancel it or hand it over.',
     ],
   ])('after a first approval %s learns who gave it', (_name, role, creator, sentence) => {
     const c = caseWithOneApproval(creator, 'Noah');
@@ -183,6 +194,17 @@ describe('only possible actions are offered', () => {
     expect(allowedActions(person(own, role), c)).toEqual(
       creator === own && role !== 'ADMIN' ? ['cancel', 'handover'] : [],
     );
+  });
+
+  it.each<[string, Role, string[], string | null]>([
+    ['a trader', 'TRADER', [other, 'Nadia'], 'Nora or Nadia'],
+    ['an administrator', 'ADMIN', [other, 'Nadia', other], 'Nora or Nadia'],
+    ['an approver who owned it', 'APPROVER', [own, 'Nadia'], 'Nadia'],
+    ['the only owner', 'TRADER', [own], null],
+  ])('%s learns whom not to ask for the approval', (_name, role, owners, names) => {
+    const words = whyNot(person(own, role), caseOf(owners, 'PENDING'));
+    const named = /Nobody who owns or has owned it can approve or reject it, so not (.*?)\./;
+    expect(named.exec(words ?? '')?.[1] ?? null).toBe(names);
   });
 
   it('a case without any of its two approvals needs two people', () => {

@@ -85,7 +85,7 @@ test.describe('an installation of stage 1 goes on', () => {
     test.slow(); // four people, one after the other
     await signIn(page, 'user-nadia');
     await openCase(page, 'case-0006');
-    await expect(actions(page)).toHaveText(['Settle', 'Cancel the case', 'Hand over']);
+    await expect(actions(page)).toHaveText(['Settle', 'Cancel the case', 'Hand over or take over']);
     await signOut(page);
 
     await signIn(page, 'user-nora');
@@ -101,7 +101,7 @@ test.describe('an installation of stage 1 goes on', () => {
 
     await signIn(page, 'user-nadia');
     await openCase(page, 'case-0006');
-    await expect(actions(page)).toHaveText(['Settle', 'Hand over']);
+    await expect(actions(page)).toHaveText(['Settle', 'Hand over or take over']);
     await signOut(page);
 
     await signIn(page, 'user-niels');
