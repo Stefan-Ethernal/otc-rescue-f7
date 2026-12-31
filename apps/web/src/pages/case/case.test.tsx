@@ -1,5 +1,5 @@
 import type { Case, CaseEvent, CaseEventType, CaseStatus, Client, Desk, User } from '@otc/contract';
-import { act, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw/http';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -68,6 +68,43 @@ function caseOf(creator: User, ...since: CaseEvent[]): Case {
   };
 }
 
+/** Something that has happened to a case; a settlement has an amount. */
+interface Deed {
+  event: CaseEvent;
+  amount?: string;
+}
+
+const approvedBy = (by: User, hour = 10): Deed => ({ event: event('APPROVED', by, null, hour) });
+const settledBy = (by: User, amount: string, reference: string, hour = 12): Deed => ({
+  event: event('SETTLED', by, reference, hour),
+  amount,
+});
+
+/** Nora's case of this amount, as the API would answer it after these deeds. */
+function caseWith(amount: string, ...deeds: Deed[]): Case {
+  const cents = (money: string) => Number(money.replace('.', ''));
+  const settlements = deeds.flatMap(({ event: { at, by, note }, amount: part }) =>
+    part === undefined ? [] : [{ amount: part, reference: note ?? '', at, by }],
+  );
+  const settled = settlements.reduce((sum, part) => sum + cents(part.amount), 0);
+  const base = caseOf(nora, ...deeds.map((deed) => deed.event));
+  const approvalsNeeded = cents(amount) > 150_000_000 ? 2 : cents(amount) > 50_000_000 ? 1 : 0;
+  const statusOf = (): CaseStatus => {
+    const last = base.events.at(-1)?.type;
+    if (last === 'REJECTED' || last === 'CANCELLED') return last;
+    if (settled > 0) return settled === cents(amount) ? 'SETTLED' : 'PARTIALLY_SETTLED';
+    return base.approvals.length < approvalsNeeded ? 'PENDING' : 'APPROVED';
+  };
+  return {
+    ...base,
+    status: statusOf(),
+    amount,
+    approvalsNeeded,
+    settledAmount: (settled / 100).toFixed(2),
+    settlements,
+  };
+}
+
 const PATH = '/api/cases/case-0001';
 const answerCase = (c: Case) => http.get(PATH, () => HttpResponse.json(c));
 const noCase = () => http.get(PATH, () => refusal(500, 'INTERNAL_ERROR', 'It broke.'));
@@ -92,6 +129,7 @@ const dialog = () => screen.getByRole('dialog');
 const inDialog = () => within(dialog());
 const history = () => screen.getByRole('list', { name: 'History' });
 const main = () => within(screen.getByRole('main'));
+const settlements = () => within(screen.getByRole('list', { name: 'Settlements' }));
 const comeBack = () => act(() => void window.dispatchEvent(new Event('focus')));
 
 async function paste(label: RegExp, text: string): Promise<void> {
@@ -154,6 +192,35 @@ describe('the history is complete', () => {
     expect(complain).not.toHaveBeenCalled(); // React complains about two entries with one key
   });
 
+  it('with both approvals and three settlements, each with its amount and reference', async () => {
+    const complain = vi.spyOn(console, 'error');
+    await open(
+      nora,
+      caseWith(
+        '2000000.00',
+        approvedBy(nadia, 10),
+        approvedBy(noah, 11),
+        settledBy(niels, '150000.00', 'REF-1', 12),
+        settledBy(niels, '150000.00', 'REF-1', 13),
+        settledBy(nora, '1700000.00', 'REF-3', 14),
+      ),
+    );
+    const entries = within(history()).getAllByRole('listitem');
+    expect(entries.map((entry) => entry.querySelector('p')?.textContent)).toEqual([
+      'Nora Lind created the case',
+      'Nadia Berg gave the first of two approvals',
+      'Noah Vance gave the second of two approvals',
+      'Niels Aro settled 150,000.00 EUR of the case',
+      'Niels Aro settled 150,000.00 EUR of the case',
+      'Nora Lind settled the rest of the case, 1,700,000.00 EUR',
+    ]);
+    expect(entries[3]).toHaveTextContent('Reference: REF-1');
+    expect(entries[5]).toHaveTextContent('Reference: REF-3');
+    expect(screen.getAllByRole('list', { name: 'Settlements' })).toHaveLength(1);
+    expect(settlements().getAllByRole('listitem')).toHaveLength(3);
+    expect(complain).not.toHaveBeenCalled();
+  });
+
   it.each<[string, 0 | 1 | 2, CaseStatus, CaseEvent[], string]>([
     ['one is needed', 1, 'APPROVED', [], 'approved the case'],
     ['the second is missing', 2, 'PENDING', [], 'gave the first of two approvals'],
@@ -204,13 +271,35 @@ describe('only possible actions are offered', () => {
     expect(main().queryByRole('button')).not.toBeInTheDocument();
     expect(main().getByText(/Only Nora Lind, who created it, or an approver/)).toBeVisible();
   });
+
+  it('for a partly settled case: nobody can cancel it any more', async () => {
+    await open(nadia, caseWith('400000.00', settledBy(niels, '150000.00', 'REF-1')));
+    expect(
+      main()
+        .getAllByRole('button')
+        .map(({ textContent }) => textContent),
+    ).toEqual(['Settle']);
+    expect(main().getByText(/nobody can cancel this case any more/)).toBeVisible();
+  });
 });
 
-it('an approver is told about their own case', async () => {
-  await open(nadia, caseOf(nadia));
-  expect(screen.queryByRole('button', { name: 'Approve' })).not.toBeInTheDocument();
-  expect(screen.queryByRole('button', { name: 'Reject' })).not.toBeInTheDocument();
-  expect(main().getByText(/You created this case, so another approver/)).toBeVisible();
+describe('an approver is told about their own case', () => {
+  it('that needs one approval', async () => {
+    await open(nadia, caseOf(nadia));
+    expect(screen.queryByRole('button', { name: 'Approve' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Reject' })).not.toBeInTheDocument();
+    expect(main().getByText(/You created this case, so another approver/)).toBeVisible();
+  });
+
+  it('that has one of two approvals, and waits until the team has another approver', async () => {
+    const own = { id: nadia.id, name: nadia.name };
+    await open(nadia, { ...caseWith('2000000.00', approvedBy(noah)), createdBy: own });
+    expect(
+      main().getByRole('heading', { name: 'Next: another approver of team North decides' }),
+    ).toBeVisible();
+    expect(main().getByText(/the case waits until it has one/)).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Approve' })).not.toBeInTheDocument();
+  });
 });
 
 it('a partly settled case says who settles the rest', async () => {
@@ -220,7 +309,7 @@ it('a partly settled case says who settles the rest', async () => {
     settledAmount: '100000.00',
   });
   expect(
-    main().getByText('Next: team North settles the rest of the trade at Quarry Lane Markets'),
+    main().getByText('Next: team North settles the rest, 500,000.00 EUR, at Quarry Lane Markets'),
   ).toBeVisible();
 });
 
@@ -232,7 +321,9 @@ describe('settling says what it settles', () => {
       settledAmount: '150000.50',
     });
     expect(
-      main().getByText('Settles all that is left. You need its reference. This is final.'),
+      main().getByText(
+        'Choose this once the trade is done and you have the reference. 449,999.50 EUR is left. You can settle all of it, or another part.',
+      ),
     ).toBeVisible();
     await userEvent.click(button('Settle'));
     expect(
@@ -245,9 +336,7 @@ describe('settling says what it settles', () => {
   it('the trade of an approved case', async () => {
     await open(nora, caseOf(nora, event('APPROVED', nadia)));
     expect(
-      main().getByText(
-        'The trade is done, and you have the reference of its settlement. This is final.',
-      ),
+      main().getByText('Choose this once the trade is done and you have the reference.'),
     ).toBeVisible();
     await userEvent.click(button('Settle'));
     expect(
@@ -262,8 +351,57 @@ it('an approver learns until when an approved case can be cancelled', async () =
   await open(nadia, caseOf(nora));
   await userEvent.click(button('Approve'));
   expect(dialog()).toHaveTextContent(
-    'You cannot take an approval back, but the case can be cancelled until its first settlement, even if that covers only a part of the amount.',
+    'You cannot take your approval back. Until something is settled, you or another approver can still cancel the case.',
   );
+});
+
+it('the hours and the limit of the desk are there to decide by', async () => {
+  await open(nadia, caseOf(nora));
+  await main().findByText('France');
+  expect(main().getByText('Limit for open cases').parentElement).toHaveTextContent(
+    '500,000,000.00 EUR, both teams together',
+  );
+  await userEvent.click(button('Approve'));
+  expect(inDialog().getByText('Takes trades').parentElement).toHaveTextContent(
+    'Monday to Friday before 17:00, Berlin time',
+  );
+});
+
+describe('the words beside a button say what it does', () => {
+  it.each<[string, User, Case, string, string]>([
+    ['the only approval', nadia, caseOf(nora), 'Approve', 'After it, the trade may go ahead.'],
+    [
+      'the first of two',
+      nadia,
+      caseWith('2000000.00'),
+      'Approve',
+      'Yours is the first of two approvals. After it, the trade still waits for another approver.',
+    ],
+    [
+      'the last of two',
+      noah,
+      caseWith('2000000.00', approvedBy(nadia)),
+      'Approve',
+      'Yours is the last of two approvals. After it, the trade may go ahead.',
+    ],
+    [
+      'a rejection',
+      nadia,
+      caseOf(nora),
+      'Reject',
+      'Choose this if the trade must not go ahead. You give a reason. It ends the case for good.',
+    ],
+    [
+      'a cancellation',
+      nora,
+      caseOf(nora),
+      'Cancel the case',
+      'Choose this if the trade is no longer wanted. It ends the case for good.',
+    ],
+  ])('%s', async (_name, person, c, name, words) => {
+    await open(person, c);
+    expect(button(name).parentElement).toHaveTextContent(`${name}${words}`);
+  });
 });
 
 it('an administrator only looks', async () => {
@@ -337,7 +475,19 @@ describe('a case works without clients and desks', () => {
 
 describe('what was typed is not lost', () => {
   it.each([
-    ['reject', nadia, caseOf(nora), 'Reject', 'Reject the case', /^Reason/, 'Enter the reason'],
+    [
+      'reject',
+      nadia,
+      caseOf(nora),
+      'Reject',
+      'Reject the case',
+      /^Reason/,
+      'Enter the reason',
+      async () => {
+        expect(await inDialog().findByRole('alert')).toHaveTextContent('OTC Rescue did not answer');
+        expect(inDialog().getByLabelText(/^Reason/)).toHaveValue('What I typed');
+      },
+    ],
     [
       'settle',
       nora,
@@ -346,8 +496,16 @@ describe('what was typed is not lost', () => {
       'Settle the case',
       /^Reference/,
       'Enter the reference',
+      // A settlement is not offered again before the case has been looked at.
+      async () => {
+        const title = await main().findByText('Your settlement is not in the case so far');
+        const notice = title.closest('[role=alert]');
+        expect(notice).toHaveTextContent('600,000.00 EUR');
+        expect(notice).toHaveTextContent('What I typed');
+        expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+      },
     ],
-  ])('%s', async (path, person, c, name, submit, label, missing) => {
+  ])('%s', async (path, person, c, name, submit, label, missing, expectKept) => {
     const sent = vi.fn<(body: unknown) => void>();
     await open(person, c);
     server.use(
@@ -357,7 +515,8 @@ describe('what was typed is not lost', () => {
       }),
     );
     await userEvent.click(button(name));
-    const send = () => userEvent.click(inDialog().getByRole('button', { name: submit }));
+    const send = () =>
+      userEvent.click(inDialog().getByRole('button', { name: new RegExp(`^${submit}`) }));
     const field = () => inDialog().getByLabelText(label);
     await send();
     expect(field()).toHaveAccessibleDescription(new RegExp(missing));
@@ -377,9 +536,8 @@ describe('what was typed is not lost', () => {
     await userEvent.clear(field());
     await paste(label, 'What I typed');
     await send();
-    expect(await inDialog().findByRole('alert')).toHaveTextContent('OTC Rescue did not answer');
+    await expectKept();
     expect(sent).toHaveBeenCalledTimes(1);
-    expect(field()).toHaveValue('What I typed');
   });
 });
 
@@ -733,29 +891,58 @@ describe('a new case is confirmed once', () => {
   );
 });
 
-it('an action is sent once and the focus stays on the page', async () => {
-  let answer: () => void = () => undefined;
-  const answered = new Promise<void>((resolve) => (answer = resolve));
-  const sent = vi.fn<() => void>();
-  await open(nadia, caseOf(nora));
-  server.use(
-    http.post(`${PATH}/approve`, async () => {
-      sent();
-      await answered;
-      return HttpResponse.json(caseOf(nora, event('APPROVED', nadia)));
-    }),
-  );
-  await userEvent.click(button('Approve'));
-  await userEvent.dblClick(inDialog().getByRole('button', { name: 'Approve the case' }));
-  await userEvent.click(inDialog().getByRole('button', { name: 'Approving…' }));
-  act(() => void dialog().dispatchEvent(new Event('cancel', { cancelable: true })));
-  await userEvent.click(inDialog().getByRole('button', { name: 'Go back' }));
-  expect(dialog()).toBeVisible();
-  await waitFor(() => expect(sent).toHaveBeenCalledTimes(1));
-  answer();
-  const title = await main().findByText('You approved the case');
-  expect(sent).toHaveBeenCalledTimes(1);
-  expect(title.closest('[tabindex]')).toHaveFocus();
+describe('an action is sent once and the focus stays on the page', () => {
+  it('an approval', async () => {
+    let answer: () => void = () => undefined;
+    const answered = new Promise<void>((resolve) => (answer = resolve));
+    const sent = vi.fn<() => void>();
+    await open(nadia, caseOf(nora));
+    server.use(
+      http.post(`${PATH}/approve`, async () => {
+        sent();
+        await answered;
+        return HttpResponse.json(caseOf(nora, event('APPROVED', nadia)));
+      }),
+    );
+    await userEvent.click(button('Approve'));
+    await userEvent.dblClick(inDialog().getByRole('button', { name: 'Approve the case' }));
+    await userEvent.click(inDialog().getByRole('button', { name: 'Approving…' }));
+    act(() => void dialog().dispatchEvent(new Event('cancel', { cancelable: true })));
+    await userEvent.click(inDialog().getByRole('button', { name: 'Go back' }));
+    expect(dialog()).toBeVisible();
+    await waitFor(() => expect(sent).toHaveBeenCalledTimes(1));
+    answer();
+    const title = await main().findByText('You approved the case');
+    expect(sent).toHaveBeenCalledTimes(1);
+    expect(title.closest('[tabindex]')).toHaveFocus();
+  });
+
+  it('a settlement, also while the case is still being loaded', async () => {
+    const approved = caseWith(four);
+    await open(niels, approved);
+    const { posted } = settlingApi(approved, () =>
+      HttpResponse.json(caseWith(four, settledBy(niels, four, 'REF-1'))),
+    );
+    let release: () => void = () => undefined;
+    const released = new Promise<void>((resolve) => (release = resolve));
+    server.use(
+      http.get(PATH, async () => {
+        await released;
+        return HttpResponse.json(approved);
+      }),
+    );
+    await fillIn(null, 'REF-1');
+    await userEvent.dblClick(submitButton());
+    await userEvent.click(inDialog().getByRole('button', { name: 'Settling…' }));
+    act(() => void dialog().dispatchEvent(new Event('cancel', { cancelable: true })));
+    await userEvent.click(inDialog().getByRole('button', { name: 'Go back' }));
+    expect(dialog()).toBeVisible();
+    expect(posted).not.toHaveBeenCalled();
+    release();
+    const title = await main().findByText('You settled the case');
+    expect(title.closest('[tabindex]')).toHaveFocus();
+    expect(posted).toHaveBeenCalledTimes(1);
+  });
 });
 
 it('a cancellation after an approval shows both', async () => {
@@ -789,5 +976,625 @@ describe('a case is cancelled with or without a reason', () => {
     await userEvent.click(inDialog().getByRole('button', { name: 'Cancel the case' }));
     expect(await main().findByText('You cancelled the case')).toBeVisible();
     expect(sent).toHaveBeenCalledExactlyOnceWith(body);
+  });
+});
+
+/** The API for a case that may change; `answer` says what becomes of a settlement. */
+function settlingApi(first: Case, answer: () => Response | Promise<Response>) {
+  const state = { c: first };
+  const posted = vi.fn<(body: unknown) => void>();
+  server.use(
+    answerWith(() => HttpResponse.json(state.c)),
+    http.post(`${PATH}/settle`, async ({ request }) => {
+      posted(await request.json());
+      return answer();
+    }),
+  );
+  return { state, posted };
+}
+const answerWith = (answer: () => Response) => http.get(PATH, answer);
+
+const amountField = () => inDialog().getByLabelText('Amount in EUR');
+const referenceField = () => inDialog().getByLabelText(/^Reference/);
+
+async function fillIn(amount: string | null, reference: string): Promise<void> {
+  await userEvent.click(button('Settle'));
+  if (amount !== null) {
+    await userEvent.clear(amountField());
+    await userEvent.type(amountField(), amount);
+  }
+  await userEvent.type(referenceField(), reference);
+}
+
+const submitButton = () => inDialog().getByRole('button', { name: /^Settle/ });
+const pressSettle = () => userEvent.click(submitButton());
+const four = '400000.00';
+const loadButton = () => screen.findByRole('button', { name: 'Load the case again' });
+
+describe('the amount of a settlement is checked while typing', () => {
+  const partly = caseWith(four, settledBy(nora, '150000.00', 'REF-1'));
+
+  it.each([
+    ['250,000.01', /Only 250,000\.00 EUR is left/],
+    [null, /Enter the amount/],
+    ['0', /more than zero/],
+    ['12.345', /at most two digits/],
+    ['abc', /Write only digits/],
+  ])('%j is refused', async (typed, problem) => {
+    await open(niels, partly);
+    const { posted } = settlingApi(partly, () => HttpResponse.error());
+    await userEvent.click(button('Settle'));
+    expect(amountField()).toHaveValue('250,000.00');
+    await userEvent.clear(amountField());
+    if (typed !== null) await userEvent.type(amountField(), typed);
+    await userEvent.tab();
+    expect(amountField()).toBeInvalid();
+    expect(amountField()).toHaveAccessibleDescription(problem);
+    expect(dialog()).not.toHaveTextContent('will be left');
+    await userEvent.type(referenceField(), 'REF-2');
+    await pressSettle();
+    expect(amountField()).toHaveFocus();
+    expect(posted).not.toHaveBeenCalled();
+  });
+
+  it('what is not finished is not called wrong', async () => {
+    await open(niels, partly);
+    await userEvent.click(button('Settle'));
+    const isAsked = (title: string, submit: string) => {
+      expect(screen.getByRole('dialog', { name: title })).toBeVisible();
+      expect(submitButton()).toHaveTextContent(submit);
+    };
+    const rest = ['Settle the rest of case-0001?', 'Settle 250,000.00 EUR, the rest'] as const;
+    isAsked(...rest);
+    await userEvent.clear(amountField());
+    expect(amountField()).toBeValid();
+    isAsked(...rest);
+    await userEvent.type(amountField(), '100,');
+    expect(amountField()).toBeValid();
+    isAsked('Settle a part of case-0001?', 'Settle 100.00 EUR');
+    await userEvent.tab();
+    expect(amountField()).toHaveAccessibleDescription(/This amount is not clear/);
+    isAsked('Settle case-0001?', 'Settle');
+    await userEvent.type(amountField(), '000');
+    expect(amountField()).toBeValid();
+    isAsked('Settle a part of case-0001?', 'Settle 100,000.00 EUR');
+
+    await userEvent.type(amountField(), '0');
+    expect(amountField()).toBeValid();
+    await pressSettle();
+    expect(amountField()).toBeInvalid();
+    expect(amountField()).toHaveFocus();
+  });
+
+  it('more than is left is said at once, and only once', async () => {
+    await open(niels, partly);
+    await userEvent.click(button('Settle'));
+    await userEvent.clear(amountField());
+    await userEvent.type(amountField(), '250000.01');
+    expect(amountField()).toHaveFocus();
+    expect(amountField()).toHaveAccessibleDescription(
+      'Only 250,000.00 EUR is left. Enter that or less.',
+    );
+    expect(submitButton()).toHaveTextContent(/^Settle$/);
+  });
+
+  it.each(['250 000', '250,000.00'])('%j is taken', async (typed) => {
+    await open(niels, partly);
+    const { posted } = settlingApi(partly, () =>
+      HttpResponse.json(
+        caseWith(four, settledBy(nora, '150000.00', 'REF-1'), settledBy(niels, '250000.00', 'R')),
+      ),
+    );
+    await fillIn(typed, 'R');
+    expect(amountField()).toBeValid();
+    await pressSettle();
+    expect(await main().findByText('You settled the rest of this case')).toBeVisible();
+    expect(posted).toHaveBeenCalledExactlyOnceWith({ amount: '250000.00', reference: 'R' });
+  });
+});
+
+it('a part is not told as the end', async () => {
+  const approved = caseWith(four);
+  const part = settledBy(niels, '150000.00', 'REF-1');
+  await open(niels, approved);
+  const api = settlingApi(approved, () => HttpResponse.json(caseWith(four, part)));
+  await userEvent.click(button('Settle'));
+  expect(amountField()).toHaveValue('400,000.00');
+  expect(screen.getByRole('dialog', { name: 'Settle case-0001?' })).toBeVisible();
+  expect(submitButton()).toHaveTextContent(/^Settle the case: 400,000\.00 EUR$/);
+  await userEvent.click(inDialog().getByRole('button', { name: 'Go back' }));
+
+  await fillIn('150000', 'REF-1');
+  expect(screen.getByRole('dialog', { name: 'Settle a part of case-0001?' })).toBeVisible();
+  expect(amountField()).toHaveAccessibleDescription(/250,000\.00 EUR will be left/);
+  expect(dialog()).toHaveTextContent('You record that 150,000.00 EUR of the trade');
+  await userEvent.click(inDialog().getByRole('button', { name: 'Settle 150,000.00 EUR' }));
+  const notice = (await main().findByText('You settled 150,000.00 EUR of this case')).parentElement;
+  expect(notice).toHaveTextContent(
+    '250,000.00 EUR is left. The case stays open until it is settled.',
+  );
+  expect(main().queryByText(/Nothing more has to be done/)).not.toBeInTheDocument();
+  expect(api.posted).toHaveBeenLastCalledWith({ amount: '150000.00', reference: 'REF-1' });
+  expect(main().getByRole('progressbar', { name: 'Settled so far' })).toHaveValue(150_000);
+
+  api.state.c = caseWith(four, part);
+  server.use(
+    http.post(`${PATH}/settle`, () =>
+      HttpResponse.json(caseWith(four, part, settledBy(niels, '250000.00', 'REF-2', 13))),
+    ),
+  );
+  await fillIn(null, 'REF-2');
+  expect(screen.getByRole('dialog', { name: 'Settle the rest of case-0001?' })).toBeVisible();
+  await userEvent.click(
+    inDialog().getByRole('button', { name: 'Settle 250,000.00 EUR, the rest' }),
+  );
+  expect(await main().findByText('You settled the rest of this case')).toBeVisible();
+  expect(main().getByText(/Nothing more has to be done/)).toBeVisible();
+});
+
+it('a lost answer never settles twice', async () => {
+  const approved = caseWith(four);
+  await open(niels, approved);
+  const { state, posted } = settlingApi(approved, () => {
+    state.c = caseWith(four, settledBy(niels, '150000.00', 'REF-1'));
+    return HttpResponse.error();
+  });
+  await fillIn('150000', 'REF-1');
+  await pressSettle();
+  const title = await main().findByText('You settled 150,000.00 EUR of this case');
+  expect(title.parentElement).toHaveTextContent('No answer came, but the settlement is recorded.');
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  expect(screen.queryByText(/again is safe/)).not.toBeInTheDocument();
+  expect(main().queryByRole('button', { name: /again/ })).not.toBeInTheDocument();
+  expect(posted).toHaveBeenCalledTimes(1);
+});
+
+describe('a settlement without an answer is looked up first', () => {
+  const approved = caseWith(four);
+
+  it('when it is not in the case, a new one starts from the case as loaded', async () => {
+    await open(niels, approved);
+    const { state, posted } = settlingApi(approved, () => HttpResponse.error());
+    await fillIn('150000', 'REF-1');
+    await pressSettle();
+    const title = await main().findByText('Your settlement is not in the case so far');
+    const notice = title.closest('[role=alert]')!;
+    expect(notice).toHaveTextContent('It may still arrive');
+    expect(notice).toHaveTextContent('150000 EUR');
+    expect(notice).toHaveTextContent('REF-1');
+    expect(notice).not.toHaveTextContent('again is safe');
+    expect(
+      within(notice as HTMLElement)
+        .getAllByRole('button')
+        .map(({ textContent }) => textContent),
+    ).toEqual(['Load the case again']);
+    expect(button('Settle')).toBeVisible();
+
+    // It arrives after all.
+    state.c = caseWith(four, settledBy(niels, '150000.00', 'REF-1'));
+    await userEvent.click(await loadButton());
+    expect(await main().findByText('You settled 150,000.00 EUR of this case')).toBeVisible();
+    await userEvent.click(button('Settle'));
+    expect(amountField()).toHaveValue('250,000.00');
+    expect(referenceField()).toHaveValue('');
+    expect(posted).toHaveBeenCalledTimes(1);
+  });
+
+  it('while the case is loaded, and when it cannot be, nothing can be settled', async () => {
+    await open(nadia, approved);
+    let release: () => void = () => undefined;
+    const released = new Promise<void>((resolve) => (release = resolve));
+    settlingApi(approved, () => {
+      server.use(
+        http.get(PATH, async () => {
+          await released;
+          return refusal(500, 'INTERNAL_ERROR', 'It broke.');
+        }),
+      );
+      return HttpResponse.error();
+    });
+    await fillIn('150000', 'REF-1');
+    await pressSettle();
+    expect(await main().findByText('Checking whether your settlement is recorded…')).toBeVisible();
+    expect(screen.queryByRole('button', { name: /Settle|Cancel/ })).not.toBeInTheDocument();
+
+    release();
+    const title = await main().findByText('It is not certain whether your settlement is recorded');
+    expect(title.closest('[role=alert]')).toHaveTextContent('It may still arrive');
+    expect(main().getAllByRole('alert')).toHaveLength(1);
+    expect(screen.queryByRole('button', { name: /Settle|Cancel/ })).not.toBeInTheDocument();
+
+    server.use(answerCase(approved));
+    await userEvent.click(await loadButton());
+    expect(await main().findByText('Your settlement is not in the case so far')).toBeVisible();
+    expect(button('Settle')).toBeVisible();
+  });
+
+  it.each<[string, User, string, string, RegExp]>([
+    ['an equal part of a colleague', nora, '150000.00', 'REF-1', /Nora Lind settled 150,000\.00/],
+    ['another amount', niels, '100000.00', 'REF-1', /You yourself settled 100,000\.00/],
+    ['another reference', niels, '150000.00', 'REF-2', /You yourself settled 150,000\.00/],
+  ])('%s does not count as the lost one', async (_name, by, amount, reference, known) => {
+    await open(niels, approved);
+    const { state } = settlingApi(approved, () => {
+      state.c = caseWith(four, settledBy(by, amount, reference));
+      return HttpResponse.error();
+    });
+    await fillIn('150000', 'REF-1');
+    await pressSettle();
+    const title = await main().findByText('Your settlement is not in the case so far');
+    expect(title.closest('[role=alert]')).toHaveTextContent(known);
+    expect(main().queryByText(/^You settled/)).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ['a failure', () => refusal(500, 'INTERNAL_ERROR', 'It broke. Please try again.')],
+    ['an answer that cannot be read', () => HttpResponse.text('<h1>Hello</h1>')],
+  ])('%s is not told as no answer', async (_name, answer) => {
+    await open(niels, approved);
+    const { state } = settlingApi(approved, answer);
+    await fillIn('150000', 'REF-1');
+    await pressSettle();
+    const title = await main().findByText('Your settlement is not in the case so far');
+    const notice = title.closest('[role=alert]');
+    expect(notice).toHaveTextContent('it is not known whether it counted');
+    expect(notice).not.toHaveTextContent('try again');
+    expect(main().queryByText(/No answer came/)).not.toBeInTheDocument();
+
+    state.c = caseWith(four, settledBy(niels, '150000.00', 'REF-1'));
+    await userEvent.click(await loadButton());
+    const found = await main().findByText('You settled 150,000.00 EUR of this case');
+    expect(found.parentElement).toHaveTextContent('the settlement is recorded');
+    expect(main().queryByText(/No answer came/)).not.toBeInTheDocument();
+  });
+});
+
+it('a settlement that was answered is never told as lost', async () => {
+  const approved = caseWith(four);
+  await open(niels, approved);
+  // The answer is the truth, also where it writes the reference in another way.
+  settlingApi(approved, () =>
+    HttpResponse.json(caseWith(four, settledBy(niels, '150000.00', 'REF-1'))),
+  );
+  await fillIn('150000', 'REF-1 ');
+  await pressSettle();
+  expect(await main().findByText('You settled 150,000.00 EUR of this case')).toBeVisible();
+  comeBack(); // a load that does not have it yet
+  await waitFor(() => expect(within(history()).getAllByRole('listitem')).toHaveLength(1));
+  expect(main().getByText('You settled 150,000.00 EUR of this case')).toBeVisible();
+  expect(main().queryByText(/not in the case|No answer came/)).not.toBeInTheDocument();
+});
+
+describe('the dialog shows what is recorded before more is settled', () => {
+  const recorded = () => inDialog().getByRole('list', { name: /^Earlier settlements/ });
+
+  it('each settlement, and a warning about a reference that is used again', async () => {
+    const partly = caseWith(
+      '2000000.00',
+      approvedBy(nadia, 10),
+      approvedBy(noah, 11),
+      settledBy(nora, '250000.00', 'SET-1'),
+    );
+    const again = caseWith(
+      '2000000.00',
+      approvedBy(nadia, 10),
+      approvedBy(noah, 11),
+      settledBy(nora, '250000.00', 'SET-1'),
+      settledBy(niels, '1750000.00', 'SET-1', 13),
+    );
+    await open(niels, partly);
+    const { posted } = settlingApi(partly, () => HttpResponse.json(again));
+    await fillIn(null, 'SET-');
+    expect(recorded()).toHaveTextContent(
+      /250,000\.00 EUR.*Reference: SET-1.*Nora Lind, 10 Mar 2027, \d\d:00/,
+    );
+    expect(inDialog().queryByText(/listed on the page/)).not.toBeInTheDocument();
+    expect(dialog()).not.toHaveTextContent('already recorded');
+    await userEvent.type(referenceField(), '1');
+    expect(referenceField()).toHaveAccessibleDescription(
+      /SET-1 is already recorded: 250,000\.00 EUR by Nora Lind\./,
+    );
+    expect(referenceField()).toBeValid();
+    await userEvent.click(
+      inDialog().getByRole('button', { name: 'Settle 1,750,000.00 EUR, the rest' }),
+    );
+    expect(await main().findByText('You settled the rest of this case')).toBeVisible();
+    expect(posted).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    [5, null],
+    [6, 'and 1 earlier one, listed on the page'],
+    [7, 'and 2 earlier ones, listed on the page'],
+  ])('at most the last five of %i', async (count, more) => {
+    const parts = Array.from({ length: count }, (_, index) =>
+      settledBy(nora, '10000.00', `SET-${index + 1}`, 12 + index),
+    );
+    await open(niels, caseWith(four, ...parts));
+    await userEvent.click(button('Settle'));
+    const rows = within(recorded()).getAllByRole('listitem');
+    expect(rows).toHaveLength(5);
+    expect(rows[0]).toHaveTextContent(`SET-${count}`);
+    expect(rows[4]).toHaveTextContent(`SET-${count - 4}`);
+    expect(inDialog().queryByText(/listed on the page/)?.textContent ?? null).toBe(more);
+  });
+
+  it('nothing before the first one', async () => {
+    await open(niels, caseWith(four));
+    await userEvent.click(button('Settle'));
+    expect(inDialog().queryByRole('list')).not.toBeInTheDocument();
+  });
+});
+
+it('an equal part from another tab is not taken for this one', async () => {
+  const approved = caseWith(four);
+  await open(niels, approved);
+  const { state, posted } = settlingApi(approved, () => HttpResponse.error());
+  await fillIn('150000', 'REF-1');
+  state.c = caseWith(four, settledBy(niels, '150000.00', 'REF-1'));
+  await pressSettle();
+  expect(
+    await inDialog().findByText(/You yourself settled 150,000\.00 EUR of it in the meantime/),
+  ).toBeVisible();
+  expect(posted).not.toHaveBeenCalled();
+  expect(amountField()).toHaveValue('150000');
+  expect(referenceField()).toHaveValue('REF-1');
+
+  await pressSettle();
+  expect(await main().findByText('Your settlement is not in the case so far')).toBeVisible();
+  expect(posted).toHaveBeenCalledTimes(1);
+
+  const twice = [
+    settledBy(niels, '150000.00', 'REF-1'),
+    settledBy(niels, '150000.00', 'REF-1', 13),
+  ];
+  state.c = caseWith(four, ...twice);
+  await userEvent.click(await loadButton());
+  expect(await main().findByText('You settled 150,000.00 EUR of this case')).toBeVisible();
+  expect(main().getByText(/100,000\.00 EUR is left\. The case stays open/)).toBeVisible();
+});
+
+describe('news that was shown does not ask twice', () => {
+  const approved = caseWith(four);
+  const byNora = settledBy(nora, '150000.00', 'REF-N');
+  const changed = caseWith(four, byNora);
+  const both = caseWith(four, byNora, settledBy(niels, '100000.00', 'REF-1', 13));
+
+  it('after coming back to the window', async () => {
+    await open(niels, approved);
+    const { state, posted } = settlingApi(approved, () => HttpResponse.json(both));
+    await fillIn('100000', 'REF-1');
+    state.c = changed;
+    comeBack();
+    await inDialog().findByText(/Nora Lind settled 150,000\.00 EUR of it in the meantime/);
+    await pressSettle();
+    expect(await main().findByText('You settled 100,000.00 EUR of this case')).toBeVisible();
+    expect(posted).toHaveBeenCalledTimes(1);
+  });
+
+  it('after being asked again, unless there is something newer', async () => {
+    await open(niels, approved);
+    const { state, posted } = settlingApi(approved, () => HttpResponse.json(both));
+    await fillIn('100000', 'REF-1');
+    state.c = changed;
+    await pressSettle();
+    expect(await inDialog().findByText('Nothing has been settled yet')).toBeVisible();
+    expect(dialog()).toHaveTextContent('250,000.00 EUR is left');
+    state.c = caseWith(four, byNora, settledBy(nora, '50000.00', 'REF-O', 13));
+    await pressSettle();
+    expect(await inDialog().findByText(/Nora Lind settled 50,000\.00 EUR of it/)).toBeVisible();
+    expect(posted).not.toHaveBeenCalled();
+    await pressSettle();
+    await waitFor(() => expect(posted).toHaveBeenCalledTimes(1));
+  });
+});
+
+describe('a case that ended is not settled', () => {
+  it.each([
+    ['settled in full', settledBy(nora, four, 'REF-N'), /Nora Lind settled it/],
+    ['cancelled', { event: event('CANCELLED', nora, null, 12) }, /Nora Lind cancelled it/],
+  ])('%s', async (_name, end, words) => {
+    const approved = caseWith(four);
+    await open(niels, approved);
+    const { state, posted } = settlingApi(approved, () => HttpResponse.error());
+    await fillIn('150000', 'REF-1');
+    state.c = caseWith(four, end);
+    await pressSettle();
+    const alert = await main().findByRole('alert');
+    expect(alert).toHaveTextContent('You did not settle the case');
+    expect(alert).toHaveTextContent(words);
+    expect(alert).toHaveTextContent('150000 EUR');
+    expect(alert).toHaveTextContent('REF-1');
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(posted).not.toHaveBeenCalled();
+  });
+});
+
+describe('a settlement refused in the last moment keeps what was typed', () => {
+  it.each([
+    ['INVALID_STATE', 409],
+    ['SETTLEMENT_TOO_LARGE', 422],
+  ] as const)('%s', async (code, status) => {
+    const approved = caseWith(four);
+    await open(niels, approved);
+    const { state, posted } = settlingApi(approved, () => {
+      state.c = caseWith(four, settledBy(nora, '300000.00', 'REF-N'));
+      return refusal(status, code, 'Refused.');
+    });
+    await fillIn('150000', 'REF-1');
+    await pressSettle();
+    expect(await inDialog().findByText('Nothing was settled')).toBeVisible();
+    expect(dialog()).toHaveTextContent('Nora Lind settled 300,000.00 EUR of it in the meantime');
+    expect(amountField()).toHaveAccessibleDescription(/Only 100,000\.00 EUR is left/);
+    expect(amountField()).toHaveValue('150000');
+    expect(referenceField()).toHaveValue('REF-1');
+    expect(posted).toHaveBeenCalledTimes(1);
+  });
+});
+
+it('without a look nothing is settled', async () => {
+  const approved = caseWith(four);
+  const done = caseWith(four, settledBy(niels, '150000.00', 'REF-1'));
+  await open(niels, approved);
+  const { posted } = settlingApi(approved, () => HttpResponse.json(done));
+  server.use(noCase());
+  await fillIn('150000', 'REF-1');
+  await pressSettle();
+  const title = await inDialog().findByText('Nothing was sent');
+  expect(title.closest('[role=alert]')).toHaveTextContent('could not be loaded');
+  expect(dialog()).not.toHaveTextContent('may have been');
+  expect(amountField()).toHaveValue('150000');
+  expect(referenceField()).toHaveValue('REF-1');
+  expect(posted).not.toHaveBeenCalled();
+
+  server.use(answerCase(approved));
+  await pressSettle();
+  expect(await main().findByText('You settled 150,000.00 EUR of this case')).toBeVisible();
+  expect(posted).toHaveBeenCalledTimes(1);
+});
+
+describe('a repeated approval is told as counted', () => {
+  const large = caseWith('2000000.00');
+
+  async function approveTwice(): Promise<void> {
+    await open(nadia, large);
+    server.use(
+      http.post(`${PATH}/approve`, () => HttpResponse.error()),
+      noCase(),
+    );
+    await userEvent.click(button('Approve'));
+    await userEvent.click(inDialog().getByRole('button', { name: 'Approve the case' }));
+    await inDialog().findByText(/may have been approved/);
+    server.use(http.post(`${PATH}/approve`, () => refusal(409, 'ALREADY_APPROVED', 'Again.')));
+  }
+  const repeat = () =>
+    userEvent.click(inDialog().getByRole('button', { name: 'Approve the case' }));
+
+  it('and what is missing', async () => {
+    await approveTwice();
+    server.use(answerCase(caseWith('2000000.00', approvedBy(nadia))));
+    await repeat();
+    const title = await main().findByText('You approved the case');
+    expect(title.parentElement).toHaveTextContent('One more approval is needed');
+    expect(title.parentElement).not.toHaveTextContent('can go ahead');
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  it('when the case cannot be loaded, only its present state is unknown', async () => {
+    await approveTwice();
+    await repeat();
+    const title = await main().findByText('Your approval has counted');
+    const notice = title.closest('[role=alert]');
+    expect(notice).toHaveTextContent('It is not certain where the case stands now');
+    expect(notice).not.toHaveTextContent('whether');
+    expect(screen.queryByRole('button', { name: 'Approve' })).not.toBeInTheDocument();
+
+    server.use(answerCase(caseWith('2000000.00', approvedBy(nadia))));
+    await userEvent.click(await loadButton());
+    expect(await main().findByText('You approved the case')).toBeVisible();
+  });
+});
+
+describe('an older approved case misses nothing', () => {
+  const large = '2000000.00';
+  it.each([
+    ['approved', [], 'APPROVED'],
+    ['settled', [settledBy(niels, large, 'REF-1')], 'SETTLED'],
+    ['cancelled', [{ event: event('CANCELLED', nora, null, 12) }], 'CANCELLED'],
+  ] as const)('%s', async (_name, since, status) => {
+    await open(nora, { ...caseWith(large, approvedBy(nadia), ...since), status });
+    const approvals = screen.getByRole('list', { name: 'Approvals' });
+    expect(approvals).toHaveTextContent(/^Nadia Berg.*10 Mar 2027/);
+    expect(main().queryByText(/1 of 2|more approval|is needed|missing/)).not.toBeInTheDocument();
+    expect(main().queryByRole('alert')).not.toBeInTheDocument();
+  });
+});
+
+describe('an ended case misses nothing', () => {
+  const approval = approvedBy(nadia);
+  it.each([
+    ['rejected', caseWith('2000000.00', approval, { event: event('REJECTED', noah, 'No.', 11) })],
+    ['cancelled', caseWith('2000000.00', approval, { event: event('CANCELLED', nora, null, 11) })],
+  ])('%s', async (_name, c) => {
+    await open(nora, c);
+    expect(screen.getByRole('list', { name: 'Approvals' })).toHaveTextContent('Nadia Berg');
+    expect(main().queryByText(/1 of 2|more approval|is needed/)).not.toBeInTheDocument();
+    expect(main().queryByText(/Left/)).not.toBeInTheDocument();
+    expect(main().queryByRole('progressbar')).not.toBeInTheDocument();
+  });
+
+  it('a pending one offers no amount to settle yet', async () => {
+    await open(nora, caseWith('2000000.00', approval));
+    expect(main().getByText('1 of 2')).toBeVisible();
+    expect(main().getByText('One more approval is needed.')).toBeVisible();
+    expect(main().queryByText(/Left/)).not.toBeInTheDocument();
+    expect(main().queryByRole('progressbar')).not.toBeInTheDocument();
+  });
+});
+
+it('a case one has approved is not the next one', async () => {
+  const large = caseWith('2000000.00');
+  const { events: _events, ...approved } = caseWith('2000000.00', approvedBy(nadia));
+  const { events: _none, ...waiting } = large;
+  const items = [
+    { ...approved, id: 'case-0002' },
+    { ...waiting, id: 'case-0003' },
+  ];
+  await open(nadia, large);
+  server.use(
+    http.get('/api/cases', () => HttpResponse.json({ items, total: 2, page: 1, pageSize: 100 })),
+    http.post(`${PATH}/approve`, () =>
+      HttpResponse.json(caseWith('2000000.00', approvedBy(nadia))),
+    ),
+  );
+  await userEvent.click(button('Approve'));
+  await userEvent.click(inDialog().getByRole('button', { name: 'Approve the case' }));
+  expect(await main().findByText('You approved the case')).toBeVisible();
+  expect(
+    await main().findByRole('link', { name: 'Next: 1 case waits for your decision' }),
+  ).toBeVisible();
+});
+
+describe('a new large case says who has to agree', () => {
+  it.each([
+    ['a trader', nora, 'Two approvers of team North have to agree'],
+    ['an approver', nadia, 'Two other approvers of team North have to agree'],
+  ])('%s', async (_name, person, words) => {
+    window.history.replaceState(
+      { usr: { justCreated: true }, key: 'k', idx: 0 },
+      '',
+      '/cases/case-0001',
+    );
+    const by = { id: person.id, name: person.name };
+    await open(person, { ...caseWith('2000000.00'), createdBy: by });
+    expect(main().getByText('The case is created').parentElement).toHaveTextContent(words);
+  });
+});
+
+it('the dialog says whether an approval is the last one', async () => {
+  await open(nadia, caseWith('2000000.00'));
+  await userEvent.click(button('Approve'));
+  expect(dialog()).toHaveTextContent('One more approval is needed after yours');
+  expect(dialog()).toHaveTextContent('You can still reject the case while it waits');
+  cleanup();
+
+  await open(noah, caseWith('2000000.00', approvedBy(nadia)));
+  await userEvent.click(button('Approve'));
+  expect(inDialog().getByText('Approved so far').parentElement).toHaveTextContent(
+    /Nadia Berg, 10 Mar 2027, \d\d:00/,
+  );
+  expect(dialog()).toHaveTextContent('Yours is the last approval that is needed');
+  expect(dialog()).not.toHaveTextContent('after yours');
+});
+
+describe('a rejection says whose approval it overrules', () => {
+  it.each([
+    ['the one who approved', nadia, /This ends the case, although you have approved it\./],
+    ['the other approver', noah, /This ends the case, although Nadia Berg has approved it\./],
+  ])('%s', async (_name, person, words) => {
+    await open(person, caseWith('2000000.00', approvedBy(nadia)));
+    expect(main().getByText(words)).toBeVisible();
+    await userEvent.click(button('Reject'));
+    expect(inDialog().getByText(words)).toBeVisible();
   });
 });

@@ -47,13 +47,13 @@ export function whyNot(user: User, c: Case): string | null {
   if (c.status === 'PENDING' && hasApproved(user, c)) {
     sentences.push(
       `You have approved this case. Another approver of ${team} has to approve it too.`,
-      // True for a trader too: the API does not say whether the creator is an approver.
-      `${c.createdBy.name} created the case and cannot.`,
+      // Without a name: the API does not say whether the creator could approve otherwise.
+      'The person who created a case cannot approve it.',
       'If the team has no other approver, the case waits until it has one.',
       'No message is sent, so tell them if it is urgent.',
     );
   } else if (c.status === 'PENDING' && !waitsFor(user, c)) {
-    sentences.push(whoDecides(user, c));
+    sentences.push(whoDecides(user, c), 'No message is sent, so tell an approver if it is urgent.');
   }
   if (cancelling(user, c).length === 0) {
     sentences.push(`Only ${c.createdBy.name}, who created it, or an approver can cancel it.`);
@@ -68,7 +68,12 @@ function whoDecides(user: User, c: Case): string {
   const [first] = c.approvals;
   if (first) {
     const second = `second approver of ${team} has to approve or reject it.`;
-    return `${first.by.name} has approved this case. ${isOwn ? `You created it, so a ${second}` : `A ${second}`}`;
+    return `${first.by.name} has approved this case. ${isOwn ? `You created it, so a ${second} If the team has no other approver, the case waits until it has one.` : `A ${second}`}`;
+  }
+  if (c.approvalsNeeded > 1) {
+    return isOwn
+      ? `You created this case, so two other approvers of ${team} have to approve it, or one of them rejects it. If the team has fewer, the case waits until it has them.`
+      : `Two approvers of ${team} have to approve this case, or one of them rejects it.`;
   }
   return isOwn
     ? `You created this case, so another approver of ${team} has to approve or reject it.`

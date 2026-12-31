@@ -78,6 +78,145 @@ test('a case is approved and settled on the screen', async ({ apiAs, page, signI
   await expect(main.getByRole('button')).toHaveCount(0);
 });
 
+test('a case is settled at once by keyboard', async ({ apiAs, page, signIn }) => {
+  const { id } = await createCase(await apiAs('user-nora'), { amount: '400000' });
+  await signIn(page, 'user-niels');
+  await openCase(page, id);
+  await button(page, 'Settle').focus();
+  await page.keyboard.press('Enter');
+  await expect(amount(page)).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(reference(page)).toBeFocused();
+  await page.keyboard.type('QLM-2027-0311');
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('main').getByText('You settled the case')).toBeVisible();
+  await expect(history(page)).toContainText('QLM-2027-0311');
+});
+
+/** `POST` requests to settle that the page sends from now on. */
+function countSettling(page: Page): string[] {
+  const sent: string[] = [];
+  page.on('request', (request) => {
+    if (request.method() === 'POST' && request.url().endsWith('/settle')) sent.push(request.url());
+  });
+  return sent;
+}
+
+const amount = (page: Page) => dialog(page).getByLabel('Amount in EUR');
+const reference = (page: Page) => dialog(page).getByLabel('Reference of the settlement');
+
+test('a large case is approved by two people on the screen', async ({ apiAs, page, signIn }) => {
+  const { id } = await createCase(await apiAs('user-nora'), { amount: '2000000' });
+  const main = page.getByRole('main');
+  const approvals = main.getByRole('list', { name: 'Approvals' });
+  await signIn(page, 'user-nadia');
+  await openCase(page, id);
+  await button(page, 'Approve').click();
+  await dialog(page).getByRole('button', { name: 'Approve the case' }).click();
+  await expect(main.getByText('You approved the case')).toBeVisible();
+  await expect(main.getByText('1 of 2')).toBeVisible();
+  await expect(main.getByText('One more approval is needed.', { exact: true })).toBeVisible();
+  await expect(approvals.getByRole('listitem')).toHaveText([/^Nadia Berg.*10 Mar 2027, /]);
+  await expect(main).not.toContainText('can go ahead');
+  await expect(main.getByRole('button')).toHaveText(['Reject', 'Cancel the case']);
+
+  await signOut(page);
+  await signIn(page, 'user-noah');
+  await openCase(page, id);
+  await button(page, 'Approve').click();
+  await dialog(page).getByRole('button', { name: 'Approve the case' }).click();
+  await expect(main.getByText('You approved the case')).toBeVisible();
+  await expect(main).toContainText('The trade can go ahead');
+  await expect(approvals.getByRole('listitem')).toHaveText([/^Nadia Berg/, /^Noah Vance/]);
+  await expect(main.getByText('1 of 2')).toHaveCount(0);
+  await expect(button(page, 'Settle')).toBeVisible();
+});
+
+test('the second approver needs no reload', async ({ apiAs, page, signIn }) => {
+  const created = await createCase(await apiAs('user-nora'), { amount: '2000000' });
+  await signIn(page, 'user-noah');
+  await openCase(page, created.id);
+  await button(page, 'Approve').click();
+  await act(await apiAs('user-nadia'), created, 'approve');
+  await dialog(page).getByRole('button', { name: 'Approve the case' }).click();
+  const main = page.getByRole('main');
+  await expect(main.getByText('You approved the case')).toBeVisible();
+  await expect(main.getByText('Nadia Berg approved it before that.')).toBeVisible();
+  await expect(main).toContainText('The trade can go ahead');
+});
+
+test('a case is settled in parts on the screen', async ({ apiAs, page, signIn }) => {
+  const { id } = await createCase(await apiAs('user-nora'), { amount: '400000' });
+  const main = page.getByRole('main');
+  const settlements = main.getByRole('list', { name: 'Settlements' }).getByRole('listitem');
+  await signIn(page, 'user-niels');
+  await openCase(page, id);
+  await button(page, 'Settle').click();
+  await expect(amount(page)).toHaveValue('400,000.00');
+  await amount(page).fill('150,000');
+  await reference(page).fill('REF-1');
+  await dialog(page).getByRole('button', { name: 'Settle 150,000.00 EUR' }).click();
+  await expect(main.getByText('You settled 150,000.00 EUR of this case')).toBeVisible();
+  await expect(main.getByText('Partly settled', { exact: true })).toBeVisible();
+  const progress = main.getByRole('region', { name: 'Settled so far', exact: true });
+  await expect(progress).toContainText('150,000.00 EUR');
+  await expect(progress).toContainText('250,000.00 EUR');
+  await expect(settlements).toHaveText([/150,000\.00 EUR.*REF-1.*Niels Aro.*10 Mar 2027, /]);
+
+  await button(page, 'Settle').click();
+  await expect(amount(page)).toHaveValue('250,000.00');
+  await reference(page).fill('REF-2');
+  await dialog(page).getByRole('button', { name: 'Settle 250,000.00 EUR, the rest' }).click();
+  await expect(main.getByText('You settled the rest of this case')).toBeVisible();
+  await expect(main.getByText('Settled', { exact: true }).first()).toBeVisible();
+  await expect(settlements).toHaveText([/150,000\.00 EUR.*REF-1/, /250,000\.00 EUR.*REF-2/]);
+  await expect(main.getByRole('button')).toHaveCount(0);
+});
+
+test('an outdated rest is not settled', async ({ apiAs, page, signIn }) => {
+  const nora = await apiAs('user-nora');
+  const created = await createCase(nora, { amount: '400000' });
+  await signIn(page, 'user-niels');
+  await openCase(page, created.id);
+  const sent = countSettling(page);
+  await button(page, 'Settle').click();
+  await reference(page).fill('REF-1');
+  await act(nora, created, 'settle', { amount: '150000', reference: 'REF-N' });
+  await dialog(page).getByRole('button', { name: 'Settle the case' }).click();
+  await expect(dialog(page)).toContainText('Nora Lind settled 150,000.00 EUR of it');
+  await expect(dialog(page)).toContainText('Only 250,000.00 EUR is left');
+  await expect(amount(page)).toHaveValue('400,000.00');
+  await expect(reference(page)).toHaveValue('REF-1');
+  expect(sent).toEqual([]);
+  await dialog(page).getByRole('button', { name: 'Go back' }).click();
+  await expect(history(page).getByRole('listitem')).toHaveCount(2);
+});
+
+test('an outdated part is not settled', async ({ apiAs, page, signIn }) => {
+  const nora = await apiAs('user-nora');
+  const created = await createCase(nora, { amount: '400000' });
+  await signIn(page, 'user-niels');
+  await openCase(page, created.id);
+  const sent = countSettling(page);
+  await button(page, 'Settle').click();
+  await amount(page).fill('150000');
+  await reference(page).fill('REF-1');
+  await act(nora, created, 'settle', { amount: '150000', reference: 'REF-N' });
+  const settle = dialog(page).getByRole('button', { name: 'Settle 150,000.00 EUR' });
+  await settle.click();
+  await expect(dialog(page)).toContainText('Nora Lind settled 150,000.00 EUR of it');
+  await expect(dialog(page)).toContainText('250,000.00 EUR is left');
+  await expect(amount(page)).toHaveValue('150000');
+  await expect(reference(page)).toHaveValue('REF-1');
+  expect(sent).toEqual([]);
+
+  await settle.click();
+  const main = page.getByRole('main');
+  await expect(main.getByText('You settled 150,000.00 EUR of this case')).toBeVisible();
+  await expect(main).toContainText('100,000.00 EUR is left');
+  expect(sent).toHaveLength(1);
+});
+
 test('a rejection reaches the trader', async ({ apiAs, page, signIn }) => {
   const { id } = await createCase(await apiAs('user-nora'));
   await signIn(page, 'user-nadia');
@@ -180,18 +319,65 @@ test('a case of the other team is not found', async ({ apiAs, page, signIn }) =>
 });
 
 test('typed text is only text', async ({ apiAs, page, signIn }) => {
-  const created = await createCase(await apiAs('user-nora'));
+  const nora = await apiAs('user-nora');
+  const created = await createCase(nora);
   const reason = `<script>document.title = 'gone'</script>`.padEnd(500, 'x');
   await act(await apiAs('user-nadia'), created, 'reject', { reason });
+  const parts = await createCase(nora, { amount: '400000' });
+  for (let count = 0; count < 20; count += 1)
+    await act(nora, parts, 'settle', { amount: '10000.01', reference: reason });
   await signIn(page, 'user-nora');
+  const listed = page.getByRole('list', { name: 'Settlements' }).getByRole('listitem');
   for (const width of [390, 1280]) {
     await page.setViewportSize({ width, height: 844 });
     await openCase(page, created.id);
     await expect(history(page)).toContainText(reason);
     await expectAccessible(page, `A long reason at ${width} px`);
+
+    await openCase(page, parts.id);
+    await expect(listed).toHaveCount(20);
+    await expect(listed.last()).toContainText(reason);
+    await expectNothingCutOff(page, `Twenty settlements at ${width} px`);
+    await expectAccessible(page, `Twenty settlements at ${width} px`);
   }
-  await expect(page).toHaveTitle(`${created.id} · OTC Rescue`);
+  await expect(page).toHaveTitle(`${parts.id} · OTC Rescue`);
+
+  await page.route(`**/api/cases/${parts.id}`, async (route) => {
+    const response = await route.fetch();
+    const c = (await response.json()) as Case;
+    await route.fulfill({
+      response,
+      json: { ...c, amount: '999999999999.99', settledAmount: '111111111111.11' },
+    });
+  });
+  for (const width of [390, 1280]) {
+    await page.setViewportSize({ width, height: 844 });
+    await openCase(page, parts.id);
+    await expect(page.getByRole('region', { name: 'Settled so far', exact: true })).toContainText(
+      '888,888,888,888.88 EUR',
+    );
+    await expectNothingCutOff(page, `Twelve digits at ${width} px`);
+    await button(page, 'Settle').click();
+    await expect(amount(page)).toHaveValue('888,888,888,888.88');
+    await expectNothingCutOff(page, `The dialog with twelve digits at ${width} px`);
+    await dialog(page).getByRole('button', { name: 'Go back' }).click();
+  }
 });
+
+/** Fails when an element of the page has more text than it shows. */
+async function expectNothingCutOff(page: Page, where: string): Promise<void> {
+  const cutOff = await page.evaluate(() =>
+    Array.from(document.querySelectorAll('main *, dialog, dialog *, main'))
+      .filter(
+        (element) =>
+          !element.matches('.sr-only, progress') &&
+          element.clientWidth > 0 &&
+          element.scrollWidth > element.clientWidth + 1,
+      )
+      .map((element) => element.outerHTML.slice(0, 120)),
+  );
+  expect(cutOff, where).toEqual([]);
+}
 
 for (const colorScheme of ['light', 'dark'] as const) {
   test(`case and approvals are accessible at both widths: ${colorScheme}`, async ({
@@ -199,7 +385,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
     page,
     signIn,
   }) => {
-    test.slow(); // sixteen screens, each with a whole axe run
+    test.slow(); // over twenty screens, each with a whole axe run
     const nora = await apiAs('user-nora');
     const nadia = await apiAs('user-nadia');
     const pending = await createCase(nora);
@@ -208,6 +394,10 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await act(nadia, approved, 'approve');
     const settled = await createCase(nora, { amount: '200000' });
     await act(nora, settled, 'settle', { reference: 'REF-1' });
+    const large = await createCase(nora, { amount: '2000000' });
+    await act(await apiAs('user-noah'), large, 'approve');
+    const partly = await createCase(nora, { amount: '400000' });
+    await act(nora, partly, 'settle', { amount: '150000', reference: 'REF-2' });
 
     await signIn(page, 'user-nadia');
     await page.emulateMedia({ colorScheme });
@@ -216,7 +406,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
       await page.goto('/approvals');
       await expect(page.getByRole('list', { name: 'Waiting for your decision' })).toBeVisible();
       await expectAccessible(page, `Approvals at ${width} px`);
-      for (const c of [settled, pending, approved]) {
+      for (const c of [settled, large, partly, pending, approved]) {
         await openCase(page, c.id);
         await expectAccessible(page, `${c.id} at ${width} px`);
       }
@@ -225,6 +415,10 @@ for (const colorScheme of ['light', 'dark'] as const) {
       for (const name of ['Approve', 'Reject', 'Cancel the case']) {
         await tryDialog(page, name, width);
       }
+      await openCase(page, large.id);
+      for (const name of ['Approve', 'Reject']) await tryDialog(page, name, width);
+      await openCase(page, partly.id);
+      await tryDialog(page, 'Settle', width);
     }
   });
 }
@@ -235,11 +429,17 @@ async function tryDialog(page: Page, name: string, width: number): Promise<void>
   await page.keyboard.press('Enter');
   await expect(dialog(page).locator(':focus')).toHaveCount(1);
   if (name === 'Settle' || name === 'Reject') {
-    await expect(dialog(page).getByRole('textbox')).toBeFocused();
+    if (name === 'Settle') {
+      await expect(amount(page)).toBeFocused();
+      await page.keyboard.press('Tab');
+    }
+    const note = name === 'Settle' ? reference(page) : dialog(page).getByLabel('Reason');
+    await expect(note).toBeFocused();
     await page.keyboard.press('Tab');
     await page.keyboard.press('Tab');
     await page.keyboard.press('Enter');
     await expect(dialog(page).locator('[aria-invalid]')).toBeFocused();
+    await expect(note).toBeFocused();
   } else if (name === 'Approve') {
     await expect(dialog(page).getByRole('button', { name: 'Go back' })).toBeFocused();
   }

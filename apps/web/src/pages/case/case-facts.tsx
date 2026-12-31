@@ -33,6 +33,11 @@ export function Consent({ client }: { client: Client }) {
   return <span className="text-danger">{`Ended on ${day}`}</span>;
 }
 
+/** When the desk takes trades: `Monday to Friday before 17:00, Berlin time`. */
+export function hoursWords({ cutoff, timezone }: Desk): string {
+  return `Monday to Friday before ${cutoff}, ${zoneWords(timezone)}`;
+}
+
 /** Everything about the trade, the client and the desk that a decision needs. */
 export function CaseFacts({ c }: { c: Case }) {
   const clients = useClients();
@@ -74,10 +79,11 @@ export function CaseFacts({ c }: { c: Case }) {
               ({ min, max }) => `${formatMoney(min)} to ${formatMoney(max, c.currency)}`,
             ),
           },
+          { label: 'Takes trades', value: ofDesk(hoursWords) },
           {
-            label: 'Takes trades',
+            label: 'Limit for open cases',
             value: ofDesk(
-              ({ cutoff, timezone }) => `Monday to Friday before ${cutoff}, ${zoneWords(timezone)}`,
+              ({ openLimit }) => `${formatMoney(openLimit, c.currency)}, both teams together`,
             ),
           },
         ]}
