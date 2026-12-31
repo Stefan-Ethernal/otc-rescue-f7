@@ -339,7 +339,7 @@ test('a case is handed over on the screen', async ({ apiAs, page, signIn }) => {
   await signIn(page, 'user-niels');
   await openCase(page, id);
   await expect(main.getByText('Owner: you')).toBeVisible();
-  await expect(main.getByText('Nora Lind handed it over.')).toBeVisible();
+  await expect(main.getByText(/^Nora Lind handed it over on /)).toBeVisible();
   await expect(main.getByRole('button')).toHaveText(['Cancel the case', 'Hand over']);
 });
 

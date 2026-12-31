@@ -13,6 +13,7 @@ import { act, cleanup, render, screen, waitFor, within } from '@testing-library/
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw/http';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { formatMoment } from '../../lib/format';
 import { App } from '../../app';
 import { adam, nadia, nora, refusal, sessionOf, startTestServer } from '../../test-server';
 
@@ -1844,12 +1845,20 @@ it.each([
   ['a trader', nora],
   ['an approver', nadia],
   ['an administrator', adam],
-])('an approved case tells %s that the team agrees who makes the trade', async (_name, person) => {
-  await open(person, caseOf(nora, event('APPROVED', nadia)));
-  expect(standing()).toHaveTextContent(
-    'The team agrees who makes the trade: this page does not show whether somebody has started.',
-  );
-});
+])(
+  'an approved case tells %s who looks after it and that the team agrees who trades',
+  async (_name, person) => {
+    await open(person, caseOf(nora, event('APPROVED', nadia)));
+    expect(standing()).toHaveTextContent(
+      person.id === nora.id
+        ? 'You look after the case as its owner.'
+        : 'Nora Lind looks after the case as its owner.',
+    );
+    expect(standing()).toHaveTextContent(
+      'The team agrees who makes the trade: this page does not show whether somebody has started.',
+    );
+  },
+);
 
 describe('the approval dialog says who can still cancel', () => {
   it.each<[string, User, Case]>([
@@ -1985,6 +1994,10 @@ describe('the dialog offers only who can receive the case', () => {
       'Not in the list: Nadia Berg. Whoever has approved a case cannot become its owner.',
     );
     expect(inDialog().getByText('Owner').parentElement).toHaveTextContent('Nora Lind');
+    expect(inDialog().getByLabelText('Note (optional)')).toHaveAccessibleDescription(
+      /No message is sent/,
+    );
+    expect(dialog()).not.toHaveTextContent('still settle it');
   });
 
   it.each<[string, User, Case, string]>([
@@ -1995,6 +2008,12 @@ describe('the dialog offers only who can receive the case', () => {
       'can cancel it or hand it over. You no longer can. You cannot take it back yourself: only the new owner or an approver can hand it back.',
     ],
     ['an approver, of a trader', noah, large, 'hand it over. Nora Lind no longer can.'],
+    [
+      'an approver, of an approved case',
+      nadia,
+      caseOf(nora, event('APPROVED', noah)),
+      'Nora Lind no longer can. Every trader and approver of the team can still settle it. The approval by Noah Vance stays.',
+    ],
     [
       'an approver, of their own',
       nadia,
@@ -2011,7 +2030,7 @@ describe('the dialog offers only who can receive the case', () => {
       'the owner, partly settled',
       nora,
       caseWith(four, settledBy(niels, '150000.00', 'REF-1')),
-      'looks after the case from now on, and can hand it over. You no longer can.',
+      'looks after the case from now on, and can hand it over. You no longer can. You cannot take it back yourself: only the new owner or an approver can hand it back. Every trader and approver of the team can still settle it.',
     ],
   ])('says what changes, to %s', async (_name, person, c, words) => {
     await open(person, c);
@@ -2503,19 +2522,54 @@ describe('a lost handover goes by who was sent, not by who is chosen now', () =>
     ).toBeVisible();
   });
 
-  it('when it is left and not certain, it names who was sent', async () => {
+  it.each([
+    ['somebody else is chosen', NOAH, ' You had chosen Noah Vance, with the note On holiday'],
+    ['nobody is chosen any more', 'Choose a person', ' You had typed: On holiday'],
+  ])(
+    'when it is left and not certain, it names who was sent: %s',
+    async (_name, choice, chosen) => {
+      await open(nadia, caseOf(nora));
+      actingApi('handover', caseOf(nora), () => HttpResponse.error());
+      server.use(noCase());
+      await chooseReceiver(NIELS);
+      await userEvent.type(inDialog().getByLabelText('Note (optional)'), 'On holiday');
+      await pressHandOver();
+      await mayHaveCounted();
+      await userEvent.selectOptions(newOwner(), choice);
+      await userEvent.click(inDialog().getByRole('button', { name: 'Go back' }));
+      const title = await main().findByText('It is not certain whether the case was handed over');
+      expect(title.closest('[role=alert]')).toHaveTextContent(
+        `You had sent it to Niels Aro, without a clear answer.${chosen}`,
+      );
+    },
+  );
+
+  it.each([
+    ['only the first', [niels]],
+    ['only the second', [noah]],
+    ['the first, then the second', [niels, noah]],
+    ['the second, then the first', [noah, niels]],
+  ])('of two without an answer, %s arrives', async (_name, arrived) => {
     await open(nadia, caseOf(nora));
-    actingApi('handover', caseOf(nora), () => HttpResponse.error());
-    server.use(noCase());
+    const { state, posted } = actingApi('handover', caseOf(nora), () => HttpResponse.error());
     await chooseReceiver(NIELS);
     await pressHandOver();
     await mayHaveCounted();
     await userEvent.selectOptions(newOwner(), NOAH);
-    await userEvent.click(inDialog().getByRole('button', { name: 'Go back' }));
-    const title = await main().findByText('It is not certain whether the case was handed over');
-    expect(title.closest('[role=alert]')).toHaveTextContent(
-      'You had sent it to Niels Aro, without a clear answer. You had chosen Noah Vance',
+    await pressHandOver();
+    await mayHaveCounted();
+    expect(posted.mock.calls).toEqual([[{ userId: niels.id }], [{ userId: noah.id }]]);
+
+    state.c = caseOf(nora, ...arrived.map((to, index) => handover(nadia, to, null, 11 + index)));
+    comeBack();
+    const last = arrived.at(-1)!.name;
+    const title = await main().findByText(`You handed the case over to ${last}`);
+    expect(title.closest('[tabindex]')).toHaveTextContent(`${last} owns the case now.`);
+    const before = main().queryAllByText(/before that\.$/);
+    expect(before.map(({ textContent }) => textContent)).toEqual(
+      arrived.slice(0, -1).map(({ name }) => `You yourself handed it over to ${name} before that.`),
     );
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 
   it('starting again looks first, also after another dialog', async () => {
@@ -2886,6 +2940,7 @@ describe('taking a case over is called so', () => {
 
 describe('the top card says whose case it is', () => {
   const top = () => main().getByText(/^Owner: /).parentElement;
+  const handedAt = formatMoment('2027-03-10T11:00:00.000Z'); // in the zone of this computer
 
   it.each<[string, User, Case, string]>([
     ['without a handover', niels, caseOf(nora), 'Owner: Nora Lind'],
@@ -2894,19 +2949,19 @@ describe('the top card says whose case it is', () => {
       'with the note, to the new owner',
       niels,
       caseOf(nora, handover(nora, niels, 'Call the client')),
-      'Owner: youNora Lind handed it over.Note: Call the client',
+      `Owner: youNora Lind handed it over on ${handedAt}.Note: Call the client`,
     ],
     [
       'to an administrator, with the last of two handovers',
       adam,
       caseOf(nora, handover(nora, niels, 'Old', 10), handover(nadia, nadia)),
-      'Owner: Nadia BergNadia Berg took it over from Niels Aro.',
+      `Owner: Nadia BergNadia Berg took it over from Niels Aro on ${handedAt}.`,
     ],
     [
       'to whoever took it over',
       nadia,
       caseOf(nora, handover(nadia, nadia)),
-      'Owner: youYou took it over from Nora Lind.',
+      `Owner: youYou took it over from Nora Lind on ${handedAt}.`,
     ],
     [
       'and only that once it is final',

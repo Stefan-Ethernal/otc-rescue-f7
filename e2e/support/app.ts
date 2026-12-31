@@ -8,6 +8,7 @@ import { createDb, type Db } from '../../apps/api/src/db/db.js';
 import { parseSeed, SEED_FILE } from '../../apps/api/src/db/seed-file.js';
 import { seedDatabase } from '../../apps/api/src/db/seed.js';
 import { restoreStage1 } from '../../apps/api/test/support/stage-1.js';
+import { restoreStage2 } from '../../apps/api/test/support/stage-2.js';
 import {
   createEmptyDatabase,
   createTestDatabase,
@@ -230,21 +231,25 @@ export const test = base.extend<TestFixtures, WorkerFixtures>({
 });
 
 /**
- * `test` with a server on an installation of stage 1 that `pnpm db:migrate` has brought up to date. The
- * tests of a worker share it, so each works on cases of its own; `resetData` would empty it.
+ * `test` with a server on an installation of an earlier stage that `pnpm db:migrate` has brought up to
+ * date. The tests of a worker share it, so each works on cases of its own; `resetData` would empty it.
  */
-export const testOnStage1 = test.extend<object, WorkerFixtures>({
-  database: [
-    // oxlint-disable-next-line no-empty-pattern -- see `database` above
-    async ({}, use, workerInfo) => {
-      const database = await createEmptyDatabase('e2e', `stage_1_${workerInfo.workerIndex}`);
-      await restoreStage1(database.url);
-      await runScript(database.url, 'db:migrate');
-      const db = createDb(database.url, 2);
-      await use({ url: database.url, db });
-      await db.close();
-      await database.drop();
-    },
-    { scope: 'worker' },
-  ],
-});
+const testOnInstallation = (name: string, restore: (url: string) => Promise<void>) =>
+  test.extend<object, WorkerFixtures>({
+    database: [
+      // oxlint-disable-next-line no-empty-pattern -- see `database` above
+      async ({}, use, workerInfo) => {
+        const database = await createEmptyDatabase('e2e', `${name}_${workerInfo.workerIndex}`);
+        await restore(database.url);
+        await runScript(database.url, 'db:migrate');
+        const db = createDb(database.url, 2);
+        await use({ url: database.url, db });
+        await db.close();
+        await database.drop();
+      },
+      { scope: 'worker' },
+    ],
+  });
+
+export const testOnStage1 = testOnInstallation('stage_1', restoreStage1);
+export const testOnStage2 = testOnInstallation('stage_2', restoreStage2);

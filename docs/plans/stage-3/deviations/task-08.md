@@ -1,0 +1,10 @@
+# Task 08 deviations
+
+- Decided (class 4): the rows S1 to S8 ask only for what no test proves yet. Evidence: round 0 named the test that proves each other part. Undo: restore the rows.
+- Decided (class 4): Step 4 is run by the main session, with scripts outside the repository. Evidence: it needs a clone and an old version, not a test that stays. Undo: none needed.
+- Decided (class 4): two minors of the last review of task 07 are fixed here. Evidence: the full checks of task 07 had already run. Undo: revert the commit `fix(web)`.
+- Decided (class 4): somebody who was sent the case and is still the one chosen is named once, as chosen. Evidence: `after a lost answer, also when somebody else is chosen since`. Undo: remove `if (receiver) others.delete(receiver.id)` in `Typed`.
+- Decided (class 4): in S5 the handovers come before the approvals and settlements. Evidence: this allows every open status for each chain, and S4, S6 and S12 cover approval before handover. Undo: swap `handovers` and `steps` in `newCase`.
+- Decided (class 4): an approved case says that its owner looks after it, and the dialog of a handover that the whole team can still settle. Evidence: UX review, a major; who may settle stays as `spec/product.md` says. Undo: `standingOf` in `case.tsx`, `handoverMeaning` in `handover-fields.tsx`.
+- Decided (class 4): the top of the case names the moment of the last handover, and the note's hint says that no message is sent. Evidence: UX review, two minors. Undo: `Ownership` in `case.tsx`, the hint in `action-dialog.tsx`.
+- Decided (class 4): four majors of the UX review of the whole walk are not fixed here but reported as known gaps: a mark for newly received cases, one filter for all open cases, "open now" in the reader's time, and "record" instead of "settle". Evidence: the first three need data or a filter that `spec/api.md` does not have (D20), and "settle" is the word of `spec/product.md`; `docs/brief-3.md` asks for none of them. Undo: a further change of the API.

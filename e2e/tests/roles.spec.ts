@@ -104,14 +104,15 @@ test.describe('everybody sees what the product gives them', () => {
     });
   }
 
-  /** The buttons of a case and the requests behind them. */
-  const ACTIONS = [
+  /** The buttons of a case and the requests behind them; a case goes to a trader who does not own it. */
+  const actionsOn = (ownerId: string) => [
     { button: 'Approve', path: 'approve', data: {} },
     { button: 'Reject', path: 'reject', data: { reason: 'Too large.' } },
     { button: 'Settle', path: 'settle', data: { reference: 'S-1' } },
     { button: 'Cancel the case', path: 'cancel', data: {} },
-    { button: 'Hand over', path: 'handover', data: { userId: 'user-niels' } },
+    { button: 'Hand over', path: 'handover', data: { userId: traderBeside(ownerId) } },
   ];
+  const traderBeside = (ownerId: string) => (ownerId === 'user-niels' ? 'user-nora' : 'user-niels');
 
   interface State {
     readonly amount: string;
@@ -125,7 +126,7 @@ test.describe('everybody sees what the product gives them', () => {
   const APPROVED_BY_NOAH = 'approved by Noah, one more is missing';
   const APPROVED = 'approved';
   const PARTLY_SETTLED = 'partly settled';
-  /** Noah creates none of the cases here, so he can decide on all of them. */
+  /** Noah owns none of the cases here, so he can decide on all of them. */
   const STATES = {
     [PENDING]: { amount: PENDING_AMOUNT, steps: [], status: 'PENDING' },
     [PENDING_FOR_TWO]: { amount: LARGE_AMOUNT, steps: [], status: 'PENDING' },
@@ -168,7 +169,17 @@ test.describe('everybody sees what the product gives them', () => {
   /** The same action for an approver who may also take the case. */
   const OR_TAKE_OVER = 'Hand over or take over';
   const FINISHED = { settled: [], rejected: [], cancelled: [] } as const;
-  /** For each person and creator, what `spec/product.md` allows in each state that can occur. */
+  /** An approver who has owned the case and does not now. */
+  const FORMER_APPROVER = {
+    [PENDING]: [CANCEL, OR_TAKE_OVER],
+    [PENDING_FOR_TWO]: [CANCEL, OR_TAKE_OVER],
+    [APPROVED_BY_NOAH]: [CANCEL, OR_TAKE_OVER],
+    [APPROVED]: ['Settle', CANCEL, OR_TAKE_OVER],
+    [PARTLY_SETTLED]: ['Settle', OR_TAKE_OVER],
+  } as const;
+  /** Who has owned a case, in order, the creator first. */
+  const chain = (...owners: string[]) => owners.join(' > ');
+  /** For each person and the owners of a case, what `spec/product.md` allows in each state that can occur. */
   const ALLOWED: Record<string, Record<string, Partial<Record<StateName, readonly string[]>>>> = {
     'user-nora': {
       'user-nora': {
@@ -186,6 +197,31 @@ test.describe('everybody sees what the product gives them', () => {
         [APPROVED]: ['Settle'],
         [PARTLY_SETTLED]: ['Settle'],
         ...FINISHED,
+      },
+      [chain('user-nora', 'user-niels')]: {
+        [PENDING]: [],
+        [PENDING_FOR_TWO]: [],
+        [APPROVED_BY_NOAH]: [],
+        [APPROVED]: ['Settle'],
+        [PARTLY_SETTLED]: ['Settle'],
+      },
+    },
+    'user-niels': {
+      [chain('user-nora', 'user-nadia', 'user-niels')]: {
+        [PENDING]: [CANCEL, HAND_OVER],
+        [PENDING_FOR_TWO]: [CANCEL, HAND_OVER],
+        [APPROVED_BY_NOAH]: [CANCEL, HAND_OVER],
+        [APPROVED]: ['Settle', CANCEL, HAND_OVER],
+        [PARTLY_SETTLED]: ['Settle', HAND_OVER],
+      },
+    },
+    'user-noah': {
+      [chain('user-nora', 'user-nadia', 'user-niels')]: {
+        [PENDING]: ['Approve', 'Reject', CANCEL, OR_TAKE_OVER],
+        [PENDING_FOR_TWO]: ['Approve', 'Reject', CANCEL, OR_TAKE_OVER],
+        [APPROVED_BY_NOAH]: ['Reject', CANCEL, HAND_OVER],
+        [APPROVED]: ['Settle', CANCEL, OR_TAKE_OVER],
+        [PARTLY_SETTLED]: ['Settle', OR_TAKE_OVER],
       },
     },
     'user-nadia': {
@@ -206,6 +242,16 @@ test.describe('everybody sees what the product gives them', () => {
         [PARTLY_SETTLED]: ['Settle', OR_TAKE_OVER],
         ...FINISHED,
       },
+      // She gave it away, and then she is a middle owner: she never decides on it.
+      [chain('user-nadia', 'user-nora')]: FORMER_APPROVER,
+      [chain('user-nora', 'user-nadia', 'user-niels')]: FORMER_APPROVER,
+      [chain('user-nora', 'user-nadia')]: {
+        [PENDING]: [CANCEL, HAND_OVER],
+        [PENDING_FOR_TWO]: [CANCEL, HAND_OVER],
+        [APPROVED_BY_NOAH]: [CANCEL, HAND_OVER],
+        [APPROVED]: ['Settle', CANCEL, HAND_OVER],
+        [PARTLY_SETTLED]: ['Settle', HAND_OVER],
+      },
     },
     // An administrator creates no case.
     'user-adam': {
@@ -220,47 +266,52 @@ test.describe('everybody sees what the product gives them', () => {
     },
   };
 
-  for (const [userId, creators] of Object.entries(ALLOWED)) {
-    test(`the actions offered are those the API accepts, as ${userId}`, async ({
-      apiAs,
-      page,
-      signIn,
-    }) => {
-      test.slow(); // up to seventeen pages, and six cases for each
-      const people = new Map<string, APIRequestContext>();
-      for (const id of new Set([userId, ...Object.keys(creators), 'user-nadia', 'user-noah']))
-        people.set(id, await apiAs(id));
-      const personOf = (id: string) => people.get(id)!;
+  for (const [userId, chains] of Object.entries(ALLOWED)) {
+    for (const [owned, states] of Object.entries(chains)) {
+      const owners = owned.split(' > ');
+      test(`the actions offered are those the API accepts, as ${userId}, owned by ${owned}`, async ({
+        apiAs,
+        page,
+        signIn,
+      }) => {
+        test.slow(); // up to nine pages, and six cases for each
+        const people = new Map<string, APIRequestContext>();
+        for (const id of new Set([userId, ...owners, 'user-nadia', 'user-noah']))
+          people.set(id, await apiAs(id));
+        const personOf = (id: string) => people.get(id)!;
 
-      const newCase = async (creatorId: string, { amount, steps, status }: State) => {
-        const id = await createCase(personOf(creatorId), 'client-03', amount);
-        for (const { by, path, data = {} } of steps) {
-          const response = await personOf(by).post(`/api/cases/${id}/${path}`, { data });
-          expect(response.status(), `${by}: ${path}`).toBe(200);
-        }
-        expect((await read<Case>(personOf(creatorId), `/api/cases/${id}`)).status).toBe(status);
-        return id;
-      };
+        const newCase = async ({ amount, steps, status }: State) => {
+          const id = await createCase(personOf(owners[0]!), 'client-03', amount);
+          const handovers = owners.slice(1).map((receiver, index) => ({
+            by: owners[index]!,
+            path: 'handover',
+            data: { userId: receiver },
+          }));
+          for (const { by, path, data = {} } of [...handovers, ...steps]) {
+            const response = await personOf(by).post(`/api/cases/${id}/${path}`, { data });
+            expect(response.status(), `${by}: ${path}`).toBe(200);
+          }
+          expect((await read<Case>(personOf(owners[0]!), `/api/cases/${id}`)).status).toBe(status);
+          return id;
+        };
 
-      await signIn(page, userId);
-      for (const [creatorId, states] of Object.entries(creators)) {
+        await signIn(page, userId);
         for (const [name, allowed] of Object.entries(states)) {
           const state = STATES[name as StateName];
           const accepted: string[] = [];
-          for (const { button, path, data } of ACTIONS) {
-            const id = await newCase(creatorId, state);
+          for (const { button, path, data } of actionsOn(owners.at(-1)!)) {
+            const id = await newCase(state);
             const response = await personOf(userId).post(`/api/cases/${id}/${path}`, { data });
             if (response.status() === 200) accepted.push(button);
           }
-          const where = `${name}, created by ${creatorId}`;
-          await page.goto(`/cases/${await newCase(creatorId, state)}`);
-          await expect(page.getByRole('list', { name: 'History' }), where).toBeVisible();
+          await page.goto(`/cases/${await newCase(state)}`);
+          await expect(page.getByRole('list', { name: 'History' }), name).toBeVisible();
           const offered = await main(page).getByRole('button').allInnerTexts();
           const wanted = allowed.map((action) => (action === OR_TAKE_OVER ? HAND_OVER : action));
-          expect(accepted.toSorted(), `accepted: ${where}`).toEqual(wanted.toSorted());
-          expect(offered.toSorted(), `offered: ${where}`).toEqual(allowed.toSorted());
+          expect(accepted.toSorted(), `accepted: ${name}`).toEqual(wanted.toSorted());
+          expect(offered.toSorted(), `offered: ${name}`).toEqual(allowed.toSorted());
         }
-      }
-    });
+      });
+    }
   }
 });

@@ -631,6 +631,50 @@ describe('an installation of an earlier stage (e2e)', () => {
     }
   });
 
+  it('nobody decides on an older case they have owned', async () => {
+    const database = await stage2('own_case');
+    await runScript(database.url, 'db:migrate');
+    const app = await appOn(database);
+    const nadia = await app.as('user-nadia');
+    const path = '/api/cases/case-0002'; // created by Nadia
+
+    const given = await nadia.post(`${path}/handover`).send({ userId: 'user-nora' });
+    expect([given.status, given.body]).toMatchObject([200, { status: 'PENDING' }]);
+    for (const [action, body] of [
+      ['approve', {}],
+      ['reject', { reason: 'Too large.' }],
+    ] as const) {
+      const refused = await nadia.post(`${path}/${action}`).send(body);
+      expect([refused.status, refused.body], `${action}`).toMatchObject([
+        403,
+        { code: 'OWN_CASE' },
+      ]);
+    }
+    expect((await nadia.get(path)).body).toEqual(given.body);
+
+    const approved = await (await app.as('user-noah')).post(`${path}/approve`);
+    expect([approved.status, approved.body]).toMatchObject([200, { status: 'APPROVED' }]);
+  });
+
+  it('an approval from before the update still bars its approver', async () => {
+    const database = await stage2('has_approved');
+    await runScript(database.url, 'db:migrate');
+    const nora = await (await appOn(database)).as('user-nora');
+    const path = '/api/cases/case-0005'; // created by Nora, approved by Nadia
+    const before = (await nora.get(path)).body as Case;
+    expect(before.approvals).toMatchObject([{ by: { id: 'user-nadia' } }]);
+
+    const refused = await nora.post(`${path}/handover`).send({ userId: 'user-nadia' });
+    expect([refused.status, refused.body]).toMatchObject([422, { code: 'HAS_APPROVED' }]);
+    expect((await nora.get(path)).body).toEqual(before);
+
+    const given = await nora.post(`${path}/handover`).send({ userId: 'user-niels' });
+    expect([given.status, given.body]).toMatchObject([
+      200,
+      { owner: { id: 'user-niels' }, approvals: before.approvals },
+    ]);
+  });
+
   it.each([
     ['stage 1', stage1, 24, 2],
     ['stage 2', stage2, 32, 1],
