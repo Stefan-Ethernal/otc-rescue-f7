@@ -31,25 +31,39 @@ export function whyNot(user: User, c: Case): string | null {
   const team = `team ${teamName(c.teamId)}`;
   if (user.role === 'ADMIN') {
     return c.status === 'PENDING'
-      ? `As an administrator you can only look. An approver of ${team} has to approve or reject this case.`
+      ? `As an administrator you can only look. ${whoDecides(user, c)}`
       : `As an administrator you can only look. A trader or an approver of ${team} settles this case.`;
   }
   const sentences: string[] = [];
   if (c.status === 'PENDING' && hasApproved(user, c)) {
     sentences.push(
-      `You have approved this case. Another approver of ${team} has to approve it too before the trade can go ahead.`,
+      `You have approved this case. Another approver of ${team} has to approve it too.`,
+      // True for a trader too: the API does not say whether the creator is an approver.
+      `${c.createdBy.name} created the case and cannot.`,
+      'If the team has no other approver, the case waits until it has one.',
+      'No message is sent, so tell them if it is urgent.',
     );
   } else if (c.status === 'PENDING' && !waitsFor(user, c)) {
-    sentences.push(
-      user.role === 'APPROVER'
-        ? `You created this case, so another approver of ${team} has to approve or reject it.`
-        : `An approver of ${team} has to approve or reject this case.`,
-    );
+    sentences.push(whoDecides(user, c));
   }
   if (cancelling(user, c).length === 0) {
     sentences.push(`Only ${c.createdBy.name}, who created it, or an approver can cancel it.`);
   }
   return sentences.length === 0 ? null : sentences.join(' ');
+}
+
+/** For somebody who can neither approve nor reject the pending case, and has not approved it. */
+function whoDecides(user: User, c: Case): string {
+  const team = `team ${teamName(c.teamId)}`;
+  const isOwn = user.role === 'APPROVER' && user.id === c.createdBy.id;
+  const [first] = c.approvals;
+  if (first) {
+    const second = `second approver of ${team} has to approve or reject it.`;
+    return `${first.by.name} has approved this case. ${isOwn ? `You created it, so a ${second}` : `A ${second}`}`;
+  }
+  return isOwn
+    ? `You created this case, so another approver of ${team} has to approve or reject it.`
+    : `An approver of ${team} has to approve or reject this case.`;
 }
 
 /** Also after one's own approval, as long as the case waits for another one. */

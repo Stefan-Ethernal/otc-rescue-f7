@@ -60,22 +60,60 @@ describe('only possible actions are offered', () => {
     expect(whyNot(user, c) ?? 'nobody else').toMatch(sentence);
   });
 
-  it('an approver who has approved may still reject or cancel, and learns what is missing', () => {
-    const at = '2027-03-10T10:00:00.000Z';
-    const c: Case = {
-      ...caseOf(other, 'PENDING'),
+  /** Needs two approvals and has the one of this person. */
+  function caseWithOneApproval(creator: string, approver: string): Case {
+    return {
+      ...caseOf(creator, 'PENDING'),
       amount: '2000000.00',
       approvalsNeeded: 2,
-      approvals: [{ by: { id: own, name: own }, at }],
+      approvals: [{ by: { id: approver, name: approver }, at: '2027-03-10T10:00:00.000Z' }],
     };
+  }
+
+  it('an approver who has approved may still reject or cancel, and learns what is missing', () => {
+    const c = caseWithOneApproval(other, own);
     expect(allowedActions(person(own, 'APPROVER'), c)).toEqual(['reject', 'cancel']);
-    expect(whyNot(person(own, 'APPROVER'), c)).toMatch(
-      /^You have approved this case\. Another approver of team North has to approve it too/,
+    expect(whyNot(person(own, 'APPROVER'), c)).toBe(
+      'You have approved this case. Another approver of team North has to approve it too. ' +
+        'Nora created the case and cannot. ' +
+        'If the team has no other approver, the case waits until it has one. ' +
+        'No message is sent, so tell them if it is urgent.',
     );
 
     const colleague = person('Noah', 'APPROVER');
     expect(allowedActions(colleague, c)).toEqual(['approve', 'reject', 'cancel']);
     expect(whyNot(colleague, c)).toBeNull();
+  });
+
+  it.each<[string, Role, string, string]>([
+    [
+      'a trader',
+      'TRADER',
+      other,
+      'Noah has approved this case. A second approver of team North has to approve or reject it. ' +
+        'Only Nora, who created it, or an approver can cancel it.',
+    ],
+    [
+      'the trader who created it',
+      'TRADER',
+      own,
+      'Noah has approved this case. A second approver of team North has to approve or reject it.',
+    ],
+    [
+      'the approver who created it',
+      'APPROVER',
+      own,
+      'Noah has approved this case. You created it, so a second approver of team North has to approve or reject it.',
+    ],
+    [
+      'an administrator',
+      'ADMIN',
+      other,
+      'As an administrator you can only look. ' +
+        'Noah has approved this case. A second approver of team North has to approve or reject it.',
+    ],
+  ])('after a first approval %s learns who gave it', (_name, role, creator, sentence) => {
+    expect(whyNot(person(own, role), caseWithOneApproval(creator, 'Noah'))).toBe(sentence);
   });
 
   it.each<CaseStatus>(['REJECTED', 'SETTLED', 'CANCELLED'])(
