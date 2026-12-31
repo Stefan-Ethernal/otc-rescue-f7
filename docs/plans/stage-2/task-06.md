@@ -60,10 +60,10 @@ and over HTTP. What does not hold is fixed here.
 
 - [x] **Step 5: Compare the tests** of stage 1 with now (`git diff 6004f8c -- '*.spec.ts' '*.test.ts*' '*.e2e-spec.ts'`) as S9 says.
 
-- [ ] **Step 6: Review the whole.** `/core:ux-review` of the walk of S1 and of an old case, and `core:security-reviewer` on the difference to `6004f8c`: roles,
+- [x] **Step 6: Review the whole.** `/core:ux-review` of the walk of S1 and of an old case, and `core:security-reviewer` on the difference to `6004f8c`: roles,
   teams, races on approvals and settlements, what the log holds. Fix what is major or above, each with a test.
 
-- [ ] **Step 7: Commit, then prove the clone.**
+- [x] **Step 7: Commit, then prove the clone.**
 
   ```bash
   git add e2e scripts spec docs/acceptance.md apps packages
