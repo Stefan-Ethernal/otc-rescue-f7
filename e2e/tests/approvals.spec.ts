@@ -138,6 +138,8 @@ function longCase(number: number, createdBy: Person, approver: Person): CaseSumm
     feeAmount: '4000000000.00',
     createdAt: '2027-03-10T09:00:00.000Z',
     createdBy,
+    owner: createdBy,
+    previousOwners: [],
   };
 }
 

@@ -321,6 +321,8 @@ function largeCase(n: number): CaseSummary {
     feeAmount: '4000000000.00',
     createdAt: '2027-03-10T09:00:00.000Z',
     createdBy: { id: 'user-nora', name: 'Maximiliane Featherstonehaugh-Cholmondeley' },
+    owner: { id: 'user-nora', name: 'Maximiliane Featherstonehaugh-Cholmondeley' },
+    previousOwners: [],
   };
 }
 

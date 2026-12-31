@@ -77,6 +77,35 @@ describe('the export of the cases (e2e)', () => {
     });
   }
 
+  /** Nadia, who may, hands the case over. */
+  async function handOver(id: string, userId: string, note?: string): Promise<void> {
+    const nadia = await app.as('user-nadia');
+    const response = await nadia.post(`/api/cases/${id}/handover`).send({ userId, note });
+    expect(response.status, `${response.text}`).toBe(200);
+  }
+
+  it('the file has the own cases', async () => {
+    const own = await createCase(nora);
+    const given = await createCase(nora, { deskId: 'desk-tidewater' });
+    await handOver(given.id, 'user-niels');
+    const received = await createCase(await app.as('user-niels'), { deskId: 'desk-tidewater' });
+    await handOver(received.id, 'user-nora');
+
+    expect(await idsOf(nora, { mine: 'true' })).toEqual([received.id, own.id]);
+    expect(await idsOf(nora, { mine: 'true', deskId: 'desk-tidewater' })).toEqual([received.id]);
+    for (const mine of ['', 'false']) {
+      expect(await idsOf(nora, { mine }), `${mine}`).toEqual([received.id, given.id, own.id]);
+    }
+    expect(await idsOf(await app.as('user-adam'), { mine: 'true' })).toEqual([]);
+    for (const query of ['mine=yes', 'mine=true&mine=true']) {
+      const response = await nora.get(`${PATH}?${query}`);
+      expect([response.status, response.body], `${query}`).toMatchObject([
+        400,
+        { code: 'VALIDATION_ERROR' },
+      ]);
+    }
+  });
+
   it('the export has every page of the narrowed list', async () => {
     const left = await createCase(nora, { deskId: 'desk-tidewater' });
     const settled = await createCase(nora);
@@ -144,6 +173,14 @@ describe('the export of the cases (e2e)', () => {
     });
 
     expect((await rowsOf(nora)).map((row) => row[NOTE])).toEqual(['REF-0930']);
+
+    const partly = await createCase(nora);
+    await settle(partly, 'REF-1', { part: 1n });
+    await handOver(partly.id, 'user-niels', 'On holiday');
+    const [row] = await rowsOf(nora, { q: partly.id });
+    expect(row?.slice(NOTE - 1)).toEqual(['Nora Lind', 'On holiday', '0.01']);
+    await handOver(partly.id, 'user-noah'); // without a note
+    expect((await rowsOf(nora, { q: partly.id }))[0]?.[NOTE]).toBe('');
   });
 
   it('what people typed stays text in a spreadsheet', async () => {
@@ -161,6 +198,13 @@ describe('the export of the cases (e2e)', () => {
     const inParts = await createCase(nora, { clientId: 'client-41' });
     await settle(inParts, 'paid', { part: 100_000_50n });
     await settle(inParts, '=2+3', { part: 200_000_00n });
+    const handed = ['=1+1', '<script>alert(1)</script>', 'back on\nMonday'];
+    for (const note of handed) {
+      const { id } = await createCase(nora, { clientId: 'client-41' });
+      await handOver(id, 'user-niels', note);
+      const { events } = (await nora.get(`/api/cases/${id}`)).body as Case;
+      expect(events.at(-1)?.note).toBe(note);
+    }
 
     const rows = (await rowsOf(nora)).toReversed();
     expect(rows.map((row) => row.slice(NOTE))).toEqual([
@@ -169,6 +213,9 @@ describe('the export of the cases (e2e)', () => {
       ["'\tcmd", '600000.00'],
       [notes[3], '600000.00'],
       ["'=2+3", '300000.50'],
+      ["'=1+1", '0.00'],
+      [handed[1], '0.00'],
+      [handed[2], '0.00'],
     ]);
     for (const row of rows) {
       expect(row).toHaveLength(HEADER.split(',').length);

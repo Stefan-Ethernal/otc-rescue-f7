@@ -64,6 +64,8 @@ function caseOf(creator: User, ...since: CaseEvent[]): Case {
     feeAmount: '2400.00',
     createdAt: created.at,
     createdBy: created.by,
+    owner: created.by,
+    previousOwners: [],
     events: [created, ...since],
   };
 }
@@ -301,7 +303,7 @@ describe('an approver is told about their own case', () => {
 
   it('that has one of two approvals, and waits until the team has another approver', async () => {
     const own = { id: nadia.id, name: nadia.name };
-    await open(nadia, { ...caseWith('2000000.00', approvedBy(noah)), createdBy: own });
+    await open(nadia, { ...caseWith('2000000.00', approvedBy(noah)), createdBy: own, owner: own });
     expect(
       main().getByRole('heading', { name: 'Next: another approver of team North decides' }),
     ).toBeVisible();
@@ -1583,7 +1585,7 @@ describe('a new large case says who has to agree', () => {
       '/cases/case-0001',
     );
     const by = { id: person.id, name: person.name };
-    await open(person, { ...caseWith('2000000.00'), createdBy: by });
+    await open(person, { ...caseWith('2000000.00'), createdBy: by, owner: by });
     expect(main().getByText('The case is created').parentElement).toHaveTextContent(words);
   });
 });
@@ -1619,7 +1621,10 @@ describe('a rejection says whose approval it overrules', () => {
 const HOURS =
   'Approvals count only while Quarry Lane Markets takes trades: Monday to Friday before 17:00, Berlin time.';
 const twoMillion = '2000000.00';
-const createdBy = ({ id, name }: User) => ({ createdBy: { id, name } });
+const createdBy = ({ id, name }: User) => ({
+  createdBy: { id, name },
+  owner: { id, name },
+});
 /** The part of the page that says where the case stands. */
 const standing = () => main().getAllByRole('heading', { level: 2 })[0]!.parentElement!;
 

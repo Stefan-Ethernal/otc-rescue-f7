@@ -48,6 +48,8 @@ function caseNumber(n: number): CaseSummary {
     feeAmount: '2400.00',
     createdAt: '2027-03-10T09:00:00.000Z',
     createdBy: { id: 'user-nora', name: 'Nora Lind' },
+    owner: { id: 'user-nora', name: 'Nora Lind' },
+    previousOwners: [],
   };
 }
 

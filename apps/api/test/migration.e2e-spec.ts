@@ -126,7 +126,7 @@ async function settledCasesOf(url: string): Promise<SettlementRow[]> {
 
 /**
  * What stage 1 answered for its cases, newest first, made from its rows alone, with the approvals and
- * the settlements that every case shows since.
+ * the settlements that every case shows since, and with its creator as the owner.
  */
 function answersOfStage1(url: string): Promise<Case[]> {
   return answersOf(
@@ -148,7 +148,10 @@ async function answersOf(
   settledByEvent: string,
 ): Promise<Case[]> {
   const cases = await rowsOf<
-    Omit<CaseSummary, 'createdAt' | 'createdBy' | 'approvals' | 'settlements'> & {
+    Omit<
+      CaseSummary,
+      'createdAt' | 'createdBy' | 'owner' | 'previousOwners' | 'approvals' | 'settlements'
+    > & {
       createdAt: Date;
       createdById: string;
       createdByName: string;
@@ -175,6 +178,8 @@ async function answersOf(
     ...summary,
     createdAt: createdAt.toISOString(),
     createdBy: { id: createdById, name: createdByName },
+    owner: { id: createdById, name: createdByName },
+    previousOwners: [],
     approvals: events
       .filter(({ caseId, type }) => caseId === summary.id && type === 'APPROVED')
       .map(({ at, byId, by }) => ({ by: { id: byId, name: by }, at: at.toISOString() })),
@@ -570,6 +575,60 @@ describe('an installation of an earlier stage (e2e)', () => {
     await expectOwnerColumns(database.url);
 
     await expectToRead(database, before);
+  });
+
+  it.each([
+    ['stage 1', stage1, 24],
+    ['stage 2', stage2, 32],
+  ] as const)('an older case is handed over: %s', async (_name, restore, count) => {
+    const database = await restore('handover');
+    await runScript(database.url, 'db:migrate');
+    const app = await appOn(database);
+    const adam = await app.as('user-adam');
+    const cases = ((await adam.get('/api/cases?pageSize=100')).body as CasePage).items;
+    expect(cases).toHaveLength(count);
+    const teams = {
+      'team-north': [await app.as('user-nadia'), ['user-nora', 'user-niels']],
+      'team-south': [await app.as('user-sofia'), ['user-sami', 'user-selma']],
+    } as const;
+    const read = async (id: string) => (await adam.get(`/api/cases/${id}`)).body as Case;
+    /** An approver of its team hands it to the trader who did not create it. */
+    async function handOver({ id, teamId, createdBy }: CaseSummary) {
+      const [approver, traders] = teams[teamId as keyof typeof teams];
+      const userId = traders.find((trader) => trader !== createdBy.id)!;
+      return {
+        userId,
+        response: await approver.post(`/api/cases/${id}/handover`).send({ userId }),
+      };
+    }
+    const isOpen = ({ status }: CaseSummary) =>
+      ['PENDING', 'APPROVED', 'PARTIALLY_SETTLED'].includes(status);
+    const open = cases.filter(isOpen);
+    const finished = cases.filter((c) => !isOpen(c));
+    expect(open.length).toBeGreaterThan(5);
+    expect(finished.length).toBeGreaterThan(5);
+
+    for (const c of open) {
+      const before = await read(c.id);
+      const { userId, response } = await handOver(c);
+      const after = await read(c.id);
+      expect([response.status, response.body], `${response.text}`).toEqual([200, after]);
+      expect(after).toEqual({
+        ...before,
+        owner: { id: userId, name: expect.any(String) as unknown },
+        previousOwners: [before.createdBy],
+        events: [
+          ...before.events,
+          expect.objectContaining({ type: 'HANDED_OVER', note: null }) as unknown,
+        ],
+      });
+    }
+    for (const c of finished) {
+      const before = await read(c.id);
+      const { response } = await handOver(c);
+      expect([response.status, response.body]).toMatchObject([409, { code: 'INVALID_STATE' }]);
+      expect(await read(c.id)).toEqual(before);
+    }
   });
 
   it.each([

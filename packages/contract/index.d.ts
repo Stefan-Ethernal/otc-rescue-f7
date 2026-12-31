@@ -103,12 +103,25 @@ export interface Person {
   name: string;
 }
 
+/** Somebody of the own team. */
+export interface TeamMember {
+  id: string;
+  name: string;
+  role: Role;
+}
+
+export interface HandoverRequest {
+  /** Who receives the case. */
+  userId: string;
+  note?: string | null;
+}
+
 export interface CaseEvent {
   type: CaseEventType;
   /** ISO 8601 in UTC. */
   at: string;
   by: Person;
-  /** The reason or the reference. */
+  /** The reason, the reference, or what was written with a handover. */
   note: string | null;
 }
 
@@ -154,6 +167,13 @@ export interface Case {
   /** ISO 8601 in UTC. */
   createdAt: string;
   createdBy: Person;
+  /** The creator, or who received the case last. */
+  owner: Person;
+  /**
+   * Everybody who owned it before, in order, the creator first; empty without a handover. The nth event
+   * `HANDED_OVER` leads from the nth to the next of `[...previousOwners, owner]`.
+   */
+  previousOwners: Person[];
   /** Oldest first. */
   events: CaseEvent[];
 }
@@ -187,9 +207,11 @@ export type ErrorCode =
   | 'NOT_FOUND'
   | 'INVALID_STATE'
   | 'ALREADY_APPROVED'
+  | 'ALREADY_OWNER'
   | 'CONSENT_EXPIRED'
   | 'DESK_INELIGIBLE'
   | 'SETTLEMENT_TOO_LARGE'
+  | 'HAS_APPROVED'
   | 'IMPORT_INVALID'
   | 'TOO_MANY_ATTEMPTS';
 

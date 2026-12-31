@@ -38,6 +38,14 @@ describe('the query of the list', () => {
     }
   });
 
+  it('takes true or false for the own cases', () => {
+    for (const mine of ['true', 'false']) expect(caseFilter.parse({ mine })).toEqual({ mine });
+    expect(caseFilter.parse({ mine: '' })).toEqual({});
+    for (const mine of ['yes', '1', 'TRUE', ' true', ['true', 'true']]) {
+      expect(caseFilter.safeParse({ mine }).success, `mine ${String(mine)}`).toBe(false);
+    }
+  });
+
   it('leaves pages out of the filter', () => {
     expect(caseFilter.parse({ q: 'quay', page: 'abc', pageSize: '0' })).toEqual({ q: 'quay' });
   });

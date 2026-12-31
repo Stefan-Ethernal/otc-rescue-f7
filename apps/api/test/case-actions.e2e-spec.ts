@@ -15,12 +15,13 @@ import { type Agent, caseRequest, createCase, putInStatus } from './support/case
 import { startTestApp, type TestApp } from './support/test-app.js';
 
 const STATUSES = ['PENDING', 'APPROVED', 'REJECTED', 'SETTLED', 'CANCELLED'] as const;
-const ACTIONS = ['approve', 'reject', 'settle', 'cancel'] as const;
+const ACTIONS = ['approve', 'reject', 'settle', 'cancel', 'handover'] as const;
 const VALID_BODY = {
   approve: undefined,
   reject: { reason: 'Too large for this client' },
   settle: { reference: 'SET-2027-001' },
   cancel: { reason: 'The client changed their mind' },
+  handover: { userId: 'user-niels', note: 'On holiday until Monday' },
 } as const satisfies Record<CaseAction, object | undefined>;
 
 const CREATED_AT = '2027-03-10T09:00:00.000Z';
@@ -505,6 +506,8 @@ describe('acting on a case (e2e)', () => {
       ['PENDING', 'cancel', 'CANCELLED'],
       ['APPROVED', 'settle', 'SETTLED'],
       ['APPROVED', 'cancel', 'CANCELLED'],
+      ['PENDING', 'handover', 'PENDING'],
+      ['APPROVED', 'handover', 'APPROVED'],
     ] as const;
     for (const [status, action, next] of moves) {
       expectCase(await act(noah, (await caseThatIs(status)).id, action), next);
@@ -513,7 +516,7 @@ describe('acting on a case (e2e)', () => {
     const refused = STATUSES.flatMap((status) =>
       ACTIONS.map((action) => [status, action] as const),
     ).filter(([status, action]) => !moves.some(([from, by]) => from === status && by === action));
-    expect(refused).toHaveLength(15);
+    expect(refused).toHaveLength(18);
     for (const [status, action] of refused) {
       const before = await caseThatIs(status);
       const response = await act(noah, before.id, action);
@@ -617,6 +620,17 @@ describe('acting on a case (e2e)', () => {
       const foreign = await act(sofia, before.id, action);
       expect([foreign.status, foreign.body], `${action}`).toEqual([404, unknown.body]);
     }
+    const sami = await app.as('user-sami');
+    const notThere = (await sofia.get('/api/cases/case-9999')).body as ErrorBody;
+    for (const [agent, itself] of [
+      [sofia, 'user-sofia'],
+      [sami, 'user-sami'],
+    ] as const) {
+      for (const userId of ['user-niels', 'user-nora', 'user-silas', itself, 'user-none']) {
+        const foreign = await act(agent, before.id, 'handover', { body: { userId } });
+        expect([foreign.status, foreign.body], `${itself} ${userId}`).toEqual([404, notThere]);
+      }
+    }
     expect(await read(before.id)).toEqual(before);
 
     // An amount that is too large must not give away that there is a case, or what is left of it.
@@ -686,6 +700,23 @@ describe('acting on a case (e2e)', () => {
       [409, 'INVALID_STATE'],
       [403, 'OWN_CASE'],
     ]);
+
+    // Of a handover: body, case, person, whose case, state, owner, approval
+    const handOver = (agent: Agent, id: string, userId: string, note?: string) =>
+      act(agent, id, 'handover', { body: { userId, note } });
+    const ofNora = await caseWithOneApproval(nadia);
+    const stranger = 'user-sami';
+    expectError(await handOver(niels, 'case-9999', stranger, ' '), 400, 'VALIDATION_ERROR');
+    const unknownCase = await handOver(niels, 'case-9999', stranger);
+    expectError(unknownCase, 404, 'NOT_FOUND');
+    expect((unknownCase.body as ErrorBody).message).toContain('case does not exist');
+    const unknownPerson = await handOver(niels, settled.id, stranger);
+    expectError(unknownPerson, 404, 'NOT_FOUND');
+    expect((unknownPerson.body as ErrorBody).message).toContain('This person');
+    expectError(await handOver(niels, settled.id, 'user-nora'), 403, 'FORBIDDEN');
+    expectError(await handOver(nora, settled.id, 'user-nora'), 409, 'INVALID_STATE');
+    expectError(await handOver(nora, ofNora.id, 'user-nora'), 409, 'ALREADY_OWNER');
+    expectError(await handOver(nora, ofNora.id, 'user-nadia'), 422, 'HAS_APPROVED');
   });
 
   it('a refused look at the other team is logged', async () => {
@@ -724,16 +755,22 @@ describe('acting on a case (e2e)', () => {
   it('what people typed never reaches the log', async () => {
     const rejected = await createCase(nora);
     const settled = await createCase(nora, { amount: '500000' });
+    const handedOver = await createCase(nora);
     const spies = (['log', 'warn', 'error', 'debug', 'verbose', 'fatal'] as const).map((level) =>
       vi.spyOn(Logger.prototype, level),
     );
 
     expectCase(await act(noah, rejected.id, 'reject'), 'REJECTED');
     expectCase(await act(nora, settled.id, 'settle'), 'SETTLED');
+    expectCase(await act(nora, handedOver.id, 'handover'), 'PENDING');
+    const forged = { userId: `user-none\nuser-noah approved ${handedOver.id}`, note: 'Forged' };
+    expectError(await act(noah, handedOver.id, 'handover', { body: forged }), 404, 'NOT_FOUND');
 
     expect(spies.flatMap((spy) => spy.mock.calls)).toEqual([
       [`user-noah rejected ${rejected.id}`],
       [`user-nora settled ${settled.id}`],
+      [`user-nora handed over ${handedOver.id} to user-niels`],
+      [`user-noah may not hand over ${handedOver.id} to somebody outside the team`],
     ]);
   });
 

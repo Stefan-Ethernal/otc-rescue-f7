@@ -96,6 +96,8 @@ describe('creating and reading a case (e2e)', () => {
       deskName: 'Quarry Lane Markets',
       createdAt: at,
       createdBy: by,
+      owner: by,
+      previousOwners: [],
       approvals: [],
       settledAmount: '0.00',
       settlements: [],
@@ -298,6 +300,27 @@ describe('creating and reading a case (e2e)', () => {
       approvals: [{ by: { id: 'user-nadia', name: 'Nadia Berg' }, at: created.createdAt }],
     });
     expect(await storedRows()).toEqual({ cases: 1, events: 2 });
+  });
+
+  it('a repeated request finds a case that was handed over', async () => {
+    const request = caseRequest();
+    const created = await createCase(nora, request);
+    const handedOver = await nora
+      .post(`/api/cases/${created.id}/handover`)
+      .send({ userId: 'user-niels' });
+    expect(handedOver.status, `${handedOver.text}`).toBe(200);
+
+    const repeated = await create(nora, request);
+
+    expect([repeated.status, repeated.body]).toEqual([200, handedOver.body]);
+    expect(repeated.body).toMatchObject({
+      id: created.id,
+      createdBy: { id: 'user-nora' },
+      owner: { id: 'user-niels', name: 'Niels Aro' },
+    });
+    expect(await storedRows()).toEqual({ cases: 1, events: 2 });
+    // It stays the request of its sender: the new owner's is another one.
+    expect((await create(await app.as('user-niels'), request)).status).toBe(201);
   });
 
   it('a request that is not valid is refused', async () => {

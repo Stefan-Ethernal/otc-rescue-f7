@@ -96,6 +96,8 @@ const sameTrade: CaseSummary = {
   feeAmount: '2400.00',
   createdAt: '2027-03-10T08:00:00.000Z',
   createdBy: { id: 'user-nadia', name: 'Nadia Berg' },
+  owner: { id: 'user-nadia', name: 'Nadia Berg' },
+  previousOwners: [],
 };
 const casePage = (items: CaseSummary[]) =>
   HttpResponse.json({ items, total: items.length, page: 1, pageSize: 100 });

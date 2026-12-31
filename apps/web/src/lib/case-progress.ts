@@ -6,9 +6,18 @@ export function waitsFor(user: User, c: CaseSummary): boolean {
   return (
     c.status === 'PENDING' &&
     user.role === 'APPROVER' &&
-    user.id !== c.createdBy.id &&
+    !hasOwned(user, c) &&
     !hasApproved(user, c)
   );
+}
+
+export function isOwner(user: User, { owner }: CaseSummary): boolean {
+  return owner.id === user.id;
+}
+
+/** Whether the person owns the case or did before: then they can never approve or reject it. */
+export function hasOwned(user: User, c: CaseSummary): boolean {
+  return isOwner(user, c) || c.previousOwners.some(({ id }) => id === user.id);
 }
 
 export function hasApproved(user: User, { approvals }: CaseSummary): boolean {

@@ -10,6 +10,7 @@ import type {
   ImportResult,
   IneligibilityReason,
   Role,
+  TeamMember,
   User,
 } from '@otc/contract';
 import { z } from 'zod';
@@ -28,6 +29,10 @@ export const userShape = z.object({
   role,
   teamId: z.string().nullable(),
 }) satisfies z.ZodType<User>;
+
+export const teamShape = z.array(
+  z.object({ id: z.string(), name: z.string(), role }) satisfies z.ZodType<TeamMember>,
+);
 
 const deskShape = z.object({
   id: z.string(),
@@ -114,6 +119,8 @@ const caseSummaryShape = z.object({
   feeAmount: z.string(),
   createdAt: z.string(),
   createdBy: person,
+  owner: person,
+  previousOwners: z.array(person),
 }) satisfies z.ZodType<CaseSummary>;
 
 export const caseShape = caseSummaryShape.extend({

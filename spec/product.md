@@ -13,8 +13,8 @@ Everybody signs in with an e-mail address and a password.
 
 | Role | May |
 | --- | --- |
-| Trader | see the clients and cases of the own team, create cases, settle them, cancel the ones they created |
-| Approver | everything a trader may; also approve, reject and cancel any case of the own team, but never approve or reject a case they created |
+| Trader | see the clients and cases of the own team, create cases, settle them, cancel and hand over the ones they own |
+| Approver | everything a trader may; also approve, reject, cancel and hand over any case of the own team, but never approve or reject a case they own or have ever owned |
 | Administrator | see all clients and cases of both teams and import clients; nothing else |
 
 - A session ends 8 hours after signing in, or when the person signs out. After that it is of no use to anyone.
@@ -52,7 +52,8 @@ can be requested; the client is still shown, with the reason.
 
 - The trader picks a desk and confirms. Everything is checked again at that moment.
 - An amount above 500,000.00 needs an approval, and one above 1,500,000.00 needs two, by two different approvers. None of
-  them may have created the case. A case that needs an approval starts as `PENDING`. Any other starts as `APPROVED`.
+  them may own the case or have ever owned it. A case that needs an approval starts as `PENDING`. Any other starts as
+  `APPROVED`.
 - After the first of two approvals the case is still `PENDING`. It becomes `APPROVED` with the last approval that it needs.
   When a team has too few approvers for a case, the case waits until it has them.
 - Each approval counts only when the trade could still be done at that moment: the consent and the desk are checked again.
@@ -68,6 +69,14 @@ can be requested; the client is still shown, with the reason.
 - A case that was settled before settlements had amounts has one settlement: its whole amount, with the reference, the
   time and the person it had.
 - `REJECTED`, `SETTLED` and `CANCELLED` are final.
+- Every case has an owner. At first that is the person who created it, also for cases from before there were owners.
+- The owner, or an approver of the team, can hand a case that is not final over to another trader or approver of the same
+  team, with a note if they like. An approver can also take a case over themselves, and a case can go back to
+  somebody who owned it before.
+- The new owner may do with the case what its creator could, and the old one no longer may, as far as that came from owning it.
+- Nobody approves or rejects a case that they own or have ever owned. Whoever has approved a case cannot become its owner.
+- A handover changes nothing else: the status, the approvals and the settlements stay, and neither the consent nor the
+  desk is checked.
 - Nobody can create a case twice by accident, whatever happens to the network or the button. Two people
   who act on one case at the same moment cannot both succeed, and the desk's limit holds then too. Only two approvers who
   approve at the same moment may both count, when the case needs both.
@@ -80,8 +89,8 @@ one case with its history and everything the person may do with it; what waits f
 import. How they are divided and what they look like is yours. `/cases`, `/cases/new` and `/cases/{id}` are fixed,
 because people send each other links. Someone who opens a link before signing in gets to that place after it.
 
-- The list of cases comes newest first. It can be narrowed by status and by desk and searched by case number and
-  client name, in upper or lower case, with or without accents. The clients are searched by name in the same way.
+- The list of cases comes newest first. It can be narrowed by status, by desk and to the cases that one owns, and
+  searched by case number and client name, in upper or lower case, with or without accents. The clients are searched by name in the same way.
 - The list, as it is narrowed at that moment, can be downloaded as a CSV file, all pages of it. The file is opened in a
   spreadsheet. What people typed is text there, never a formula.
 - People see at a glance who has approved a case, what is still missing, how much is settled and how much is left.

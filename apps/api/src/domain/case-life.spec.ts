@@ -10,7 +10,7 @@ const STATUSES = [
   'SETTLED',
   'CANCELLED',
 ] as const;
-const ACTIONS = ['approve', 'reject', 'settle', 'cancel'] as const;
+const ACTIONS = ['approve', 'reject', 'settle', 'cancel', 'handover'] as const;
 
 describe('nextStatus', () => {
   it('each state allows only its own actions', () => {
@@ -26,9 +26,12 @@ describe('nextStatus', () => {
       ['PENDING', 'approve', 'APPROVED'],
       ['PENDING', 'reject', 'REJECTED'],
       ['PENDING', 'cancel', 'CANCELLED'],
+      ['PENDING', 'handover', 'PENDING'],
       ['APPROVED', 'settle', 'SETTLED'],
       ['APPROVED', 'cancel', 'CANCELLED'],
+      ['APPROVED', 'handover', 'APPROVED'],
       ['PARTIALLY_SETTLED', 'settle', 'SETTLED'],
+      ['PARTIALLY_SETTLED', 'handover', 'PARTIALLY_SETTLED'],
     ]);
   });
 

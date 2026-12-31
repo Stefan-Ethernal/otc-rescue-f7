@@ -260,6 +260,45 @@ describe('the list of cases (e2e)', () => {
     });
   });
 
+  /** The case, after the agent has handed it over. */
+  async function handOver(agent: Agent, id: string, userId: string): Promise<Case> {
+    const response = await agent.post(`${PATH}/${id}/handover`).send({ userId });
+    expect(response.status, `${response.text}`).toBe(200);
+    return response.body as Case;
+  }
+
+  it('the list can be narrowed to the own cases', async () => {
+    const niels = await app.as('user-niels');
+    const own = await createCase(nora, { ...OF_ALDER, ...APPROVED });
+    const given = await createCase(nora);
+    await handOver(nora, given.id, 'user-niels');
+    const received = await createCase(niels, AT_TIDEWATER);
+    await handOver(niels, received.id, 'user-nora');
+    const ofNiels = await createCase(niels);
+    const all = [ofNiels.id, received.id, given.id, own.id];
+
+    expect(await idsOf(nora, { mine: 'true' })).toEqual([received.id, own.id]);
+    expect(await idsOf(niels, { mine: 'true' })).toEqual([ofNiels.id, given.id]);
+    expect(await idsOf(await app.as('user-nadia'), { mine: 'true' })).toEqual([]);
+    expect(await idsOf(await app.as('user-adam'), { mine: 'true' })).toEqual([]);
+    for (const mine of ['', 'false']) expect(await idsOf(nora, { mine }), `${mine}`).toEqual(all);
+
+    expect(await list(nora, { mine: 'true', page: '2', pageSize: '1' })).toMatchObject({
+      total: 2,
+      items: [{ id: own.id }],
+    });
+    for (const [query, ids] of [
+      [{ status: 'APPROVED' }, [own.id]],
+      [{ deskId: 'desk-tidewater' }, [received.id]],
+      [{ q: 'alder' }, [own.id]],
+      [{ q: given.id }, []],
+      [{ status: 'PENDING', deskId: 'desk-tidewater', q: 'copper' }, [received.id]],
+    ] as const) {
+      const narrowed = { ...query, mine: 'true' };
+      expect(await idsOf(nora, narrowed), `${JSON.stringify(query)}`).toEqual(ids);
+    }
+  });
+
   it('the search looks into number and client', async () => {
     const alder = await createCase(nora, OF_ALDER);
     const copperfield = await createCase(nora);
@@ -450,12 +489,16 @@ describe('the list of cases (e2e)', () => {
       'pageSize=0',
       'pageSize=101',
       'status=PENDING&status=SETTLED',
+      'mine=yes',
+      'mine=TRUE',
+      'mine=1',
+      'mine=true&mine=true',
       'q=%00',
       'deskId=%00',
     ]) {
       expectInvalid(await nora.get(`${PATH}?${query}`), query);
     }
-    for (const query of ['status=&deskId=&q=&page=&pageSize=', 'sort=id&sort=name']) {
+    for (const query of ['status=&deskId=&q=&mine=&page=&pageSize=', 'sort=id&sort=name']) {
       const response = await nora.get(`${PATH}?${query}`);
       expect(response.status, `${query}`).toBe(200);
       expect(response.body).toMatchObject({ items: [{ id }], total: 1, page: 1, pageSize: 20 });

@@ -36,7 +36,9 @@ const usersOf = new Map(
     ([, route = '', who = '']) => [route, who],
   ),
 );
-const [userExample, clientExample, , , caseExample] = (/```jsonc\n(.*?)```/s.exec(spec)?.[1] ?? '')
+const [userExample, clientExample, , , caseExample, memberExample, handoverExample] = (
+  /```jsonc\n(.*?)```/s.exec(spec)?.[1] ?? ''
+)
   .split(/\n\s*\n/)
   .map((block): unknown => JSON.parse(block.replaceAll(/^\/\/.*$/gm, '')));
 const exportHeader = /has the columns `([^`]+)`/.exec(spec)?.[1] ?? '';
@@ -163,9 +165,12 @@ const caseFields = {
   feeAmount: money,
   createdAt: time,
   createdBy: person,
+  owner: person,
+  previousOwners: list(person),
 };
+const member = object({ id: text, name: text, role: oneOf('TRADER', 'APPROVER') });
 const event = object({
-  type: oneOf('CREATED', 'APPROVED', 'REJECTED', 'SETTLED', 'CANCELLED'),
+  type: oneOf('CREATED', 'APPROVED', 'REJECTED', 'SETTLED', 'CANCELLED', 'HANDED_OVER'),
   at: time,
   by: person,
   note: orNull(text),
@@ -200,6 +205,9 @@ function caseWith(fields: Record<string, Shape>): Shape {
       .map((settlement) => hundredths(get(settlement, 'amount')))
       .reduce((total, amount) => total + amount, 0n);
     if (settled !== sum) report(`${where}.settledAmount`, `is ${settled}, not the sum ${sum}`);
+    const former = listOf(get(value, 'previousOwners'));
+    const [first] = [...former, get(value, 'owner')];
+    same(`${where}: the first owner`, first, get(value, 'createdBy'));
     if (!isSettledLike(status, settled, hundredths(get(value, 'amount'))))
       report(`${where}.settledAmount`, `does not fit ${String(status)}`);
   };
@@ -214,6 +222,11 @@ const wholeCase: Shape = (value, where) => {
     at: get(each, 'at'),
   }));
   same(`${where}.approvals`, get(value, 'approvals'), approvals);
+  same(
+    `${where}.previousOwners: how many`,
+    listOf(get(value, 'previousOwners')).length,
+    eventsOf('HANDED_OVER').length,
+  );
   const partOf = (each: unknown, reference: string) =>
     [reference, 'at', 'by'].map((key) => get(each, key));
   same(
@@ -367,8 +380,14 @@ function routeChecks(nora: string, nadia: string): Record<string, RouteCheck> {
     shape,
     send: (cookie) => call(`GET ${path}`, { cookie }),
   });
-  /** The trader acts on her own case, the approver on hers. */
-  const action = (name: string, status: string, changes: object, json?: object): RouteCheck => ({
+  /** The trader acts on her own case, the approver on hers. The event is mostly named after the new status. */
+  const action = (
+    name: string,
+    status: string,
+    changes: object,
+    json?: unknown,
+    type = status,
+  ): RouteCheck => ({
     status: 200,
     shape: wholeCase,
     send: async (cookie) => {
@@ -377,7 +396,7 @@ function routeChecks(nora: string, nadia: string): Record<string, RouteCheck> {
       if (answer.status === 200) {
         const last = listOf(get(answer.body, 'events')).at(-1);
         same(`${name}: status`, get(answer.body, 'status'), status);
-        same(`${name}: last event`, get(last, 'type'), status);
+        same(`${name}: last event`, get(last, 'type'), type);
       }
       return answer;
     },
@@ -398,6 +417,7 @@ function routeChecks(nora: string, nadia: string): Record<string, RouteCheck> {
           cookie: cookie && role !== 'nobody' ? await signIn(personOf[role]) : undefined,
         }),
     },
+    'GET /api/team': get200('/api/team', list(member)),
     'GET /api/desks': get200('/api/desks', (value, where) =>
       same(
         where,
@@ -427,8 +447,8 @@ function routeChecks(nora: string, nadia: string): Record<string, RouteCheck> {
       shape: wholeCase,
       send: (cookie) => call('POST /api/cases', { cookie, json: newCase() }),
     },
-    'GET /api/cases': get200('/api/cases?status=&deskId=&q=&page=&pageSize=', casePage),
-    'GET /api/cases/export': get200('/api/cases/export?status=&deskId=&q=', csvOfCases),
+    'GET /api/cases': get200('/api/cases?status=&deskId=&q=&mine=&page=&pageSize=', casePage),
+    'GET /api/cases/export': get200('/api/cases/export?status=&deskId=&q=&mine=', csvOfCases),
     'GET /api/cases/{id}': {
       status: 200,
       shape: wholeCase,
@@ -438,6 +458,13 @@ function routeChecks(nora: string, nadia: string): Record<string, RouteCheck> {
     'POST /api/cases/{id}/reject': action('reject', 'REJECTED', {}, { reason: 'Too large.' }),
     'POST /api/cases/{id}/settle': action('settle', 'SETTLED', SMALL, { reference: 'S-1' }),
     'POST /api/cases/{id}/cancel': action('cancel', 'CANCELLED', {}),
+    'POST /api/cases/{id}/handover': action(
+      'handover',
+      'PENDING',
+      {},
+      handoverExample,
+      'HANDED_OVER',
+    ),
   };
 }
 
@@ -480,6 +507,13 @@ async function checkExamples(cookie: string): Promise<void> {
   same('the example of a user', (await call('GET /api/session', { cookie })).body, userExample);
   const clients = await call('GET /api/clients', { cookie });
   same('the example of a client', listOf(clients.body)[0], clientExample);
+  const team = await call('GET /api/team', { cookie });
+  same('the example of a person of the team', listOf(team.body)[0], memberExample);
+  same(
+    'the team by name',
+    listOf(team.body).map((each) => get(each, 'name')),
+    ['Nadia Berg', 'Niels Aro', 'Noah Vance', 'Nora Lind'],
+  );
 }
 
 /** Two approvals by two people; the first one alone changes only the history. */
@@ -558,6 +592,70 @@ async function checkSettlements(trader: string, approver: string): Promise<void>
   await checkInList(id, trader);
 }
 
+/** From Nora over Niels to Nadia: who may do what before and after, and whose case it is in the list. */
+async function checkHandover(nora: string, nadia: string, noah: string): Promise<void> {
+  const niels = await signIn('niels');
+  const id = await createCase(nora, LARGE);
+  const act = (cookie: string, action: string, json?: unknown) =>
+    call(`POST /api/cases/${id}/${action}`, { cookie, json });
+  const handOver = (cookie: string, name: string, note?: unknown) =>
+    act(cookie, 'handover', { userId: `user-${name}`, note });
+  const expectOwners = (answer: Answer, ...names: string[]) => {
+    const body = expectAnswer(answer, 200, wholeCase);
+    const owners = [...listOf(get(body, 'previousOwners')), get(body, 'owner')];
+    same(
+      'handover: the owners',
+      owners.map((each) => get(each, 'name')),
+      names,
+    );
+    same('handover: status', get(body, 'status'), 'PENDING');
+    return listOf(get(body, 'events')).at(-1);
+  };
+  const ownedBy = async (cookie: string) => {
+    const { body } = await call(`GET /api/cases?mine=true&q=${id}`, { cookie });
+    const file = await call(`GET /api/cases/export?mine=true&q=${id}`, { cookie });
+    const isInFile = String(file.body).includes(`${id},`);
+    same('mine=true: the file as the list', isInFile, get(body, 'total') === 1);
+    return get(body, 'total');
+  };
+
+  for (const note of ['', ' ', 5, 'x'.repeat(501)])
+    expectError(await handOver(nora, 'niels', note), 'VALIDATION_ERROR');
+  expectError(await act(nora, 'handover', {}), 'VALIDATION_ERROR', ' (without userId)');
+  for (const name of ['sami', 'adam', 'nobody'])
+    expectError(await handOver(nora, name), 'NOT_FOUND', ` (to ${name})`);
+  expectError(await handOver(niels, 'niels'), 'FORBIDDEN', ' (not the owner)');
+  expectError(await handOver(nora, 'nora'), 'ALREADY_OWNER');
+  expectAnswer(await act(noah, 'approve'), 200, wholeCase);
+  expectError(await handOver(nora, 'noah'), 'HAS_APPROVED');
+
+  same('mine=true for the owner', await ownedBy(nora), 1);
+  const given = await act(nora, 'handover', handoverExample);
+  const last = expectOwners(given, 'Nora Lind', 'Niels Aro');
+  same('handover: last event', get(last, 'type'), 'HANDED_OVER');
+  same('handover: note', get(last, 'note'), get(handoverExample, 'note'));
+  await checkInList(id, nora);
+  same('mine=true for the former owner', await ownedBy(nora), 0);
+  same('mine=true for the new owner', await ownedBy(niels), 1);
+  expectError(await handOver(nora, 'nora'), 'FORBIDDEN', ' (the former owner)');
+  expectError(await act(nora, 'cancel', {}), 'FORBIDDEN', ' (the former owner)');
+
+  const taken = await handOver(nadia, 'nadia', null);
+  same(
+    'handover: no note',
+    get(expectOwners(taken, 'Nora Lind', 'Niels Aro', 'Nadia Berg'), 'note'),
+    null,
+  );
+  expectError(await act(nadia, 'approve'), 'OWN_CASE', ' (the owner)');
+  const back = await handOver(nadia, 'niels');
+  expectOwners(back, 'Nora Lind', 'Niels Aro', 'Nadia Berg', 'Niels Aro');
+  expectError(await act(nadia, 'approve'), 'OWN_CASE', ' (a former owner)');
+  expectError(await act(nadia, 'reject', { reason: 'No.' }), 'OWN_CASE', ' (a former owner)');
+  expectAnswer(await act(niels, 'cancel', {}), 200, wholeCase);
+  expectError(await handOver(niels, 'niels'), 'INVALID_STATE', ' (a final case)');
+  await checkInList(id, niels);
+}
+
 /** Paging, searching and the header of the export. */
 async function checkList(cookie: string): Promise<void> {
   const total = get((await call('GET /api/cases', { cookie })).body, 'total');
@@ -570,9 +668,10 @@ async function checkList(cookie: string): Promise<void> {
   same('a page of one', await pageOf('page=2&pageSize=1'), [1, total, 2, 1]);
   same('a page after the last one', await pageOf('page=999'), [0, total, 999, 20]);
   same('a wildcard', await pageOf('q=%25'), [0, 0, 1, 20]);
+  same('mine=false', (await pageOf('mine=false'))[1], total);
   same('an unknown field', (await pageOf('colour=red'))[1], total);
   same('a search in upper case', (await pageOf('q=COPPER'))[1], total);
-  for (const query of ['page=0', 'pageSize=0', 'pageSize=101', 'status=OPEN'])
+  for (const query of ['page=0', 'pageSize=0', 'pageSize=101', 'status=OPEN', 'mine=yes'])
     expectError(await call(`GET /api/cases?${query}`, { cookie }), 'VALIDATION_ERROR');
   const file = await call('GET /api/cases/export', { cookie });
   if (!file.headers.get('Content-Type')?.startsWith('text/csv'))
@@ -616,7 +715,7 @@ async function checkErrors(trader: string, approver: string, administrator: stri
   expectError(cancelled, 'INVALID_STATE', ' (409 before 422)');
   const colleagues = await createCase(approver);
   const asTrader = await call(`POST /api/cases/${colleagues}/cancel`, { cookie: trader });
-  expectError(asTrader, 'FORBIDDEN', ' (a case that the trader did not create)');
+  expectError(asTrader, 'FORBIDDEN', ' (a case that the trader does not own)');
 
   const refused = expectError(await create(newCase(), trader, late), 'DESK_INELIGIBLE');
   same('details.reasons', get(get(refused, 'details'), 'reasons'), ['PAST_CUTOFF']);
@@ -677,8 +776,10 @@ async function checkAll(): Promise<void> {
   const { trader = '', approver = '', administrator = '' } = cookies;
   await checkExamples(trader);
   await checkRoutes(cookies);
-  await checkApprovals(trader, approver, await signIn('noah'));
+  const second = await signIn('noah');
+  await checkApprovals(trader, approver, second);
   await checkSettlements(trader, approver);
+  await checkHandover(trader, approver, second);
   await checkList(trader);
   await checkErrors(trader, approver, administrator);
   printCodes();
