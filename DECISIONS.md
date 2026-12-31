@@ -1,7 +1,7 @@
 # Decisions
 
 What `spec/product.md` and `spec/api.md` leave open, and how this project settled it. Each entry has
-the decision, its reason and the option that was turned down. D1 to D37 are about behaviour, T1 to T8
+the decision, its reason and the option that was turned down. D1 to D38 are about behaviour, T1 to T8
 about technology. "The brief" in D22 to D30 is `docs/brief-2.md`, from D31 on
 `docs/brief-3.md`.
 
@@ -471,7 +471,8 @@ who chooses themselves also reads that they can cancel it or hand it over withou
 loses nothing new, and the dialog says that instead. A handover to oneself is called taking over, from the button to what became
 of it. No message is sent, and the page says whom to tell: the new owner, and the former one if somebody else gave the case away.
 
-The top of the page names the owner to everybody. While the case is open, it also says who handed it over last, with the note. The
+The top of the page names the owner to everybody. While the case is open, it also says who handed it over last and when, with the note. An approved
+case says that the owner looks after it and that the team agrees who makes the trade, and the dialog that everybody may still settle it. The
 headline names an owner who took the case over as somebody who does not decide: only an approver can do that, so it is known
 there.
 
@@ -487,6 +488,8 @@ loaded, the page says that it is not certain where the case stands, and offers o
   again blindly, it would take the case back from somebody to whom the new owner has given it since. Who is left to approve is said
   here, because this is the moment in which the choice can still be another one.
 - **Turned down:** showing people who cannot be chosen as disabled choices, which do not say why.
+- **Also turned down**, after a review of the whole walk: a mark on cases that somebody has just received, and a filter for all open
+  cases. The API has neither, and the brief asks for neither. `REPORT.md` lists both as gaps.
 - **What stays open:** somebody else may hand the case on between the look and the second sending. Then an approver's second
   handover still counts, and the notice names the handovers before it.
 
