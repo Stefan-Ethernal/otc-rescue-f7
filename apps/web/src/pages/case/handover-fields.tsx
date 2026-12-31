@@ -45,6 +45,7 @@ export function handoverMeaning(c: Case, user: User, team: readonly TeamMember[]
   return [
     `The new owner looks after the case from now on, and ${rights}.`,
     oldOwnerWords(c, user, team),
+    c.status === 'PENDING' ? '' : 'Every trader and approver of the team can still settle it.',
     approvalsStayWords(c, user),
   ]
     .filter((sentence) => sentence !== '')

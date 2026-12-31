@@ -223,7 +223,8 @@ export const actionTexts: Record<CaseAction, ActionTexts> = {
     }),
     note: {
       label: 'Note (optional)',
-      hint: () => 'Your team and the administrators can read it in the history.',
+      hint: () =>
+        'Your team and the administrators can read it in the history. No message is sent.',
       missing: null,
       isLong: true,
     },

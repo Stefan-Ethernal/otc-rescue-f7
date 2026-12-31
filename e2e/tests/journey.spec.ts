@@ -152,6 +152,7 @@ test.describe('a case changes hands from request to file', () => {
       await signIn(page, 'user-nora');
       const id = await requestTrade(page, 'client-03', '2,000,000');
       await expect(main(page)).toContainText('Owner: you');
+      const kept = await requestTrade(page, 'client-03', '100,000');
       await signOut(page);
 
       await signIn(page, 'user-nadia');
@@ -187,7 +188,8 @@ test.describe('a case changes hands from request to file', () => {
       await signIn(page, 'user-nora');
       await expect(main(page).getByRole('link', { name: id })).toBeVisible();
       await ownOnly.click();
-      await expect(main(page)).toContainText('No case belongs to you');
+      await expect(main(page)).toContainText('1 case matches');
+      await expect(main(page).getByRole('link', { name: kept })).toBeVisible();
       await expect(main(page).getByRole('link', { name: id })).toHaveCount(0);
       await signOut(page);
 

@@ -13,7 +13,7 @@ import {
   hasOwned,
   waitsFor,
 } from '../lib/case-progress';
-import { formatMoney } from '../lib/format';
+import { formatMoment, formatMoney } from '../lib/format';
 import { pendingCasesKey, usePendingCases, useReloadOnFocus } from '../lib/queries';
 import { HOME } from '../lib/return-to';
 import { useSession } from '../lib/session';
@@ -993,7 +993,7 @@ function Ownership({ c, user }: { c: Case; user: User }) {
               handover.to.id === event.by.id
                 ? `took it over from ${nameOf(handover.from)}`
                 : 'handed it over'
-            }.`}
+            } on ${formatMoment(event.at)}.`}
           </p>
           {event.note !== null && (
             <p>
@@ -1099,7 +1099,7 @@ function standingOf(c: Case, user: User, actions: readonly CaseAction[]): Standi
     case 'APPROVED':
       return {
         headline: `Next: your team makes the trade at ${c.deskName}, then records the settlement here`,
-        detail: `${c.approvalsNeeded === 0 ? `No approval was needed, because the amount is not above ${limit}. ` : ''}Once there is a reference of the settlement, any trader or approver of ${team} can settle the case, at once or in parts. The team agrees who makes the trade: this page does not show whether somebody has started.`,
+        detail: `${c.approvalsNeeded === 0 ? `No approval was needed, because the amount is not above ${limit}. ` : ''}Once there is a reference of the settlement, any trader or approver of ${team} can settle the case, at once or in parts. ${c.owner.id === user.id ? 'You look' : `${c.owner.name} looks`} after the case as its owner. The team agrees who makes the trade: this page does not show whether somebody has started.`,
       };
     case 'PARTIALLY_SETTLED':
       return {

@@ -1844,12 +1844,20 @@ it.each([
   ['a trader', nora],
   ['an approver', nadia],
   ['an administrator', adam],
-])('an approved case tells %s that the team agrees who makes the trade', async (_name, person) => {
-  await open(person, caseOf(nora, event('APPROVED', nadia)));
-  expect(standing()).toHaveTextContent(
-    'The team agrees who makes the trade: this page does not show whether somebody has started.',
-  );
-});
+])(
+  'an approved case tells %s who looks after it and that the team agrees who trades',
+  async (_name, person) => {
+    await open(person, caseOf(nora, event('APPROVED', nadia)));
+    expect(standing()).toHaveTextContent(
+      person.id === nora.id
+        ? 'You look after the case as its owner.'
+        : 'Nora Lind looks after the case as its owner.',
+    );
+    expect(standing()).toHaveTextContent(
+      'The team agrees who makes the trade: this page does not show whether somebody has started.',
+    );
+  },
+);
 
 describe('the approval dialog says who can still cancel', () => {
   it.each<[string, User, Case]>([
@@ -1985,6 +1993,10 @@ describe('the dialog offers only who can receive the case', () => {
       'Not in the list: Nadia Berg. Whoever has approved a case cannot become its owner.',
     );
     expect(inDialog().getByText('Owner').parentElement).toHaveTextContent('Nora Lind');
+    expect(inDialog().getByLabelText('Note (optional)')).toHaveAccessibleDescription(
+      /No message is sent/,
+    );
+    expect(dialog()).not.toHaveTextContent('still settle it');
   });
 
   it.each<[string, User, Case, string]>([
@@ -2011,7 +2023,7 @@ describe('the dialog offers only who can receive the case', () => {
       'the owner, partly settled',
       nora,
       caseWith(four, settledBy(niels, '150000.00', 'REF-1')),
-      'looks after the case from now on, and can hand it over. You no longer can.',
+      'looks after the case from now on, and can hand it over. You no longer can. You cannot take it back yourself: only the new owner or an approver can hand it back. Every trader and approver of the team can still settle it.',
     ],
   ])('says what changes, to %s', async (_name, person, c, words) => {
     await open(person, c);
@@ -2504,8 +2516,8 @@ describe('a lost handover goes by who was sent, not by who is chosen now', () =>
   });
 
   it.each([
-    ['somebody else is chosen', NOAH, ' You had chosen Noah Vance'],
-    ['nobody is chosen any more', 'Choose a person', ''],
+    ['somebody else is chosen', NOAH, ' You had chosen Noah Vance, with the note On holiday'],
+    ['nobody is chosen any more', 'Choose a person', ' You had typed: On holiday'],
   ])(
     'when it is left and not certain, it names who was sent: %s',
     async (_name, choice, chosen) => {
@@ -2513,6 +2525,7 @@ describe('a lost handover goes by who was sent, not by who is chosen now', () =>
       actingApi('handover', caseOf(nora), () => HttpResponse.error());
       server.use(noCase());
       await chooseReceiver(NIELS);
+      await userEvent.type(inDialog().getByLabelText('Note (optional)'), 'On holiday');
       await pressHandOver();
       await mayHaveCounted();
       await userEvent.selectOptions(newOwner(), choice);
@@ -2928,19 +2941,19 @@ describe('the top card says whose case it is', () => {
       'with the note, to the new owner',
       niels,
       caseOf(nora, handover(nora, niels, 'Call the client')),
-      'Owner: youNora Lind handed it over.Note: Call the client',
+      'Owner: youNora Lind handed it over on 10 Mar 2027, 11:00 UTC.Note: Call the client',
     ],
     [
       'to an administrator, with the last of two handovers',
       adam,
       caseOf(nora, handover(nora, niels, 'Old', 10), handover(nadia, nadia)),
-      'Owner: Nadia BergNadia Berg took it over from Niels Aro.',
+      'Owner: Nadia BergNadia Berg took it over from Niels Aro on 10 Mar 2027, 11:00 UTC.',
     ],
     [
       'to whoever took it over',
       nadia,
       caseOf(nora, handover(nadia, nadia)),
-      'Owner: youYou took it over from Nora Lind.',
+      'Owner: youYou took it over from Nora Lind on 10 Mar 2027, 11:00 UTC.',
     ],
     [
       'and only that once it is final',
