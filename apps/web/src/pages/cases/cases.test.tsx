@@ -1,5 +1,5 @@
 import type { CasePage, CaseSummary, Desk } from '@otc/contract';
-import { act, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw/http';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -143,6 +143,100 @@ it('a partly settled case waits for the team', async () => {
   server.use(listOf([{ ...caseNumber(1), status: 'PARTIALLY_SETTLED', settledAmount: '0.01' }]));
   await open('/cases');
   expect(await main().findByText('Waiting for the team to settle the rest')).toBeVisible();
+});
+
+const approvedBy = (...names: string[]): CaseSummary['approvals'] =>
+  names.map((name) => ({ by: { id: name, name }, at: '2027-03-10T10:00:00.000Z' }));
+/** A case of 2,000,000.00 EUR, which needs two approvals. */
+const largeCase = (n: number, change: Partial<CaseSummary>): CaseSummary => ({
+  ...caseNumber(n),
+  amount: '2000000.00',
+  approvalsNeeded: 2,
+  settledAmount: '0.00',
+  ...change,
+});
+const rowOf = (id: string) => main().findByRole('row', { name: new RegExp(id) });
+
+it('a pending case says who has to act', async () => {
+  server.use(
+    listOf([
+      largeCase(6, { approvals: approvedBy('Noah Vance') }),
+      largeCase(4, {}),
+      caseNumber(2),
+    ]),
+  );
+  await open('/cases');
+  const half = await rowOf('case-0006');
+  expect(half).toHaveTextContent('Approved by Noah Vance (1 of 2)');
+  expect(within(half).getByText('Waiting for 1 more approver of the team')).toBeVisible();
+  for (const [id, words] of [
+    ['case-0004', 'Waiting for 2 approvers of the team'],
+    ['case-0002', 'Waiting for 1 approver of the team'],
+  ] as const)
+    expect(within(await rowOf(id)).getByText(words)).toBeVisible();
+});
+
+it('what is left comes first, then what is settled and who approved', async () => {
+  const approvals = approvedBy('Nadia Berg', 'Noah Vance');
+  const settledAmount = '250000.00';
+  server.use(listOf([largeCase(1, { status: 'PARTIALLY_SETTLED', approvals, settledAmount })]));
+  await open('/cases');
+  expect(await rowOf('case-0001')).toHaveTextContent(
+    /1,750,000\.00 EUR left\s*250,000\.00 of 2,000,000\.00 EUR settled\s*Approved by Nadia Berg and Noah Vance\s*Waiting for the team to settle the rest/,
+  );
+});
+
+it('an older approved case misses nothing', async () => {
+  server.use(listOf([largeCase(1, { status: 'APPROVED', approvals: approvedBy('Nadia Berg') })]));
+  await open('/cases');
+  const row = await rowOf('case-0001');
+  expect(row).toHaveTextContent('Approved');
+  expect(row).not.toHaveTextContent(/approver|\d of \d/);
+});
+
+it('a finished case misses nothing and has nothing left', async () => {
+  const approvals = approvedBy('Nadia Berg');
+  server.use(
+    listOf([
+      largeCase(3, { status: 'REJECTED', approvals }),
+      largeCase(2, { status: 'CANCELLED', approvals }),
+      largeCase(1, { status: 'SETTLED', approvals, settledAmount: '2000000.00' }),
+    ]),
+  );
+  await open('/cases');
+  for (const [id, words] of [
+    ['case-0003', 'Rejected'],
+    ['case-0002', 'Cancelled'],
+    ['case-0001', 'Settled'],
+  ] as const) {
+    const row = await rowOf(id);
+    expect(row).toHaveTextContent(words);
+    expect(row).not.toHaveTextContent(/approver|left|\d of \d/);
+  }
+});
+
+it('the list names everybody who has approved', async () => {
+  const approvals = approvedBy('Nadia Berg', 'Noah Vance');
+  server.use(
+    listOf([
+      largeCase(2, { status: 'APPROVED', approvals }),
+      largeCase(1, { status: 'PARTIALLY_SETTLED', approvals, settledAmount: '250000.00' }),
+    ]),
+  );
+  await open('/cases');
+  for (const id of ['case-0002', 'case-0001'])
+    expect(await rowOf(id)).toHaveTextContent('Approved by Nadia Berg and Noah Vance');
+});
+
+it('the hint names what the file has', async () => {
+  const hint =
+    'For a spreadsheet (CSV): all pages of this list, with the fee, the settled amount and the last note of each case';
+  await open('/cases');
+  expect(await saveButton(/^Save/)).toHaveAccessibleDescription(hint);
+  cleanup();
+  server.use(sessionOf(adam));
+  await open('/cases');
+  expect(await saveButton(/^Save/)).toHaveAccessibleDescription(`${hint}, but without its team`);
 });
 
 it('leaving the search ends what Back takes away at once', async () => {

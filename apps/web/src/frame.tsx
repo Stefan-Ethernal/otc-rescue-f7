@@ -2,6 +2,7 @@ import type { Role, User } from '@otc/contract';
 import { Component, type ReactNode, Suspense, useState } from 'react';
 import { Link, Navigate, Outlet, useLocation } from 'react-router';
 import { isUnanswered } from './lib/api';
+import { waitsFor } from './lib/case-progress';
 import { usePendingCases } from './lib/queries';
 import { signInAddress } from './lib/return-to';
 import { SignedIn, useSession, useSessionState } from './lib/session';
@@ -255,7 +256,7 @@ function Navigation({ role }: { role: Role }) {
 function WaitingCount() {
   const { user } = useSession();
   const { data = [], isLoadingError } = usePendingCases();
-  const count = data.filter(({ createdBy }) => createdBy.id !== user.id).length;
+  const count = data.filter((each) => waitsFor(user, each)).length;
   if (count === 0 && !isLoadingError) return null;
   return (
     <>

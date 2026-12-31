@@ -1,14 +1,31 @@
-import type { CaseSummary, User } from '@otc/contract';
+import type { CaseSummary, Desk, User } from '@otc/contract';
 import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw/http';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../app';
 import { nadia, nora, refusal, sessionOf, startTestServer } from '../test-server';
 
 const server = startTestServer();
 
-beforeEach(() => window.history.replaceState(null, '', '/approvals'));
+const quarry: Desk = {
+  id: 'desk-quarry',
+  name: 'Quarry Lane Markets',
+  min: '100000.00',
+  max: '4000000.00',
+  currencies: ['EUR'],
+  perimeter: ['FR'],
+  feeTiers: [{ upTo: '4000000.00', feePct: '0.40' }],
+  hasAgreement: true,
+  timezone: 'Europe/Berlin',
+  cutoff: '17:00',
+  openLimit: '9000000.00',
+};
+
+beforeEach(() => {
+  window.history.replaceState(null, '', '/approvals');
+  server.use(http.get('/api/desks', () => HttpResponse.json([quarry])));
+});
 
 function pending(number: number, creator: User = nora): CaseSummary {
   return {
@@ -33,6 +50,19 @@ function pending(number: number, creator: User = nora): CaseSummary {
     createdBy: { id: creator.id, name: creator.name },
   };
 }
+
+const noah: User = { ...nadia, id: 'user-noah', name: 'Noah Vance' };
+
+/** A case of 2,000,000.00 EUR, which needs two approvals. */
+const large = (number: number, creator: User, ...approvers: User[]): CaseSummary => ({
+  ...pending(number, creator),
+  amount: '2000000.00',
+  approvalsNeeded: 2,
+  approvals: approvers.map(({ id, name }) => ({
+    by: { id, name },
+    at: '2027-03-10T10:00:00.000Z',
+  })),
+});
 
 /** Lists the cases as the API does, page by page. What is `current` can change between the pages. */
 function listOf(current: () => readonly CaseSummary[]) {
@@ -87,11 +117,108 @@ describe('approvals shows what waits', () => {
     expect(own.getByRole('link')).toHaveAttribute('href', '/cases/case-0002');
   });
 
+  it('until when the desk takes trades, on the cards to decide only', async () => {
+    server.use(
+      sessionOf(nadia),
+      listOf(() => [pending(2, nadia), pending(1)]),
+    );
+    await openApprovals();
+    const waiting = within(await main().findByRole('list', { name: 'Waiting for your decision' }));
+    expect(await waiting.findByText('Takes trades')).toBeVisible();
+    expect(waiting.getByText('Monday to Friday before 17:00, Berlin time')).toBeVisible();
+    const own = within(main().getByRole('list', { name: 'Created by you' }));
+    expect(own.queryByText('Takes trades')).not.toBeInTheDocument();
+  });
+
+  it('the cards stay without the hours when the desks cannot be loaded', async () => {
+    const asked = vi.fn<() => void>();
+    server.use(
+      sessionOf(nadia),
+      listOf(() => [pending(1)]),
+      http.get('/api/desks', () => {
+        asked();
+        return refusal(500, 'INTERNAL_ERROR');
+      }),
+    );
+    await openApprovals();
+    expect(await main().findByRole('link', { name: 'Decide on case-0001' })).toBeVisible();
+    await waitFor(() => expect(asked).toHaveBeenCalled());
+    expect(main().queryByText('Takes trades')).not.toBeInTheDocument();
+    expect(main().queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('a case that is no longer pending is not called approved by her', async () => {
+    server.use(
+      sessionOf(nadia),
+      listOf(() => [{ ...large(2, nora, noah), status: 'REJECTED' }, large(1, nora, nadia)]),
+    );
+    await openApprovals();
+    await main().findByRole('list', { name: 'Approved by you' });
+    expect(numbers()).toEqual(['case-0001']);
+  });
+
   it('none left has its own text', async () => {
     server.use(sessionOf(nadia));
     await openApprovals();
     expect(await main().findByText('Nothing waits for your decision')).toBeVisible();
     expect(main().getByText(/^New cases that need an approval/)).toBeVisible();
+  });
+});
+
+describe('a case that needs two approvals', () => {
+  const itemOf = (id: string) =>
+    main()
+      .getAllByRole('listitem')
+      .find((item) => item.textContent.includes(id));
+
+  it('only the last approval is called the last', async () => {
+    server.use(
+      sessionOf(noah),
+      listOf(() => [large(3, nora, nadia), large(2, nora), pending(1)]),
+    );
+    await openApprovals();
+    await main().findByRole('list', { name: 'Waiting for your decision' });
+    expect(itemOf('case-0001')).toHaveTextContent('Your approval is enough');
+    expect(itemOf('case-0002')).toHaveTextContent(
+      'No approval yet. After yours, one more approver has to approve before the trade can go ahead.',
+    );
+    expect(itemOf('case-0002')).not.toHaveTextContent(/last|enough/);
+    expect(itemOf('case-0003')).toHaveTextContent(
+      'Approved by Nadia Berg (1 of 2). Yours is the last approval needed.',
+    );
+  });
+
+  it('an approved case is no longer hers to decide', async () => {
+    server.use(
+      sessionOf(nadia),
+      listOf(() => [large(1, nora, nadia)]),
+    );
+    await openApprovals();
+    const nothing = await main().findByText('Nothing waits for your decision');
+    const approved = main().getByRole('list', { name: 'Approved by you' });
+    expect(nothing.compareDocumentPosition(approved)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(within(approved).getByRole('link')).toHaveAccessibleName('Open case-0001');
+    expect(approved).toHaveTextContent(
+      'Approved by you (1 of 2). One more approval is needed, from an approver other than you and Nora Lind, who created it.',
+    );
+    expect(screen.getByRole('link', { name: 'Approvals' })).toBeVisible();
+  });
+
+  it('each of her own cases says who is missing', async () => {
+    server.use(
+      sessionOf(nadia),
+      listOf(() => [large(3, nadia, noah), large(2, nadia), pending(1, nadia)]),
+    );
+    await openApprovals();
+    const own = within(await main().findByRole('list', { name: 'Created by you' }));
+    const [one, two, half] = own.getAllByRole('listitem');
+    expect(one).toHaveTextContent('Another approver of your team has to approve.');
+    expect(two).toHaveTextContent(
+      'This needs two approvers besides you, so at least three in your team. With fewer, the case waits.',
+    );
+    expect(half).toHaveTextContent(
+      'Approved by Noah Vance (1 of 2). One more approval is needed, from an approver other than you and Noah Vance.',
+    );
   });
 });
 

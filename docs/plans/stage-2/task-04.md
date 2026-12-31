@@ -37,31 +37,58 @@ beforehand how many approvals it takes.
 | S8 | interaction | Given a partly settled case for the same trade, when Nora requests it once more, then the page warns that an open case exists | test `a partly settled case is still open` in `new-request.test.tsx` (red at Step 2) |
 | S9 | negative | Given a client name of 200 characters, an amount of 12 digits and names of two approvers, when the list is shown at 390, 820 and 1280 px, then nothing is cut off or overlaps, and the accessibility check finds nothing in both schemes | tests `the list fits between phone and desk`, `the list is accessible at both widths`, extended (red at Step 2) |
 | S10 | interaction | Given the confirmation of a request, when read, then it says that the case can be settled at once or in parts, and cancelled until something is settled | test `the confirmation says how a case is settled and until when it can be cancelled` in `new-request.test.tsx` (red at Step 2) |
+| S11 (round 0) | happy | Given a case of 2,000,000 approved by Nadia and Noah, when listed as approved or partly settled, then both names are shown | test `the list names everybody who has approved` in `cases.test.tsx` (red at Step 2) |
+| S12 (round 0) | negative | Given cases of 2,000,000 that were rejected or cancelled after one approval, and one settled in full, when listed, then no approval is said to be missing and no amount is said to be left | test `a finished case misses nothing and has nothing left` in `cases.test.tsx` (guard: scratch break at Step 4) |
+| S13 (round 0) | negative | Given a case of 2,000,000 without an approval, when Noah opens Approvals, then it says that two approvals are needed and does not call his the last; for a case of 600,000 it says that his is enough | test `only the last approval is called the last` in `approvals.test.tsx` (red at Step 2) |
+| S14 (round 0) | interaction | Given Nadia's only pending case is one she has approved, when she opens Approvals, then "Nothing waits for your decision" stands above the section of its own, its link does not say "Decide on", and the navigation shows no number | tests `an approved case is no longer hers to decide` in `approvals.test.tsx` and `no number after one's own approval` in `frame.test.tsx` (red at Step 2) |
+| S15 (round 0) | interaction | Given Nadia's own cases of 600,000, of 2,000,000, and of 2,000,000 with Noah's approval, when she opens Approvals, then each says how many other approvers are still missing, and the last names Noah | test `each of her own cases says who is missing` in `approvals.test.tsx` (red at Step 2) |
+| S16 (round 0) | happy | Given 1,500,000.01, when the confirmation is read, then both approvals must come before the cutoff of the desk, or wait until it is open again; for 600,000 the sentence stays as it is | test `both approvals have the deadline of the desk` in `new-request.test.tsx` (red at Step 2) |
+| S17 (round 0) | happy | Given a list with cases, when the hint of the save button is read, then it names the fee, the settled amount and the last note; for an administrator also that the team is missing | test `the hint names what the file has` in `cases.test.tsx` (red at Step 2) |
+| S18 (round 0) | negative | Given Approvals with all three sections, a client name of 200 characters and a long name of an approver, when shown at 390 and 1280 px in both schemes, then the accessibility check finds nothing and nothing scrolls sideways | test `approvals with every section is accessible at both widths` in `approvals.spec.ts` (red at Step 2) |
+| S19 (round 0) | negative | Given the large cases of S9, when the table is shown at 1024 and 1280 px, then the table is no wider than the box around it | test `the list fits between phone and desk`, with an assertion on the widths of table and box (guard: scratch break at Step 4) |
 
 ## Steps
 
-- [ ] **Step 1: Write the failing tests** of the table. Component tests build cases with the new fields; Playwright creates them over
+- [x] **Step 1: Write the failing tests** of the table. Component tests build cases with the new fields; Playwright creates them over
   the API with `apiAs`.
 
-- [ ] **Step 2: Run them and see them fail.** `pnpm test:unit` and `pnpm build && pnpm test:e2e tests/approvals.spec.ts tests/cases.spec.ts
+- [x] **Step 2: Run them and see them fail.** `pnpm test:unit` and `pnpm build && pnpm test:e2e tests/approvals.spec.ts tests/cases.spec.ts
   tests/new-request.spec.ts`. Expected: only the new and extended tests fail, except the guard.
 
-- [ ] **Step 3: Implement.** Words first, numbers with them: "1 of 2 approvals: Nadia Berg", "250,000.00 of 2,000,000.00 EUR settled, 1,750,000.00 EUR
+- [x] **Step 3: Implement.** Words first, numbers with them: "1 of 2 approvals: Nadia Berg", "250,000.00 of 2,000,000.00 EUR settled, 1,750,000.00 EUR
   left". Colour never says something alone. The status column of the table holds it, so that no column is added. `waitsFor` decides in
   the navigation and on Approvals; no page compares names or amounts itself. `lib/amount.ts` says 0, 1 or 2 approvals from the two
   limits; `needsApproval` goes.
 
-- [ ] **Step 4: Run them and see them pass.** The commands of Step 2. Expected: all pass.
+- [x] **Step 4: Run them and see them pass.** The commands of Step 2. Expected: all pass.
 
-- [ ] **Step 5: UX review.** `/core:ux-review` of the list, Approvals as Nadia and Noah, and the new request with 2,000,000, at both widths and in
+- [x] **Step 5: UX review.** `/core:ux-review` of the list, Approvals as Nadia and Noah, and the new request with 2,000,000, at both widths and in
   both schemes, with the accounts of the seed. Fix what it finds at major or above; write the decision on each other finding down.
 
-- [ ] **Step 6: Commit.**
+- [x] **Step 6: Commit.**
 
   ```bash
   git add apps/web e2e
   git commit -m "feat(web): show what waits and what is settled in the lists"
   ```
+
+## Corrections of round 0
+
+They win over the lines above.
+
+- S3: "(red at Step 2)": make it a guard, seen red at Step 4 by a scratch break (take the status out of `OPEN`). Settled by `deviations/task-03.md:4`.
+- Touches: `case-filters.tsx`, `list-address.test.ts`: leave them unchanged unless the UX review asks for other words.
+- S9: "names of two approvers": S11, and extend `largeCase` with both.
+- S9: "at 390, 820 and 1280 px … in both schemes": add 820 in both schemes and keep every existing width.
+- S9: "a client name of 200 characters", "(red at Step 2)": use 200 characters and assert the new words (approvals, settled, left) before each check.
+- S6: "Nadia's own case of 2,000,000 … its part about the page of the case stays": keep the 600,000 case for the page of the case and create a second one of 2,000,000 for `/approvals`.
+- S7: to an approver "other approvers": plural only for two approvals; the words for one stay. Settled by the index: an existing test changes only where the brief changes what it tests.
+- Lines 51-52: "`lib/amount.ts` says 0, 1 or 2 approvals … `needsApproval` goes": keep that signature; replace the test by one of the new function with the same amounts plus 1,500,000.00 and 1,500,000.01.
+- Consumes: `waitsFor`, `approvalsMissing`, `amountLeft`: also consume `hasApproved(user, c)`, which is exported already; "Created by you" keeps comparing the id of the creator.
+- Line 24: "`pages/case/**` belong to task 05": task 04 only imports them; tell task 05 to keep both names and signatures.
+- Step 3: the words in the status column: replace the first by the words about approvals; keep the second in its own element beside the amounts.
+- Lines 33 and 35, S4 and S6: two approvals on Approvals: a lead without a number, and the number per case (S15). `e2e/tests/approvals.spec.ts:51` still wants "Another approver of your team" for the case of 600,000.
+- S10: new words of the confirmation: keep both in one paragraph, for example "Until something is settled, you can cancel it.".
 
 ## Verify
 

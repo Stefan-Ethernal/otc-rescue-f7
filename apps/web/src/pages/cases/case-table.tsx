@@ -1,18 +1,13 @@
-import type { Asset, CaseStatus, CaseSummary, Side } from '@otc/contract';
+import type { Asset, CaseSummary, Side } from '@otc/contract';
 import type { ReactNode } from 'react';
 import { Link } from 'react-router';
+import { approverNames, givenWords } from '../../lib/approval-words';
+import { amountLeft, approvalsMissing } from '../../lib/case-progress';
 import { formatMoment, formatMoney } from '../../lib/format';
 import { teamName } from '../../lib/words';
 import { StatusBadge } from '../../ui/status-badge';
 
 const sideWords: Record<Side, string> = { BUY: 'Buy', SELL: 'Sell' };
-
-/** Who has to act on an open case. */
-const nextSteps: Partial<Record<CaseStatus, string>> = {
-  PENDING: 'By an approver of the team',
-  APPROVED: 'Waiting for the team to settle it',
-  PARTIALLY_SETTLED: 'Waiting for the team to settle the rest',
-};
 
 const columns = ['Case', 'Client', 'Trade', 'Amount', 'Desk', 'Status', 'Created'] as const;
 
@@ -57,9 +52,10 @@ export function CaseTable({ cases, showTeam, isOld }: CaseTableProps) {
 }
 
 function CaseRow({ one, showTeam }: { one: CaseSummary; showTeam: boolean }) {
+  const next = nextStep(one);
   return (
     <tr className="relative hover:bg-accent-soft max-lg:grid max-lg:grid-cols-2 max-lg:gap-x-4 max-lg:gap-y-3 max-lg:rounded-xl max-lg:border max-lg:border-line max-lg:bg-surface max-lg:p-4 lg:border-t lg:border-line">
-      <Cell className="max-lg:order-1">
+      <Cell className="max-lg:order-1 max-lg:col-start-1 max-lg:row-start-1">
         {/* The link covers its whole row, which is then easy to hit with one stop for the keyboard. */}
         <Link
           to={`/cases/${encodeURIComponent(one.id)}`}
@@ -83,9 +79,13 @@ function CaseRow({ one, showTeam }: { one: CaseSummary; showTeam: boolean }) {
       <Cell className="max-lg:order-6" label="Desk">
         {one.deskName}
       </Cell>
-      <Cell className="max-lg:order-2 max-lg:text-right">
-        <StatusBadge status={one.status} />
-        {nextSteps[one.status] && <Quiet>{nextSteps[one.status]}</Quiet>}
+      {/* On a card it begins beside the number, and its words have the whole width below. */}
+      <Cell className="max-lg:order-2 max-lg:col-span-2 max-lg:col-start-1 max-lg:row-start-1">
+        <div className="max-lg:text-right">
+          <StatusBadge status={one.status} />
+        </div>
+        <Progress one={one} />
+        {next && <Quiet>{next}</Quiet>}
       </Cell>
       <Cell className="max-lg:order-7" label="Created">
         <time dateTime={one.createdAt}>{formatMoment(one.createdAt)}</time>
@@ -93,6 +93,50 @@ function CaseRow({ one, showTeam }: { one: CaseSummary; showTeam: boolean }) {
       </Cell>
     </tr>
   );
+}
+
+/** Who has to act on the case, or `null` when it has ended. */
+function nextStep(one: CaseSummary): string | null {
+  if (one.status === 'APPROVED') return 'Waiting for the team to settle it';
+  if (one.status === 'PARTIALLY_SETTLED') return 'Waiting for the team to settle the rest';
+  const missing = approvalsMissing(one);
+  if (missing === 0) return null;
+  const more = one.approvals.length > 0 ? ' more' : '';
+  return `Waiting for ${missing}${more} ${missing === 1 ? 'approver' : 'approvers'} of the team`;
+}
+
+/** How much is left and settled, and who has approved. */
+function Progress({ one }: { one: CaseSummary }) {
+  const approved = approvalWords(one);
+  return (
+    <>
+      {one.status === 'PARTIALLY_SETTLED' && (
+        <>
+          <Line>
+            <span className="font-medium">
+              <Money>{formatMoney(amountLeft(one), one.currency)}</Money>
+              {' left'}
+            </span>
+          </Line>
+          <Line>
+            <Money>{formatMoney(one.settledAmount)}</Money>
+            {' of '}
+            <Money>{formatMoney(one.amount, one.currency)}</Money>
+            {' settled'}
+          </Line>
+        </>
+      )}
+      {approved && <Line>{approved}</Line>}
+    </>
+  );
+}
+
+/** `null` without an approval, and where the case ended without the trade. */
+function approvalWords(one: CaseSummary): string | null {
+  if (one.approvals.length === 0) return null;
+  if (one.status === 'PENDING') return givenWords(one);
+  if (one.status === 'REJECTED' || one.status === 'CANCELLED') return null;
+  return `Approved by ${approverNames(one)}`;
 }
 
 function tradeWords(side: Side, asset: Asset): string {
@@ -121,6 +165,15 @@ function Cell({
       {children}
     </td>
   );
+}
+
+function Line({ children }: { children: ReactNode }) {
+  return <span className="mt-1 block text-sm">{children}</span>;
+}
+
+/** An amount that no line of the table ends inside. */
+function Money({ children }: { children: string }) {
+  return <span className="tabular-nums lg:whitespace-nowrap">{children}</span>;
 }
 
 function Quiet({ children }: { children: ReactNode }) {

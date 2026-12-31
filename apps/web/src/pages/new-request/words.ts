@@ -10,7 +10,8 @@ import type {
 } from '@otc/contract';
 import { formatDay, formatMoney } from '../../lib/format';
 import { jurisdictionName, zoneWords } from '../../lib/words';
-import { approvalLimit, needsApproval } from '../../lib/amount';
+import { approvalLimit, approvalsNeeded } from '../../lib/amount';
+import { TWO_BESIDES_YOU } from '../../lib/approval-words';
 
 export const sideWords: Record<Side, string> = { BUY: 'Buy', SELL: 'Sell' };
 
@@ -46,9 +47,15 @@ export function consentWords({ consentExpiresOn }: Client): string {
 
 /** Who has to agree before the trade can go on. */
 export function approvalWords(amount: string, currency: string, role: Role): string {
-  const limit = approvalLimit(currency === '' ? undefined : currency);
-  if (!needsApproval(amount)) {
+  const needed = approvalsNeeded(amount);
+  const limit = approvalLimit(needed === 2 ? 1 : 0, currency === '' ? undefined : currency);
+  if (needed === 0) {
     return `No approval is needed up to ${limit}: the case is approved as soon as you confirm it.`;
+  }
+  if (needed === 2) {
+    return role === 'APPROVER'
+      ? `The amount is above ${limit}, and you cannot approve your own request. ${TWO_BESIDES_YOU}`
+      : `Two different approvers of your team must approve before the trade can go on, because the amount is above ${limit}. If the team has too few approvers, the case waits until it has enough.`;
   }
   return role === 'APPROVER'
     ? `Another approver of your team must agree before the trade can go on, because the amount is above ${limit} and you cannot approve your own request.`
