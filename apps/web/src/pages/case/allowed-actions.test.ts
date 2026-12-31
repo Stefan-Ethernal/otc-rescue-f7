@@ -110,7 +110,8 @@ describe('only possible actions are offered', () => {
       'the approver who created it',
       'APPROVER',
       own,
-      'Noah has approved this case. You created it, so a second approver of team North has to approve or reject it.',
+      'Noah has approved this case. You created it, so a second approver of team North has to approve or reject it. ' +
+        'If the team has no other approver, the case waits until it has one.',
     ],
     [
       'an administrator',
@@ -120,7 +121,22 @@ describe('only possible actions are offered', () => {
         'Noah has approved this case. A second approver of team North has to approve or reject it.',
     ],
   ])('after a first approval %s learns who gave it', (_name, role, creator, sentence) => {
-    expect(whyNot(person(own, role), caseWithOneApproval(creator, 'Noah'))).toBe(sentence);
+    const c = caseWithOneApproval(creator, 'Noah');
+    expect(whyNot(person(own, role), c)).toBe(sentence);
+    expect(allowedActions(person(own, role), c)).toEqual(
+      creator === own && role !== 'ADMIN' ? ['cancel'] : [],
+    );
+  });
+
+  it('a case without any of its two approvals needs two people', () => {
+    const c = { ...caseWithOneApproval(own, 'Noah'), approvals: [] };
+    expect(whyNot(person(own, 'TRADER'), c)).toBe(
+      'Two approvers of team North have to approve this case, or one of them rejects it.',
+    );
+    expect(whyNot(person(own, 'APPROVER'), c)).toBe(
+      'You created this case, so two other approvers of team North have to approve it, or one of them rejects it. ' +
+        'If the team has fewer, the case waits until it has them.',
+    );
   });
 
   it.each<CaseStatus>(['REJECTED', 'SETTLED', 'CANCELLED'])(

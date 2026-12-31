@@ -198,8 +198,8 @@ values without meaning. The saved file has every page of the list, and its name 
 ## D20: The page does not guess what the server knows
 
 The page does not say that a consent ends today or that a desk is open now, because the browser's clock
-is not the server's and the API gives neither. It does know the limit of 500,000.00 above which a case
-needs an approval, because `spec/product.md` fixes it. An unclear amount such as `12.345` is refused, not
+is not the server's and the API gives neither. It does know the limits of 500,000.00 and 1,500,000.00, above
+which a case needs one approval or two, because `spec/product.md` fixes them. An unclear amount such as `12.345` is refused, not
 interpreted.
 
 - **Why:** a wrong statement about money or time is worse than none.
@@ -283,6 +283,24 @@ creation and at approval. Settling does not lock the desk.
 - **Why:** what is settled no longer counts, and the rest still does. A settlement only makes room, so whoever checks the
   limit at the same moment sees too little room at worst, never too much.
 - **Turned down:** locking the desk for a settlement too. It would hold up every trade with that desk and protect nothing.
+
+## D28: A settlement without an answer is looked up, never repeated
+
+The page always sends the amount that it shows, never "all that is left". Right before a settlement it loads the case.
+When something has happened that the dialog did not show yet, or the case cannot be loaded, it sends nothing, says
+why, keeps what was typed and asks again. When the answer is lost, the dialog closes and the page loads the case. Until
+that succeeds, it offers no action. Then it says whether the settlement is there: one by the same person with the
+same amount and reference, added after the case was loaded for this sending. If it is not there, the page says
+that it may still arrive, and a new settlement starts from the case as loaded. The other actions can still be sent again
+from the dialog, because they count only once.
+
+- **Why:** two equal parts are legitimate and the contract gives a settlement no id (D26), so the API would count a
+  repeated one twice. An outdated "all that is left" would settle a sum that nobody saw.
+- **Turned down:** sending it again, as after a lost answer to a new case (D17). Also turned down: refusing an equal part on
+  the page, which would stop a legitimate one.
+- **What stays open:** a settlement of somebody else between the look and the sending is not shown beforehand. The API still refuses
+  more than what is left. An equal part of the same person from another window in that moment would be taken
+  for this one.
 
 ## D29: An installation is updated with the server stopped
 

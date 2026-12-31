@@ -68,7 +68,12 @@ function whoDecides(user: User, c: Case): string {
   const [first] = c.approvals;
   if (first) {
     const second = `second approver of ${team} has to approve or reject it.`;
-    return `${first.by.name} has approved this case. ${isOwn ? `You created it, so a ${second}` : `A ${second}`}`;
+    return `${first.by.name} has approved this case. ${isOwn ? `You created it, so a ${second} If the team has no other approver, the case waits until it has one.` : `A ${second}`}`;
+  }
+  if (c.approvalsNeeded > 1) {
+    return isOwn
+      ? `You created this case, so two other approvers of ${team} have to approve it, or one of them rejects it. If the team has fewer, the case waits until it has them.`
+      : `Two approvers of ${team} have to approve this case, or one of them rejects it.`;
   }
   return isOwn
     ? `You created this case, so another approver of ${team} has to approve or reject it.`

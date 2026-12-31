@@ -1,9 +1,9 @@
-import type { Case, CaseEvent, CaseEventType } from '@otc/contract';
-import { formatMoment } from '../../lib/format';
+import type { Case, CaseEvent, CaseEventType, Settlement, User } from '@otc/contract';
+import { formatMoment, formatMoney } from '../../lib/format';
 import { Section } from '../../ui/page';
 
 /** What the person of an event did: `Nadia Berg approved …`. */
-export const eventWords: Record<CaseEventType, string> = {
+const eventWords: Record<CaseEventType, string> = {
   CREATED: 'created',
   APPROVED: 'approved',
   REJECTED: 'rejected',
@@ -24,9 +24,51 @@ export function TypedText({ children }: { children: string }) {
   return <span className="wrap-anywhere whitespace-pre-wrap">{children}</span>;
 }
 
-/** Which of two approvals an event is, where the case needs two and did not get by with one. */
+export interface RecordedSettlement extends Settlement {
+  /** Whether it settled the whole case at once, all that was left of it, or only a part. */
+  readonly share: 'whole' | 'rest' | 'part';
+}
+
+/** What the event at this place settled. The events `SETTLED` and the settlements have one order. */
+export function settlementAt(c: Case, index: number): RecordedSettlement | undefined {
+  if (c.events[index]?.type !== 'SETTLED') return undefined;
+  const place = c.events.slice(0, index).filter(({ type }) => type === 'SETTLED').length;
+  const settlement = c.settlements[place];
+  if (settlement === undefined) return undefined;
+  const isLast = c.status === 'SETTLED' && place === c.settlements.length - 1;
+  return { ...settlement, share: !isLast ? 'part' : place === 0 ? 'whole' : 'rest' };
+}
+
+/** What the event did to the case, for the person who reads it: `Nora Lind approved it`. */
+export function deedWords(c: Case, index: number, reader: User): string {
+  const event = c.events[index];
+  if (event === undefined) return '';
+  const who = event.by.id === reader.id ? 'You yourself' : event.by.name;
+  const settlement = settlementAt(c, index);
+  if (settlement === undefined || settlement.share === 'whole') {
+    return `${who} ${eventWords[event.type]} it`;
+  }
+  const amount = formatMoney(settlement.amount, c.currency);
+  return settlement.share === 'rest'
+    ? `${who} settled the rest of it, ${amount}`
+    : `${who} settled ${amount} of it`;
+}
+
+/** With the amount of a settlement, and which of two approvals it is, where the case needs two. */
 function historyWords(c: Case, { type }: CaseEvent, index: number): string {
   const whole = `${eventWords[type]} the case`;
+  const settlement = settlementAt(c, index);
+  if (settlement) {
+    const amount = formatMoney(settlement.amount, c.currency);
+    switch (settlement.share) {
+      case 'whole':
+        return `settled the whole case, ${amount}`;
+      case 'rest':
+        return `settled the rest of the case, ${amount}`;
+      case 'part':
+        return `settled ${amount} of the case`;
+    }
+  }
   if (type !== 'APPROVED' || c.approvalsNeeded < 2) return whole;
   const before = c.events.slice(0, index).filter((event) => event.type === 'APPROVED').length;
   if (before > 0) return 'gave the second of two approvals';
