@@ -1,7 +1,7 @@
 import type { Case, IneligibilityReason, User } from '@otc/contract';
-import { type SubmitEvent, useId, useRef, useState } from 'react';
+import { type ReactNode, type SubmitEvent, useId, useRef, useState } from 'react';
 import { ApiFailure, deskReasons, isRefusal } from '../../lib/api';
-import { type AmountReading, hundredths, readAmount } from '../../lib/amount';
+import { hundredths, readAmount } from '../../lib/amount';
 import { amountLeft, approvalsMissing } from '../../lib/case-progress';
 import { formatMoment, formatMoney } from '../../lib/format';
 import { useClients, useDesks } from '../../lib/queries';
@@ -12,8 +12,9 @@ import { type Fact, Facts } from '../../ui/facts';
 import { Field, TextArea } from '../../ui/field';
 import { Notice } from '../../ui/notice';
 import type { CaseAction } from './allowed-actions';
-import { Consent, feeWords, tradeWords, valueOf } from './case-facts';
+import { Consent, feeWords, hoursWords, tradeWords, valueOf } from './case-facts';
 import { deedWords, settlementAt, TypedText } from './case-history';
+import { EarlierSettlements } from './case-progress-panel';
 
 interface NoteTexts {
   readonly label: string;
@@ -34,10 +35,10 @@ interface Question {
 interface ActionTexts {
   /** On the button of the page. */
   readonly name: string;
-  /** Beside that button: what it is for. */
-  readonly purpose: (c: Case) => string;
+  /** Beside that button: when to choose it and what follows, never as if it had happened. */
+  readonly purpose: (c: Case, user: User) => string;
   /** What the dialog asks. A settlement depends on its amount, `null` while that is not valid. */
-  readonly question: (c: Case, amount: string | null) => Question;
+  readonly question: (c: Case, user: User, amount: string | null) => Question;
   readonly busy: string;
   readonly note: NoteTexts | null;
   readonly isDestructive: boolean;
@@ -51,15 +52,27 @@ export const leftWords = (c: Case) => formatMoney(amountLeft(c), c.currency);
 /** Whether another approval is needed after the next one. */
 const needsAnother = (c: Case) => approvalsMissing(c) > 1;
 
-function rejectionWords({ approvals }: Case): string {
+/** Whose approval a rejection overrules, or `null`. */
+function overruledWords({ approvals }: Case, user: User): string | null {
   const [first] = approvals;
-  return first ? `This ends the case, although ${first.by.name} has approved it.` : '';
+  if (!first) return null;
+  const who = first.by.id === user.id ? 'you have' : `${first.by.name} has`;
+  return `This ends the case, although ${who} approved it.`;
+}
+
+/** What follows an approval, beside its button. */
+function approvalPurpose(c: Case): string {
+  if (needsAnother(c)) {
+    return 'Yours is the first of two approvals. After it, the trade still waits for another approver.';
+  }
+  const last = c.approvalsNeeded > 1 ? 'Yours is the last of two approvals. ' : '';
+  return `${last}After it, the trade may go ahead.`;
 }
 
 /** Why an approval counts for the trade, or not yet. */
 function approvalMeaning(c: Case): string {
   const undo =
-    "You cannot take an approval back, but the case can be cancelled until its first settlement, even if that covers only a part of the amount. The desk and the client's consent are checked once more.";
+    "You cannot take your approval back. Until something is settled, you or another approver can still cancel the case. The desk and the client's consent are checked once more.";
   if (needsAnother(c)) {
     return `One more approval is needed after yours, by another approver. Until then the trade at ${c.deskName} must not go ahead. You can still reject the case while it waits. ${undo}`;
   }
@@ -78,13 +91,15 @@ function settlementQuestion(c: Case, amount: string | null): Question {
   if (amount !== amountLeft(c)) {
     return {
       title: `Settle a part of ${c.id}?`,
-      submit: 'Settle this part',
+      submit: `Settle ${formatMoney(amount, c.currency)}`,
       meaning: `You record that ${formatMoney(amount, c.currency)} of the trade with ${c.deskName} is settled. The case stays open until the rest is settled too. This is final: afterwards nobody can change it or cancel the case.`,
     };
   }
   return {
     title: isPartlySettled(c) ? `Settle the rest of ${c.id}?` : `Settle ${c.id}?`,
-    submit: isPartlySettled(c) ? 'Settle the rest' : 'Settle the case',
+    submit: isPartlySettled(c)
+      ? `Settle ${leftWords(c)}, the rest`
+      : `Settle the case: ${leftWords(c)}`,
     meaning: `You record that ${isPartlySettled(c) ? `all that is left, ${leftWords(c)},` : `the trade with ${c.deskName}`} is settled. This is final: afterwards nobody can change or cancel the case.`,
   };
 }
@@ -92,10 +107,7 @@ function settlementQuestion(c: Case, amount: string | null): Question {
 export const actionTexts: Record<CaseAction, ActionTexts> = {
   approve: {
     name: 'Approve',
-    purpose: (c) =>
-      needsAnother(c)
-        ? 'The first of two approvals. The trade waits for the second.'
-        : 'The trade may go ahead.',
+    purpose: approvalPurpose,
     question: (c) => ({
       title: `Approve ${c.id}?`,
       submit: 'Approve the case',
@@ -107,13 +119,16 @@ export const actionTexts: Record<CaseAction, ActionTexts> = {
   },
   reject: {
     name: 'Reject',
-    purpose: (c) =>
-      `${rejectionWords(c)} The trade must not go ahead. You give a reason. This is final.`.trim(),
-    question: (c) => ({
+    purpose: (c, user) => {
+      const overruled = overruledWords(c, user);
+      const end = overruled ? `${overruled} This is final.` : 'It ends the case for good.';
+      return `Choose this if the trade must not go ahead. You give a reason. ${end}`;
+    },
+    question: (c, user) => ({
       title: `Reject ${c.id}?`,
       submit: 'Reject the case',
       meaning:
-        `${rejectionWords(c)} The trade does not go ahead. This is final: to try again, somebody has to create a new request.`.trim(),
+        `${overruledWords(c, user) ?? ''} The trade does not go ahead. This is final: to try again, somebody has to create a new request.`.trim(),
     }),
     busy: 'Rejecting…',
     note: {
@@ -128,9 +143,9 @@ export const actionTexts: Record<CaseAction, ActionTexts> = {
     name: 'Settle',
     purpose: (c) =>
       isPartlySettled(c)
-        ? `${leftWords(c)} is left. Settle all of it, or another part. You need the reference. This is final.`
-        : 'The trade is done, and you have the reference of its settlement. This is final.',
-    question: settlementQuestion,
+        ? `Choose this once the trade is done and you have the reference. ${leftWords(c)} is left. You can settle all of it, or another part.`
+        : 'Choose this once the trade is done and you have the reference.',
+    question: (c, _user, amount) => settlementQuestion(c, amount),
     busy: 'Settling…',
     note: {
       label: 'Reference of the settlement',
@@ -142,7 +157,7 @@ export const actionTexts: Record<CaseAction, ActionTexts> = {
   },
   cancel: {
     name: 'Cancel the case',
-    purpose: () => 'The trade is no longer wanted. This is final.',
+    purpose: () => 'Choose this if the trade is no longer wanted. It ends the case for good.',
     question: ({ id }) => ({
       title: `Cancel ${id}?`,
       submit: 'Cancel the case',
@@ -178,11 +193,17 @@ function problemOf(text: string, missing: string | null): string | undefined {
   return text.trim() === '' && missing !== null ? missing : undefined;
 }
 
+type SettlementReading =
+  | { readonly ok: true; readonly amount: string }
+  | { readonly ok: false; readonly problem: string; readonly isTooMuch: boolean };
+
 /** What a person may settle now: a valid amount, and not more than is left. */
-function readSettlement(c: Case, typed: string): AmountReading {
+function readSettlement(c: Case, typed: string): SettlementReading {
   const reading = readAmount(typed);
-  if (!reading.ok || hundredths(reading.amount) <= hundredths(amountLeft(c))) return reading;
-  return { ok: false, problem: `Only ${leftWords(c)} is left. Enter that or less.` };
+  if (!reading.ok) return { ...reading, isTooMuch: false };
+  if (hundredths(reading.amount) <= hundredths(amountLeft(c))) return reading;
+  const problem = `Only ${leftWords(c)} is left. Enter that or less.`;
+  return { ok: false, problem, isTooMuch: true };
 }
 
 /** Why a settlement was not even sent. */
@@ -218,6 +239,10 @@ export function ActionDialog(props: ActionDialogProps) {
   const { failure, blocked, isOutdated, onSend, onClose } = props;
   const texts = actionTexts[action];
   const [isChecked, setIsChecked] = useState(false);
+  /** What the dialog asks about, while the person is still writing another amount. */
+  const [lastFitting, setLastFitting] = useState(amount);
+  /** An amount that cannot be read is wrong only once the person has left the field or submitted. */
+  const [isAmountDone, setIsAmountDone] = useState(false);
   const form = useRef<HTMLFormElement>(null);
   const formId = useId();
   const note = texts.note;
@@ -225,12 +250,21 @@ export function ActionDialog(props: ActionDialogProps) {
   const isTooLong = problem !== undefined && text.trim() !== '';
   const reading = action === 'settle' ? readSettlement(c, amount) : null;
   const isAmountWrong = reading?.ok === false;
-  const question = texts.question(c, reading?.ok ? reading.amount : null);
+  const isUnfinished = reading?.ok === false && !reading.isTooMuch && !isAmountDone;
+  const asked = isUnfinished ? readSettlement(c, lastFitting) : reading;
+  const question = texts.question(c, user, asked?.ok ? asked.amount : null);
+
+  const changeAmount = (typed: string) => {
+    onAmount(typed);
+    if (readAmount(typed).ok) setIsAmountDone(false);
+    if (readSettlement(c, typed).ok) setLastFitting(typed);
+  };
 
   const submit = (event: SubmitEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (isSending) return;
     setIsChecked(true);
+    setIsAmountDone(true);
     if (problem === undefined && !isAmountWrong) onSend();
     else {
       const wrong = isAmountWrong ? '[name=amount]' : '[name=note]';
@@ -262,6 +296,7 @@ export function ActionDialog(props: ActionDialogProps) {
       }
     >
       <DialogFacts action={action} c={c} />
+      {action === 'settle' && <EarlierSettlements c={c} />}
       <p>{question.meaning}</p>
       {news.length > 0 && <News c={c} user={user} news={news} />}
       <form ref={form} id={formId} noValidate onSubmit={submit} className="grid gap-4">
@@ -270,18 +305,27 @@ export function ActionDialog(props: ActionDialogProps) {
             name="amount"
             label={`Amount in ${c.currency}`}
             hint={afterwardsWords(c, reading)}
-            error={reading.ok ? undefined : reading.problem}
+            error={reading.ok || isUnfinished ? undefined : reading.problem}
             value={amount}
             readOnly={isSending}
             inputMode="decimal"
             autoComplete="off"
-            onChange={({ target }) => onAmount(target.value)}
+            onChange={({ target }) => changeAmount(target.value)}
+            onBlur={({ relatedTarget }) => {
+              // An error that appears now would move the button away from under the pointer.
+              if (!(relatedTarget instanceof HTMLButtonElement)) setIsAmountDone(true);
+            }}
           />
         )}
         {note && (
           <NoteField
             texts={note}
-            hint={`${note.hint(c)} ${Array.from(text).length} of ${MAX_LENGTH} characters.`}
+            hint={
+              <>
+                {`${note.hint(c)} ${Array.from(text).length} of ${MAX_LENGTH} characters.`}
+                {action === 'settle' && <KnownReference c={c} reference={text} />}
+              </>
+            }
             error={isChecked || isTooLong ? problem : undefined}
             text={text}
             onText={onText}
@@ -300,8 +344,26 @@ export function ActionDialog(props: ActionDialogProps) {
   );
 }
 
-/** What will be left after a settlement of this amount. */
-function afterwardsWords(c: Case, reading: AmountReading): string {
+/** Warns that the reference is recorded already. That may be right, so it stops nobody. */
+function KnownReference({ c, reference }: { c: Case; reference: string }) {
+  const typed = reference.trim();
+  const known = c.settlements.findLast((settlement) => settlement.reference.trim() === typed);
+  return (
+    // Always there, because a screen reader ignores a live region that arrives filled.
+    <output className="block font-medium text-pending">
+      {known && (
+        <>
+          <TypedText>{typed}</TypedText>
+          {` is already recorded: ${formatMoney(known.amount, c.currency)} by ${known.by.name}.`}
+        </>
+      )}
+    </output>
+  );
+}
+
+/** What will be left after a settlement of this amount; nothing where the error says what is left. */
+function afterwardsWords(c: Case, reading: SettlementReading): string | undefined {
+  if (!reading.ok && reading.isTooMuch) return undefined;
   if (!reading.ok) return `${leftWords(c)} is left to settle.`;
   const rest = amountLeft({ ...c, amount: amountLeft(c), settledAmount: reading.amount });
   return hundredths(rest) === 0n
@@ -371,11 +433,13 @@ function DialogFacts({ action, c }: { action: CaseAction; c: Case }) {
     ({ id }) => id === c.clientId,
     (client) => <Consent client={client} />,
   );
+  const hours = valueOf(useDesks(), ({ id }) => id === c.deskId, hoursWords);
   const approvedSoFar: Fact = {
     label: 'Approved so far',
     value: c.approvals.map(({ by, at }) => <p key={by.id}>{`${by.name}, ${formatMoment(at)}`}</p>),
   };
   const forApproval: Fact[] = [
+    { label: 'Takes trades', value: hours },
     ...(c.approvals.length > 0 ? [approvedSoFar] : []),
     { label: 'Consent to trade', value: consent },
     { label: 'Fee of the desk', value: feeWords(c) },
@@ -398,7 +462,7 @@ function DialogFacts({ action, c }: { action: CaseAction; c: Case }) {
 
 interface NoteFieldProps {
   texts: NoteTexts;
-  hint: string;
+  hint: ReactNode;
   error: string | undefined;
   text: string;
   onText: (text: string) => void;

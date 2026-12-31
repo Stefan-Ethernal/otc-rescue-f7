@@ -4,7 +4,7 @@ import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate, useParams } from 'react-router';
 import { z } from 'zod';
 import { readAmount } from '../lib/amount';
-import { api, ApiFailure, isRefusal } from '../lib/api';
+import { api, ApiFailure, isRefusal, NetworkFailure } from '../lib/api';
 import { amountLeft, approvalsMissing, hasApproved, waitsFor } from '../lib/case-progress';
 import { formatMoney } from '../lib/format';
 import { pendingCasesKey, usePendingCases, useReloadOnFocus } from '../lib/queries';
@@ -174,7 +174,13 @@ function CaseView({ c, user, query, isNew }: CaseViewProps) {
             <Section title={actions.length > 0 || isUnresolved ? 'What you can do' : 'Who can act'}>
               {reason && <p>{reason}</p>}
               {actions.map((action) => (
-                <ActionButton key={action} action={action} c={c} onPress={() => start(action)} />
+                <ActionButton
+                  key={action}
+                  action={action}
+                  c={c}
+                  user={user}
+                  onPress={() => start(action)}
+                />
               ))}
             </Section>
           </div>
@@ -232,17 +238,18 @@ function AttemptDialog({ attempt, c, user, isOutdated, onChange, ...on }: Attemp
 interface ActionButtonProps {
   action: CaseAction;
   c: Case;
+  user: User;
   onPress: () => void;
 }
 
-function ActionButton({ action, c, onPress }: ActionButtonProps) {
+function ActionButton({ action, c, user, onPress }: ActionButtonProps) {
   const { name, purpose, isDestructive } = actionTexts[action];
   return (
     <div className="grid gap-1.5">
       <Button kind={isDestructive ? 'secondary' : 'primary'} onClick={onPress}>
         {name}
       </Button>
-      <p className="text-sm text-quiet">{purpose(c)}</p>
+      <p className="text-sm text-quiet">{purpose(c, user)}</p>
     </div>
   );
 }
@@ -269,6 +276,8 @@ interface Posted {
   /** The case as it was loaded right before. Only what comes after it can be this settlement. */
   readonly on: Case;
   readonly amount: string;
+  /** The case as the API answered it with the settlement in it, or `null`. */
+  readonly answer: Case | null;
   /** How often the case had been loaded when the answer was lost. */
   readonly loads: number;
 }
@@ -287,19 +296,20 @@ function useAttempt(c: Case, user: User, query: UseQueryResult<Case>) {
   const change = (part: Partial<Attempt>) => setAttempt((last) => last && { ...last, ...part });
   const loads = client.getQueryState(caseKey(c.id))?.dataUpdateCount ?? 0;
 
-  const post = async (action: CaseAction, json: Record<string, string>) => {
+  const post = async (action: CaseAction, json: Record<string, string>): Promise<Case> => {
     const init = { method: 'POST', json };
     const answer = await api(`${casePath(c.id)}/${action}`, caseShape, init);
     // An answer that is still on its way is older than this one.
     await client.cancelQueries({ queryKey: caseKey(c.id) });
     client.setQueryData(caseKey(c.id), answer);
-    change({ phase: 'closed' });
+    return answer;
   };
 
   /** Repeating it is safe: it counts only once. */
   const decide = async (decision: Attempt) => {
     try {
       await post(decision.action, bodyOf(decision));
+      change({ phase: 'closed' });
     } catch (failure) {
       const hasMet = isConflict(failure);
       if (hasMet) await refetch();
@@ -325,10 +335,11 @@ function useAttempt(c: Case, user: User, query: UseQueryResult<Case>) {
     if (look.data.events.length > c.events.length) {
       return change({ phase: 'open', blocked: { why: 'changed' } });
     }
-    const posted: Posted = { on: look.data, amount: reading.amount, loads: 0 };
+    const posted: Posted = { on: look.data, amount: reading.amount, answer: null, loads: 0 };
     change({ posted });
     try {
-      await post('settle', { amount: reading.amount, reference });
+      const answer = await post('settle', { amount: reading.amount, reference });
+      change({ phase: 'closed', posted: { ...posted, answer } });
     } catch (failure) {
       if (isRefusal(failure)) {
         await refetch();
@@ -393,10 +404,17 @@ function newsSince(seen: Case, c: Case): number[] {
   return [...c.events.keys()].slice(seen.events.length);
 }
 
+/** The settlement that the API answered. No comparison can lose it: the answer proves that it is there. */
+function indexOfAnswered({ events }: Case, user: User): number {
+  const own = events.findLastIndex(({ type, by }) => type === 'SETTLED' && by.id === user.id);
+  return own < 0 ? events.length - 1 : own;
+}
+
 /** Where the person's own action is in the history, or -1. */
 function indexOfOwn({ action, seen, text, posted }: Attempt, c: Case, user: User): number {
   if (action === 'settle') {
     if (posted === null) return -1;
+    if (posted.answer) return indexOfAnswered(posted.answer, user);
     // They may have settled other parts, and a colleague an equal one.
     const mine = newsSince(posted.on, c).find((index) => {
       const settlement = settlementAt(c, index);
@@ -441,8 +459,11 @@ interface OutcomeProps {
 }
 
 /** Says what became of an action, going by the history of the case and not by the answer alone. */
-function Outcome({ attempt, c, user, query, isUnresolved }: OutcomeProps) {
+function Outcome({ attempt, c: loaded, user, query, isUnresolved }: OutcomeProps) {
   const { action, seen, failure, posted } = attempt;
+  // Events are only ever added, so a case with fewer than the answer is older than it.
+  const answer = posted?.answer;
+  const c = answer && answer.events.length > loaded.events.length ? answer : loaded;
   const news = newsSince(seen, c);
   const newsWords = news.map((index) => deedWords(c, index, user)).join(', then ');
   const mine = indexOfOwn(attempt, c, user);
@@ -458,16 +479,18 @@ function Outcome({ attempt, c, user, query, isUnresolved }: OutcomeProps) {
           .map((index) => (
             <p key={index}>{`${deedWords(c, index, user)} before that.`}</p>
           ))}
-        {posted && failure !== null && <p>No answer came, but the settlement is recorded.</p>}
+        {posted && failure !== null && (
+          <p>{`${hasNoAnswer(failure) ? 'No answer came' : 'No clear answer came'}, but the settlement is recorded.`}</p>
+        )}
         <p>{afterwards(action, c, mine)}</p>
       </FocusedNotice>
     );
   }
   const typed = <Typed attempt={attempt} currency={c.currency} />;
-  if (posted) {
+  if (posted && failure !== null) {
     const known = news.length > 0 && <p>{`In the meantime: ${newsWords}.`}</p>;
     return (
-      <LostSettlement query={query} isUnresolved={isUnresolved}>
+      <LostSettlement failure={failure} query={query} isUnresolved={isUnresolved}>
         {known}
         {typed}
       </LostSettlement>
@@ -553,18 +576,26 @@ function Typed({ attempt, currency }: { attempt: Attempt; currency: string }) {
   );
 }
 
+function hasNoAnswer(failure: unknown): boolean {
+  return failure instanceof NetworkFailure;
+}
+
 interface LostSettlementProps {
+  failure: unknown;
   query: UseQueryResult<Case>;
   isUnresolved: boolean;
   children: ReactNode;
 }
 
 /** A settlement whose answer was lost and that is not in the case. It is never offered again as it is. */
-function LostSettlement({ query, isUnresolved, children }: LostSettlementProps) {
+function LostSettlement({ failure, query, isUnresolved, children }: LostSettlementProps) {
+  const why = hasNoAnswer(failure)
+    ? 'No answer came to your settlement.'
+    : `${failureWords(failure)} It is not known whether your settlement counted.`;
   if (isUnresolved && !query.isError) {
     return (
       <FocusedNotice kind="info" title="Checking whether your settlement is recorded…">
-        <p>No answer came. Below is the case as it was before.</p>
+        <p>{`${why} Below is the case as it was before.`}</p>
       </FocusedNotice>
     );
   }
@@ -577,10 +608,11 @@ function LostSettlement({ query, isUnresolved, children }: LostSettlementProps) 
       title={title}
       action={<LoadAgain query={query} label="Load the case again" />}
     >
+      <p>{`${why} It may still arrive.`}</p>
       <p>
         {isUnresolved
-          ? 'No answer came, and the case cannot be loaded. It may still arrive, so nothing can be settled until the case is loaded. Below is the case as it was loaded last.'
-          : 'No answer came, and the case was loaded again without it. It may still arrive, so wait a little and load the case again before you settle anew.'}
+          ? 'The case cannot be loaded now, and nothing can be settled until it is. Below is the case as it was loaded last.'
+          : 'The case was loaded again, and the settlement is not in it. Wait a little and load the case once more before you settle anew.'}
       </p>
       {children}
     </FocusedNotice>
@@ -811,7 +843,7 @@ function standingOf(c: Case, user: User, actions: readonly CaseAction[]): Standi
       };
     case 'PARTIALLY_SETTLED':
       return {
-        headline: `Next: ${team} settles the rest of the trade at ${c.deskName}`,
+        headline: `Next: ${team} settles the rest, ${leftWords(c)}, at ${c.deskName}`,
         detail: 'A part of the amount is settled already. The case stays open until all of it is.',
       };
     case 'SETTLED':

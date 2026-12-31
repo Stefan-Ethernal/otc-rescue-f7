@@ -82,7 +82,7 @@ describe('only possible actions are offered', () => {
     expect(allowedActions(person(own, 'APPROVER'), c)).toEqual(['reject', 'cancel']);
     expect(whyNot(person(own, 'APPROVER'), c)).toBe(
       'You have approved this case. Another approver of team North has to approve it too. ' +
-        'Nora created the case and cannot. ' +
+        'The person who created a case cannot approve it. ' +
         'If the team has no other approver, the case waits until it has one. ' +
         'No message is sent, so tell them if it is urgent.',
     );
@@ -98,20 +98,23 @@ describe('only possible actions are offered', () => {
       'TRADER',
       other,
       'Noah has approved this case. A second approver of team North has to approve or reject it. ' +
+        'No message is sent, so tell an approver if it is urgent. ' +
         'Only Nora, who created it, or an approver can cancel it.',
     ],
     [
       'the trader who created it',
       'TRADER',
       own,
-      'Noah has approved this case. A second approver of team North has to approve or reject it.',
+      'Noah has approved this case. A second approver of team North has to approve or reject it. ' +
+        'No message is sent, so tell an approver if it is urgent.',
     ],
     [
       'the approver who created it',
       'APPROVER',
       own,
       'Noah has approved this case. You created it, so a second approver of team North has to approve or reject it. ' +
-        'If the team has no other approver, the case waits until it has one.',
+        'If the team has no other approver, the case waits until it has one. ' +
+        'No message is sent, so tell an approver if it is urgent.',
     ],
     [
       'an administrator',
@@ -131,11 +134,13 @@ describe('only possible actions are offered', () => {
   it('a case without any of its two approvals needs two people', () => {
     const c = { ...caseWithOneApproval(own, 'Noah'), approvals: [] };
     expect(whyNot(person(own, 'TRADER'), c)).toBe(
-      'Two approvers of team North have to approve this case, or one of them rejects it.',
+      'Two approvers of team North have to approve this case, or one of them rejects it. ' +
+        'No message is sent, so tell an approver if it is urgent.',
     );
     expect(whyNot(person(own, 'APPROVER'), c)).toBe(
       'You created this case, so two other approvers of team North have to approve it, or one of them rejects it. ' +
-        'If the team has fewer, the case waits until it has them.',
+        'If the team has fewer, the case waits until it has them. ' +
+        'No message is sent, so tell an approver if it is urgent.',
     );
   });
 

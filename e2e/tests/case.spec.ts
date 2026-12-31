@@ -78,6 +78,21 @@ test('a case is approved and settled on the screen', async ({ apiAs, page, signI
   await expect(main.getByRole('button')).toHaveCount(0);
 });
 
+test('a case is settled at once by keyboard', async ({ apiAs, page, signIn }) => {
+  const { id } = await createCase(await apiAs('user-nora'), { amount: '400000' });
+  await signIn(page, 'user-niels');
+  await openCase(page, id);
+  await button(page, 'Settle').focus();
+  await page.keyboard.press('Enter');
+  await expect(amount(page)).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(reference(page)).toBeFocused();
+  await page.keyboard.type('QLM-2027-0311');
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('main').getByText('You settled the case')).toBeVisible();
+  await expect(history(page)).toContainText('QLM-2027-0311');
+});
+
 /** `POST` requests to settle that the page sends from now on. */
 function countSettling(page: Page): string[] {
   const sent: string[] = [];
@@ -140,10 +155,10 @@ test('a case is settled in parts on the screen', async ({ apiAs, page, signIn })
   await expect(amount(page)).toHaveValue('400,000.00');
   await amount(page).fill('150,000');
   await reference(page).fill('REF-1');
-  await dialog(page).getByRole('button', { name: 'Settle this part' }).click();
+  await dialog(page).getByRole('button', { name: 'Settle 150,000.00 EUR' }).click();
   await expect(main.getByText('You settled 150,000.00 EUR of this case')).toBeVisible();
   await expect(main.getByText('Partly settled', { exact: true })).toBeVisible();
-  const progress = main.getByRole('region', { name: 'Settlement', exact: true });
+  const progress = main.getByRole('region', { name: 'Settled so far', exact: true });
   await expect(progress).toContainText('150,000.00 EUR');
   await expect(progress).toContainText('250,000.00 EUR');
   await expect(settlements).toHaveText([/150,000\.00 EUR.*REF-1.*Niels Aro.*10 Mar 2027, /]);
@@ -151,7 +166,7 @@ test('a case is settled in parts on the screen', async ({ apiAs, page, signIn })
   await button(page, 'Settle').click();
   await expect(amount(page)).toHaveValue('250,000.00');
   await reference(page).fill('REF-2');
-  await dialog(page).getByRole('button', { name: 'Settle the rest' }).click();
+  await dialog(page).getByRole('button', { name: 'Settle 250,000.00 EUR, the rest' }).click();
   await expect(main.getByText('You settled the rest of this case')).toBeVisible();
   await expect(main.getByText('Settled', { exact: true }).first()).toBeVisible();
   await expect(settlements).toHaveText([/150,000\.00 EUR.*REF-1/, /250,000\.00 EUR.*REF-2/]);
@@ -187,7 +202,7 @@ test('an outdated part is not settled', async ({ apiAs, page, signIn }) => {
   await amount(page).fill('150000');
   await reference(page).fill('REF-1');
   await act(nora, created, 'settle', { amount: '150000', reference: 'REF-N' });
-  const settle = dialog(page).getByRole('button', { name: 'Settle this part' });
+  const settle = dialog(page).getByRole('button', { name: 'Settle 150,000.00 EUR' });
   await settle.click();
   await expect(dialog(page)).toContainText('Nora Lind settled 150,000.00 EUR of it');
   await expect(dialog(page)).toContainText('250,000.00 EUR is left');
@@ -338,7 +353,7 @@ test('typed text is only text', async ({ apiAs, page, signIn }) => {
   for (const width of [390, 1280]) {
     await page.setViewportSize({ width, height: 844 });
     await openCase(page, parts.id);
-    await expect(page.getByRole('region', { name: 'Settlement', exact: true })).toContainText(
+    await expect(page.getByRole('region', { name: 'Settled so far', exact: true })).toContainText(
       '888,888,888,888.88 EUR',
     );
     await expectNothingCutOff(page, `Twelve digits at ${width} px`);

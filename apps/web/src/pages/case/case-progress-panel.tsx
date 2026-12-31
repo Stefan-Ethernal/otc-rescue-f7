@@ -1,4 +1,4 @@
-import type { Case } from '@otc/contract';
+import type { Case, Settlement } from '@otc/contract';
 import { type ReactNode, useId } from 'react';
 import { amountLeft, approvalsMissing } from '../../lib/case-progress';
 import { formatMoment, formatMoney } from '../../lib/format';
@@ -75,7 +75,7 @@ function approvalWords(c: Case, missing: number): string | null {
 
 function SettledShare({ c }: { c: Case }) {
   return (
-    <Group title="Settlement">
+    <Group title="Settled so far">
       <progress
         aria-label="Settled so far"
         value={c.settledAmount}
@@ -105,22 +105,58 @@ export function SettlementList({ c }: { c: Case }) {
   if (c.settlements.length === 0) return null;
   return (
     <Section title="Settlements">
-      <ol aria-label="Settlements" className="grid gap-4">
-        {c.settlements.map(({ amount, reference, at, by }, index) => (
+      <ol aria-label="Settlements" className="grid divide-y divide-line">
+        {c.settlements.map((settlement, index) => (
           // Settlements are only ever added at the end, and two of them may be equal.
-          <li key={index} className="min-w-0">
-            <p className="font-medium tabular-nums">{formatMoney(amount, c.currency)}</p>
-            <p>
-              {'Reference: '}
-              <TypedText>{reference}</TypedText>
-            </p>
-            <p className="text-sm break-words text-quiet">
-              {`${by.name}, `}
-              <Moment at={at} />
-            </p>
-          </li>
+          <SettlementRow key={index} settlement={settlement} currency={c.currency} />
         ))}
       </ol>
     </Section>
+  );
+}
+
+const MOST_IN_DIALOG = 5;
+
+/** The last settlements for the dialog that records another one, the newest first. */
+export function EarlierSettlements({ c }: { c: Case }) {
+  const titleId = useId();
+  const { length } = c.settlements;
+  if (length === 0) return null;
+  const last = [...c.settlements.entries()].slice(-MOST_IN_DIALOG).toReversed();
+  const more = length - last.length;
+  return (
+    <div>
+      <h3 id={titleId} className="text-sm text-quiet">
+        {length === 1 ? 'Earlier settlements' : 'Earlier settlements, the newest first'}
+      </h3>
+      <ul aria-labelledby={titleId} className="mt-1 grid divide-y divide-line">
+        {last.map(([index, settlement]) => (
+          <SettlementRow key={index} settlement={settlement} currency={c.currency} />
+        ))}
+      </ul>
+      {more > 0 && (
+        <p className="mt-1 text-sm text-quiet">
+          {`and ${more} earlier ${more === 1 ? 'one' : 'ones'}, listed on the page`}
+        </p>
+      )}
+    </div>
+  );
+}
+
+/** One line where there is room; what does not fit goes on the next. */
+function SettlementRow({ settlement, currency }: { settlement: Settlement; currency: string }) {
+  const { amount, reference, at, by } = settlement;
+  return (
+    <li className="flex min-w-0 flex-wrap items-baseline gap-x-4 gap-y-0.5 py-2">
+      <span className="min-w-36 font-medium tabular-nums">{formatMoney(amount, currency)}</span>{' '}
+      <span className="min-w-0 grow">
+        {'Reference: '}
+        <TypedText>{reference}</TypedText>
+      </span>{' '}
+      <span className="min-w-0 text-sm break-words text-quiet">
+        {`${by.name}, `}
+        <Moment at={at} />
+      </span>
+    </li>
   );
 }
