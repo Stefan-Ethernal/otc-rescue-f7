@@ -5,6 +5,7 @@ test-results/
 playwright-report/
 .env
 *.log
+*.dump
 *.tsbuildinfo
 
 # >>> ethernal core (managed) >>>

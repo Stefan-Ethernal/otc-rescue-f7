@@ -354,10 +354,13 @@ describe('acting on a case (e2e)', () => {
   it('nobody approves a case twice', async () => {
     const once = await caseWithOneApproval(nadia);
 
+    const warn = vi.spyOn(Logger.prototype, 'warn');
     for (const at of [CREATED_AT, AFTER_CUTOFF]) {
+      warn.mockClear();
       const again = await act(nadia, once.id, 'approve', { at });
       expectError(again, 409, 'ALREADY_APPROVED', at);
       expect((again.body as ErrorBody).message).toMatch(/approval of another approver/);
+      expect(warn.mock.calls).toEqual([[`user-nadia may not approve ${once.id} again`]]);
     }
     expect(await read(once.id)).toEqual(once);
 
