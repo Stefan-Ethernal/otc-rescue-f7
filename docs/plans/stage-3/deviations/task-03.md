@@ -11,3 +11,4 @@
 - Decided (class 4): only the accents of Latin, Greek and Cyrillic letters are dropped, and the rest is composed again. Evidence: code review round 1: `가` found `각`, and a Japanese mark alone found `ガス`. Undo: drop the second `normalize` in `comparable` and `searchable`.
 - `apps/web/src/pages/cases.tsx` and `cases/cases.test.tsx` join Touches: both pages say what to type instead of "Mueller" when nothing is found. Why: UX review, major 1. Approved by: docs/brief-3.md (decide yourself).
 - For task 06: `apps/web/src/pages/cases.tsx` got the advice `umlautAdvice` in its empty state: keep it when the filter "Only my cases" joins that text. Why: changed in task 03. Approved by: main session.
+- For task 06: add a table to `search.test.ts` for `umlautAdvice`: `Soehne`, `Baer` and `MUELLER` give the advice; `Müller`, `nobody` and an empty text give none. Why: code review round 2 of task 03, minor. Approved by: main session.

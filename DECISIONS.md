@@ -378,7 +378,7 @@ the pages say so when nothing is found. The list, its file
 and the page Clients follow the same rule; the API applies it in SQL and the page in the browser, because they share no
 code (T2). The number of a case is compared as before.
 
-What was found before is still found, because the older comparison stays beside the new one. So text of marks alone, such as
+What was found before is still found, because the older comparison stays beside the new one. So text of accents alone, such as
 `´`, finds only a name that has it as typed, such as "O´Brien Ltd", and never every name.
 
 - **Why:** people type a name without its accents and then believe that their cases are gone. Folding both sides

@@ -63,7 +63,7 @@ that is saved from it, and on the page Clients. Whatever was found before is sti
   takes as the same. The rows of `docs/acceptance.md`, D32, D21.
   Command: `pnpm check:acceptance`. Expected: `acceptance: ok`.
 
-- [ ] **Step 8: Commit**, then the UX review of both searches through `core:pr`.
+- [x] **Step 8: Commit**, then the UX review of both searches through `core:pr`.
 
   ```bash
   git add apps e2e spec docs/acceptance.md DECISIONS.md

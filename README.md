@@ -8,7 +8,7 @@ missing.
 
 ## Run it
 
-You need Node 24.11 or newer, pnpm 12 and a PostgreSQL 18 database that you own.
+You need Node 24.11 or newer, pnpm 12 and a PostgreSQL 18 database that you own, with the encoding UTF8 (the usual one).
 
 ```bash
 export DATABASE_URL=postgres://user@localhost:5432/otc_rescue
