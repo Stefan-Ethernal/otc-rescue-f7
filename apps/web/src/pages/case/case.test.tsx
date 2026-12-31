@@ -157,6 +157,13 @@ it('an approver is told about their own case', async () => {
   expect(main().getByText(/You created this case, so another approver/)).toBeVisible();
 });
 
+it('a partly settled case says who settles the rest', async () => {
+  await open(nora, { ...caseOf(nora, event('APPROVED', nadia)), status: 'PARTIALLY_SETTLED' });
+  expect(
+    main().getByText('Next: team North settles the rest of the trade at Quarry Lane Markets'),
+  ).toBeVisible();
+});
+
 it('an administrator only looks', async () => {
   await open(adam, caseOf(nora));
   expect(main().queryByRole('button')).not.toBeInTheDocument();

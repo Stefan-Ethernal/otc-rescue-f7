@@ -11,6 +11,7 @@ const sideWords: Record<Side, string> = { BUY: 'Buy', SELL: 'Sell' };
 const nextSteps: Partial<Record<CaseStatus, string>> = {
   PENDING: 'By an approver of the team',
   APPROVED: 'Waiting for the team to settle it',
+  PARTIALLY_SETTLED: 'Waiting for the team to settle the rest',
 };
 
 const columns = ['Case', 'Client', 'Trade', 'Amount', 'Desk', 'Status', 'Created'] as const;

@@ -537,8 +537,8 @@ function standingOf(c: Case, user: User): { headline: string; detail: ReactNode 
     }
     case 'PARTIALLY_SETTLED':
       return {
-        headline: 'A part of this case is settled',
-        detail: `The rest of the trade at ${c.deskName} is not settled yet.`,
+        headline: `Next: ${team} settles the rest of the trade at ${c.deskName}`,
+        detail: 'A part of the amount is settled already. The case stays open until all of it is.',
       };
     case 'SETTLED':
       return {

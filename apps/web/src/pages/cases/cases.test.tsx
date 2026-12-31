@@ -135,6 +135,12 @@ it('a new filter starts at the first page', async () => {
   expect(address()).toBe('/cases?status=SETTLED');
 });
 
+it('a partly settled case waits for the team', async () => {
+  server.use(listOf([{ ...caseNumber(1), status: 'PARTIALLY_SETTLED' }]));
+  await open('/cases');
+  expect(await main().findByText('Waiting for the team to settle the rest')).toBeVisible();
+});
+
 it('leaving the search ends what Back takes away at once', async () => {
   await open('/cases');
   await userEvent.type(search(), '0');
