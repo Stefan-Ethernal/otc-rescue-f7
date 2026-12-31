@@ -1,8 +1,14 @@
 import type { CaseSummary, Desk, User } from '@otc/contract';
 import type { UseQueryResult } from '@tanstack/react-query';
 import { useState } from 'react';
-import { approverNames, givenWords, TWO_BESIDES_YOU, urgentWords } from '../lib/approval-words';
-import { approvalsMissing, hasApproved, waitsFor } from '../lib/case-progress';
+import {
+  approverNames,
+  givenWords,
+  neededWords,
+  TWO_BESIDES_YOU,
+  urgentWords,
+} from '../lib/approval-words';
+import { approvalsMissing, hasApproved, hasOwned, isOwner, waitsFor } from '../lib/case-progress';
 import { formatMoment } from '../lib/format';
 import { useDesks, usePendingCases } from '../lib/queries';
 import { useSession } from '../lib/session';
@@ -61,7 +67,7 @@ function LoadingFailure({
 function PendingCases({ cases }: { cases: readonly CaseSummary[] }) {
   const { user } = useSession();
   const { data: desks } = useDesks();
-  const own = cases.filter(({ createdBy }) => createdBy.id === user.id);
+  const owned = cases.filter((each) => hasOwned(user, each));
   const waiting = cases.filter((each) => waitsFor(user, each));
   const approved = cases.filter((each) => hasApproved(user, each));
   return (
@@ -81,12 +87,11 @@ function PendingCases({ cases }: { cases: readonly CaseSummary[] }) {
           isDone
         />
       )}
-      {own.length > 0 && (
+      {owned.length > 0 && (
         <CaseList
-          title="Created by you"
-          lead={`Only other approvers of your team can decide on these. ${urgentWords(user)}`}
-          cases={own}
-          isOwn
+          title="Owned by you now or before"
+          lead={`Nobody decides on a case that they own or have ever owned, so other approvers of your team have to. ${urgentWords(user)}`}
+          cases={owned}
           isDone
         />
       )}
@@ -100,12 +105,11 @@ interface CaseListProps {
   cases: readonly CaseSummary[];
   /** With them, each case says until when its desk takes trades. */
   desks?: readonly Desk[] | undefined;
-  isOwn?: boolean;
   /** This person can add no approval. */
   isDone?: boolean;
 }
 
-function CaseList({ title, lead, cases, desks, isOwn = false, isDone = false }: CaseListProps) {
+function CaseList({ title, lead, cases, desks, isDone = false }: CaseListProps) {
   const { user } = useSession();
   return (
     <section className="grid gap-4">
@@ -129,7 +133,7 @@ function CaseList({ title, lead, cases, desks, isOwn = false, isDone = false }: 
                   { label: 'Desk', value: item.deskName },
                   ...hoursOf(desks?.find(({ id }) => id === item.deskId)),
                   { label: 'Fee of the desk', value: feeWords(item) },
-                  ...(isOwn ? [] : [{ label: 'Created by', value: item.createdBy.name }]),
+                  ...peopleOf(item),
                 ]}
               />
             </div>
@@ -143,6 +147,13 @@ function CaseList({ title, lead, cases, desks, isOwn = false, isDone = false }: 
   );
 }
 
+/** Whose case it is, and who created it where that is somebody else. */
+function peopleOf({ owner, createdBy }: CaseSummary): Fact[] {
+  const facts = [{ label: 'Owner', value: owner.name }];
+  if (owner.id !== createdBy.id) facts.push({ label: 'Created by', value: createdBy.name });
+  return facts;
+}
+
 /** In the words of the page of the case; nothing while the desk is not known. */
 function hoursOf(desk: Desk | undefined): Fact[] {
   if (!desk) return [];
@@ -152,21 +163,23 @@ function hoursOf(desk: Desk | undefined): Fact[] {
 
 /** Which approvals a pending case has, and whose it still needs. */
 function progressWords(user: User, c: CaseSummary): string {
-  const isOwn = c.createdBy.id === user.id;
   const isLast = approvalsMissing(c) === 1;
-  if (c.approvals.length === 0) {
-    if (isOwn) {
-      return isLast
-        ? 'Another approver of your team has to approve. If there is none, the case waits.'
-        : TWO_BESIDES_YOU;
-    }
+  const given = c.approvals.length > 0 ? `${givenWords(c, user)}. ` : '';
+  if (waitsFor(user, c)) {
+    if (given) return `${given}Yours is the last approval needed.`;
     return isLast
       ? 'Your approval is enough.'
       : 'No approval yet. After yours, one more approver has to approve before the trade can go ahead.';
   }
-  const given = `${givenWords(c, user)}.`;
-  if (waitsFor(user, c)) return `${given} Yours is the last approval needed.`;
+  if (c.previousOwners.length > 0) return given + neededWords(c, user);
+
+  const isOwn = isOwner(user, c);
+  if (isOwn && !given) {
+    return isLast
+      ? 'Another approver of your team has to approve. If there is none, the case waits.'
+      : TWO_BESIDES_YOU;
+  }
   // Nobody here knows whether the creator is an approver, so the sentence excludes them either way.
   const excluded = isOwn ? approverNames(c) : `${c.createdBy.name}, who created it`;
-  return `${given} One more approval is needed, from an approver other than you and ${excluded}. If there is none, the case waits.`;
+  return `${given}One more approval is needed, from an approver other than you and ${excluded}. If there is none, the case waits.`;
 }

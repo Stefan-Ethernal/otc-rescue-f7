@@ -192,8 +192,9 @@ exactly the bytes it has shown. Invisible characters are spelled out, such as `[
 
 ## D19: The address holds the list of cases
 
-Search, status, desk and page are in the address, so a list can be sent on, and Back works. The page drops
-values without meaning. The saved file has every page of the list, and its name carries the time in UTC.
+Search, status, desk, "Only my cases" (`mine=true`) and page are in the address, so a list can be sent on, and Back works. The
+page drops values without meaning, and `mine` for an administrator, who owns nothing. A link with `mine=true` shows each reader their
+own cases, not those of whoever sent it. The saved file has every page of the list, and its name carries the time in UTC.
 
 - **Why:** there is then one source for the list, the file and the link.
 - **Turned down:** state inside the page, which a reload would lose.

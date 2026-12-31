@@ -38,9 +38,9 @@ test('approvals shows what waits', async ({ apiAs, page, signIn }) => {
   await createCase(nora);
   await page.reload();
   await expect(waiting(page).getByRole('link')).toHaveText([/case-0001/, /case-0003/]);
-  await expect(page.getByRole('list', { name: 'Created by you' }).getByRole('link')).toHaveText([
-    /case-0002/,
-  ]);
+  await expect(
+    page.getByRole('list', { name: 'Owned by you now or before' }).getByRole('link'),
+  ).toHaveText([/case-0002/]);
   await waiting(page).getByRole('link', { name: 'case-0001' }).click();
   await expect(heading(page, 'case-0001')).toBeFocused();
 });
@@ -54,7 +54,7 @@ test('an approver is told about their own case', async ({ apiAs, page, signIn })
 
   const large = await createCase(await apiAs('user-nadia'), '2000000');
   await page.reload();
-  const own = page.getByRole('list', { name: 'Created by you' }).getByRole('listitem');
+  const own = page.getByRole('list', { name: 'Owned by you now or before' }).getByRole('listitem');
   await expect(own.filter({ hasText: large })).toContainText(
     'This needs two approvers besides you, so at least three in your team. With fewer, the case waits.',
   );
@@ -117,7 +117,12 @@ test('approvals reads every page', async ({ apiAs, page, signIn }) => {
 });
 
 /** What no person of the seed has: the longest names that an import accepts. */
-function longCase(number: number, createdBy: Person, approver: Person): CaseSummary {
+function longCase(
+  number: number,
+  createdBy: Person,
+  approver: Person,
+  owner: Person = createdBy,
+): CaseSummary {
   return {
     id: `case-000${number}`,
     status: 'PENDING',
@@ -138,8 +143,8 @@ function longCase(number: number, createdBy: Person, approver: Person): CaseSumm
     feeAmount: '4000000000.00',
     createdAt: '2027-03-10T09:00:00.000Z',
     createdBy,
-    owner: createdBy,
-    previousOwners: [],
+    owner,
+    previousOwners: owner === createdBy ? [] : [createdBy],
   };
 }
 
@@ -147,7 +152,12 @@ test('approvals with every section is accessible at both widths', async ({ page,
   test.slow(); // four screens, each with a whole axe run
   const nadia = { id: 'user-nadia', name: 'Nadia Berg' };
   const other = { id: 'user-other', name: 'Maximiliane Featherstonehaugh-Cholmondeley' };
-  const items = [longCase(3, other, other), longCase(2, other, nadia), longCase(1, nadia, other)];
+  const receiver = { id: 'user-receiver', name: 'Bartholomew Wolfeschlegelsteinhausenbergerdorff' };
+  const items = [
+    longCase(3, other, other, receiver),
+    longCase(2, other, nadia, receiver),
+    longCase(1, nadia, other, receiver),
+  ];
   await signIn(page, 'user-nadia');
   await page.route(/\/api\/cases\?/, (route) =>
     route.fulfill({ json: { items, total: 3, page: 1, pageSize: 100 } satisfies CasePage }),
@@ -157,8 +167,18 @@ test('approvals with every section is accessible at both widths', async ({ page,
     for (const width of [390, 1280]) {
       await page.setViewportSize({ width, height: 844 });
       await page.goto('/approvals');
-      for (const name of ['Waiting for your decision', 'Approved by you', 'Created by you'])
+      for (const name of [
+        'Waiting for your decision',
+        'Approved by you',
+        'Owned by you now or before',
+      ])
         await expect(page.getByRole('list', { name }).getByRole('listitem')).toHaveCount(1);
+      await expect(page.getByRole('main')).toContainText(`not from you, ${other.name} or`);
+      for (const item of await page.getByRole('main').getByRole('listitem').all()) {
+        await expect(item).toContainText(`Owner${receiver.name}`);
+        const cut = await item.evaluate((box) => box.scrollWidth - box.clientWidth);
+        expect(cut, `a card at ${width} px`).toBeLessThanOrEqual(0);
+      }
       await expectAccessible(page, `Approvals at ${width} px in ${colorScheme}`);
     }
   }

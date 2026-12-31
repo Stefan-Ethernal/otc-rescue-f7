@@ -12,6 +12,7 @@ const main = (page: Page) => page.getByRole('main');
 const caseLinks = (page: Page) => main(page).getByRole('link', { name: /^case-/ });
 const rowOf = (page: Page, id: string) => main(page).getByRole('row').filter({ hasText: id });
 const search = (page: Page) => page.getByRole('searchbox');
+const ownOnly = (page: Page) => page.getByRole('checkbox', { name: 'Only my cases' });
 const status = (page: Page) => page.getByRole('combobox', { name: 'Status' });
 
 const smallTrade: Omit<CreateCaseRequest, 'requestId'> = {
@@ -166,6 +167,63 @@ test('a narrowed list can be sent as a link', async ({ apiAs, browser, page, sig
   await context.close();
 });
 
+test("the list is narrowed to one's own cases", async ({
+  apiAs,
+  browser,
+  page,
+  signIn,
+  baseURL,
+}) => {
+  const nora = await apiAs('user-nora');
+  const niels = await apiAs('user-niels');
+  await createMany(nora, 21);
+  const other = await create(nora, { clientId: 'client-03' });
+  const given = await create(nora);
+  await act(nora, `${given}/handover`, { userId: 'user-niels' });
+  const received = await create(niels);
+  await act(niels, `${received}/handover`, { userId: 'user-nora' });
+  const settled = await create(nora);
+  await act(nora, `${settled}/settle`, { reference: 'S-1' });
+
+  await signIn(page, 'user-nora');
+  await expect(main(page)).toContainText('25 cases');
+  await ownOnly(page).click();
+  await expect(ownOnly(page)).toBeChecked();
+  await expect(page).toHaveURL('/cases?mine=true');
+  await expect(main(page)).toContainText('24 cases match, page 1 of 2');
+  await expect(rowOf(page, received)).toContainText('created by Niels Aro');
+  await expect(rowOf(page, given)).toHaveCount(0);
+  await page.goBack();
+  await expect(page).toHaveURL('/cases');
+  await expect(ownOnly(page)).not.toBeChecked();
+  await expect(main(page)).toContainText('25 cases, page 1 of 2');
+  await page.goForward();
+
+  await search(page).fill('alder');
+  await status(page).selectOption('Approved, waiting to be settled');
+  await expect(main(page)).toContainText('22 cases match, page 1 of 2');
+  const saving = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Save 22 cases as a file' }).click();
+  const lines = (await readFile(await (await saving).path(), 'utf8')).trimEnd().split('\n');
+  const saved = lines.slice(1).map((line) => line.split(',')[0]);
+  expect(saved).toHaveLength(22);
+  expect(saved[0]).toBe(received);
+  for (const id of [given, other, settled]) expect(saved).not.toContain(id);
+
+  const context = await browser.newContext({
+    baseURL: baseURL!,
+    extraHTTPHeaders: { 'X-As-Of': '2027-03-10T09:00:00Z' },
+  });
+  const colleague = await context.newPage();
+  await colleague.goto(page.url());
+  await expect(colleague.getByRole('heading', { name: 'Sign in' })).toBeVisible();
+  await signIn(colleague, 'user-niels');
+  await expect(colleague).toHaveURL(page.url());
+  await expect(ownOnly(colleague)).toBeChecked();
+  await expect(caseLinks(colleague)).toHaveText([given]);
+  await context.close();
+});
+
 test('a case is found without accents', async ({ apiAs, page, signIn }) => {
   const imported = await (
     await apiAs('user-adam')
@@ -277,6 +335,8 @@ test('an address the API would refuse is repaired', async ({ apiAs, page, signIn
   }
 });
 
+const LONG_OWNER = 'Bartholomew Wolfeschlegelsteinhausenbergerdorff';
+
 /** What no desk of the seed takes: twelve digits, and the longest names that an import accepts. */
 function largeCase(n: number): CaseSummary {
   const statuses = [
@@ -321,8 +381,8 @@ function largeCase(n: number): CaseSummary {
     feeAmount: '4000000000.00',
     createdAt: '2027-03-10T09:00:00.000Z',
     createdBy: { id: 'user-nora', name: 'Maximiliane Featherstonehaugh-Cholmondeley' },
-    owner: { id: 'user-nora', name: 'Maximiliane Featherstonehaugh-Cholmondeley' },
-    previousOwners: [],
+    owner: { id: 'user-niels', name: LONG_OWNER },
+    previousOwners: [{ id: 'user-nora', name: 'Maximiliane Featherstonehaugh-Cholmondeley' }],
   };
 }
 
@@ -338,6 +398,8 @@ async function expectLargeCases(page: Page): Promise<void> {
   await expect(caseLinks(page)).toHaveCount(20);
   const table = page.getByRole('table');
   for (const words of [
+    LONG_OWNER,
+    'created by Maximiliane Featherstonehaugh-Cholmondeley',
     'Approved by Maximiliane Featherstonehaugh-Cholmondeley (1 of 2)',
     'Waiting for 1 more approver of the team',
     'Approved by Maximiliane Featherstonehaugh-Cholmondeley and Bartholomew Wolfeschlegelstein',
@@ -370,7 +432,7 @@ async function expectBadgesBesideLinks(page: Page, where: string): Promise<void>
 }
 
 test('the list is accessible at both widths', async ({ page, signIn }) => {
-  test.slow(); // fourteen screens, each with a whole axe run
+  test.slow(); // eighteen screens, each with a whole axe run
   await signIn(page, 'user-nora');
   await showLargeCases(page);
   for (const colorScheme of ['light', 'dark'] as const) {
@@ -395,6 +457,16 @@ test('the list is accessible at both widths', async ({ page, signIn }) => {
       await page.goto('/cases?q=nobody');
       await expect(main(page)).toContainText('No case matches');
       await expectAccessible(page, `No match ${where}`);
+      await status(page).focus();
+      await page.keyboard.press('Tab'); // the desks
+      await page.keyboard.press('Tab');
+      await expect(ownOnly(page)).toBeFocused();
+      await page.keyboard.press('Space');
+      await expect(page).toHaveURL('/cases?q=nobody&mine=true');
+      await expect(ownOnly(page)).toBeChecked();
+      await expect(ownOnly(page)).toBeFocused();
+      await expect(main(page)).toContainText('None of your cases matches');
+      await expectAccessible(page, `No own match ${where}`);
     }
   }
 });

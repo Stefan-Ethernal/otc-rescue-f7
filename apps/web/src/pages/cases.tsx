@@ -31,13 +31,13 @@ import { saveExport } from './cases/save-export';
 export default function Cases() {
   const { user } = useSession();
   const navigate = useNavigate();
-  const list = readList(useLocation().search);
+  const list = listFor(user, useLocation().search);
   const desks = useDesks();
   const cases = useCases(list);
   const summary = useRef<HTMLOutputElement>(null);
 
   const isUnknownDesk = !!desks.data && !!list.deskId && !desks.data.some(isDesk(list.deskId));
-  useRepairedAddress(isUnknownDesk);
+  useRepairedAddress(list, isUnknownDesk);
 
   // An empty answer says nothing yet while the desk of the address may be one that does not exist.
   const isDeskUnproven = list.deskId !== undefined && (desks.isPending || isUnknownDesk);
@@ -73,7 +73,7 @@ export default function Cases() {
       }
     >
       <div className="grid gap-5">
-        <CaseFilters list={list} desks={desks.data} />
+        <CaseFilters list={list} desks={desks.data} canOwn={user.role !== 'ADMIN'} />
         {desksProblem && !desks.data && (
           <Problem title="The names of the desks could not be loaded" {...desksProblem}>
             {cases.data && 'The list below still works, but you cannot choose a desk for it. '}
@@ -101,6 +101,12 @@ export default function Cases() {
       </div>
     </Page>
   );
+}
+
+/** What the address means for this person. An administrator owns nothing, so asking for own cases would find none. */
+function listFor(user: User, search: string): CaseList {
+  const list = readList(search);
+  return user.role === 'ADMIN' ? { ...list, mine: false } : list;
 }
 
 const isDesk =
@@ -139,19 +145,20 @@ function useProblem(query: UseQueryResult, asked: string, onSuccess: () => void)
 }
 
 /** Takes out of the address what has no meaning, so that nobody sends it on. */
-function useRepairedAddress(isUnknownDesk: boolean): void {
+function useRepairedAddress(list: CaseList, isUnknownDesk: boolean): void {
   const navigate = useNavigate();
   const location = useLocation();
   const { pathname, search } = location;
   const state: unknown = location.state;
+  const meant = isUnknownDesk ? { ...list, deskId: undefined, page: 1 } : list;
+  const isRight = isWellFormed(search, meant);
+  const repaired = addressOf(meant);
   useEffect(() => {
-    if (!isUnknownDesk && isWellFormed(search)) return;
+    if (isRight) return;
     // The person may have moved on already, and the page is about to follow.
     if (window.location.pathname !== pathname || window.location.search !== search) return;
-    const list = readList(search);
-    const repaired = isUnknownDesk ? { ...list, deskId: undefined, page: 1 } : list;
-    void navigate(addressOf(repaired), { replace: true, state });
-  }, [isUnknownDesk, navigate, pathname, search, state]);
+    void navigate(repaired, { replace: true, state });
+  }, [isRight, navigate, pathname, repaired, search, state]);
 }
 
 function Lead({ user }: { user: User }) {
@@ -266,13 +273,7 @@ interface FoundProps {
 function Found({ data, isSettled, list, user }: FoundProps) {
   const { items, total, page, pageSize } = data;
   if (items.length === 0 && !isSettled) return <Skeleton label="Loading the cases" lines={6} />;
-  if (total === 0 && isNarrowed(list)) {
-    return (
-      <EmptyState title="No case matches">
-        {`Change the search, the status or the desk, or clear the filters to see every case.${umlautAdvice(list.q)}`}
-      </EmptyState>
-    );
-  }
+  if (total === 0 && isNarrowed(list)) return <NoMatch list={list} />;
   if (total === 0) return <NoCases user={user} />;
 
   // Until the answer is there, the numbers belong to the list before and the links to the next one.
@@ -299,6 +300,29 @@ function Found({ data, isSettled, list, user }: FoundProps) {
       <CaseTable cases={items} showTeam={user.role === 'ADMIN'} isOld={!isSettled} />
       {pages}
     </>
+  );
+}
+
+function NoMatch({ list }: { list: CaseList }) {
+  if (!list.mine) {
+    return (
+      <EmptyState title="No case matches">
+        {`Change the search, the status or the desk, or clear the filters to see every case.${umlautAdvice(list.q)}`}
+      </EmptyState>
+    );
+  }
+  if (isNarrowed({ ...list, mine: false })) {
+    return (
+      <EmptyState title="None of your cases matches">
+        {`Change the search, the status or the desk, untick “Only my cases” to look through those of your team too, or clear the filters to see every case.${umlautAdvice(list.q)}`}
+      </EmptyState>
+    );
+  }
+  return (
+    <EmptyState title="No case belongs to you">
+      The cases that you create or that somebody hands over to you are listed here. Untick “Only my
+      cases” to see every case of your team.
+    </EmptyState>
   );
 }
 

@@ -60,7 +60,7 @@ const PAGE_SIZE = 5;
 const casesUpTo = (count: number) =>
   Array.from({ length: count }, (_, index) => caseNumber(count - index));
 
-/** One page of the cases, narrowed like the API does it. */
+/** One page of the cases, narrowed like the API does it for Nora. */
 function pageOf(cases: readonly CaseSummary[], url: string): CasePage {
   const query = new URL(url).searchParams;
   const status = query.get('status');
@@ -71,6 +71,7 @@ function pageOf(cases: readonly CaseSummary[], url: string): CasePage {
     (one) =>
       (status === null || one.status === status) &&
       (deskId === null || one.deskId === deskId) &&
+      (query.get('mine') !== 'true' || one.owner.id === nora.id) &&
       `${one.id}\n${one.clientName}`.toLowerCase().includes(q),
   );
   return {
@@ -98,6 +99,7 @@ async function open(address: string): Promise<void> {
 const main = () => within(screen.getByRole('main'));
 const search = () => screen.getByRole('searchbox');
 const status = () => screen.getByRole('combobox', { name: 'Status' });
+const ownOnly = () => screen.queryByRole('checkbox', { name: 'Only my cases' });
 const deskChoice = () => screen.getByRole('combobox', { name: 'Desk' });
 const address = () => window.location.pathname + window.location.search;
 const saveButton = (name: string | RegExp) => main().findByRole('button', { name });
@@ -236,6 +238,56 @@ it('the list names everybody who has approved', async () => {
     expect(await rowOf(id)).toHaveTextContent('Approved by Nadia Berg and Noah Vance');
 });
 
+const niels = { id: 'user-niels', name: 'Niels Aro' };
+const noraLind = { id: nora.id, name: nora.name };
+
+it('the list says whose case it is', async () => {
+  server.use(
+    listOf([
+      { ...caseNumber(3), owner: niels, previousOwners: [noraLind] },
+      caseNumber(2),
+      { ...caseNumber(1), previousOwners: [noraLind, niels] },
+    ]),
+  );
+  await open('/cases');
+  const given = await rowOf('case-0003');
+  expect(within(given).getByText('Niels Aro')).toBeVisible();
+  expect(within(given).getByText('created by Nora Lind')).toBeVisible();
+  for (const id of ['case-0002', 'case-0001']) {
+    const row = await rowOf(id);
+    expect(row.textContent.match(/Nora Lind/g)).toHaveLength(1);
+    expect(row).not.toHaveTextContent(/created by|Niels/);
+  }
+  expect(main().getByRole('columnheader', { name: 'Owner' })).toBeVisible();
+  expect(main().getByRole('columnheader', { name: 'Created' })).toBeVisible();
+});
+
+it('an administrator is not asked for own cases', async () => {
+  const asked: string[] = [];
+  server.use(
+    sessionOf(adam),
+    http.get('/api/cases', ({ request }) => {
+      asked.push(new URL(request.url).search);
+      return HttpResponse.json(pageOf(casesUpTo(12), request.url));
+    }),
+  );
+  const seen = vi.fn<() => void>();
+  const watch = new MutationObserver(() => {
+    if (/No case|None of your cases|no cases/.test(document.body.textContent)) seen();
+  });
+  watch.observe(document.body, { childList: true, characterData: true, subtree: true });
+  window.history.replaceState(null, '', '/cases?mine=true&status=PENDING&page=2');
+  const entries = window.history.length;
+  await open('/cases?mine=true&status=PENDING&page=2');
+  expect(await main().findByText('6 cases match, page 2 of 2')).toBeVisible();
+  await waitFor(() => expect(address()).toBe('/cases?status=PENDING&page=2'));
+  expect(window.history.length).toBe(entries);
+  expect(ownOnly()).not.toBeInTheDocument();
+  expect(asked).toEqual(['?status=PENDING&page=2']);
+  watch.disconnect();
+  expect(seen).not.toHaveBeenCalled();
+});
+
 it('the hint names what the file has', async () => {
   const hint =
     'For a spreadsheet (CSV): all pages of this list, with the fee, the settled amount and the last note of each case';
@@ -306,6 +358,21 @@ describe('a broken address is repaired', () => {
     expect(seen).not.toHaveBeenCalled();
   });
 
+  it('a choice that is neither yes nor no', async () => {
+    const asked: string[] = [];
+    server.use(
+      http.get('/api/cases', ({ request }) => {
+        asked.push(new URL(request.url).search);
+        return HttpResponse.json(pageOf(casesUpTo(12), request.url));
+      }),
+    );
+    await open('/cases?mine=yes');
+    expect(await main().findByText('12 cases, page 1 of 3')).toBeVisible();
+    await waitFor(() => expect(address()).toBe('/cases'));
+    expect(ownOnly()).not.toBeChecked();
+    expect(asked).toEqual(['']);
+  });
+
   it('what is right in it stays', async () => {
     await open('/cases?status=PENDING&status=NONE&deskId=desk-quarry&q=%00alder&page=2');
     expect(await main().findByText('6 cases match, page 2 of 2')).toBeVisible();
@@ -344,6 +411,28 @@ describe('an empty list says why', () => {
     await open('/cases?q=Mueller');
     expect(await main().findByText('No case matches')).toBeVisible();
     expect(main().getByText(/Müller or Muller, not Mueller/)).toBeVisible();
+  });
+
+  it('no own case is not no case', async () => {
+    server.use(listOf(casesUpTo(12).map((one) => ({ ...one, owner: niels }))));
+    await open('/cases?mine=true');
+    expect(await main().findByText('No case belongs to you')).toBeVisible();
+    expect(main().getByText(/Untick “Only my cases” to see every case of your team/)).toBeVisible();
+    expect(main().queryByText(/There are no cases yet|No case matches/)).not.toBeInTheDocument();
+    cleanup();
+
+    // Of the even ones, which are pending, some are hers.
+    server.use(listOf(casesUpTo(12).filter(({ status: is }) => is === 'PENDING')));
+    for (const query of ['mine=true&status=SETTLED', 'mine=true&q=Mueller']) {
+      await open(`/cases?${query}`);
+      expect(await main().findByText('None of your cases matches')).toBeVisible();
+      expect(main().getByText(/untick “Only my cases”/)).toBeVisible();
+      expect(main().queryByText('No case belongs to you')).not.toBeInTheDocument();
+      expect(main().queryAllByText(/Müller or Muller, not Mueller/)).toHaveLength(
+        query.includes('Mueller') ? 1 : 0,
+      );
+      cleanup();
+    }
   });
 
   it('a filter that fails twice keeps the button in use', async () => {
@@ -500,11 +589,15 @@ it('a failed export saves nothing', async () => {
   expect(await saveButton('Save 12 cases as a file')).toHaveFocus();
 });
 
-it('clearing the filters keeps the focus', async () => {
-  await open('/cases?q=nobody&status=SETTLED');
-  await userEvent.click(await main().findByRole('button', { name: 'Clear the filters' }));
-  expect(await main().findByText('12 cases, page 1 of 3')).toBeVisible();
-  expect(address()).toBe('/cases');
-  expect(search()).toHaveValue('');
-  expect(screen.getByRole('main')).toContainElement(document.activeElement as HTMLElement);
-});
+it.each(['q=nobody&status=SETTLED', 'mine=true'])(
+  'clearing the filters keeps the focus: %s',
+  async (query) => {
+    await open(`/cases?${query}`);
+    await userEvent.click(await main().findByRole('button', { name: 'Clear the filters' }));
+    expect(await main().findByText('12 cases, page 1 of 3')).toBeVisible();
+    expect(address()).toBe('/cases');
+    expect(search()).toHaveValue('');
+    expect(ownOnly()).not.toBeChecked();
+    expect(screen.getByRole('main')).toContainElement(document.activeElement as HTMLElement);
+  },
+);
