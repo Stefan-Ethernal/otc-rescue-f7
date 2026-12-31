@@ -1,9 +1,10 @@
 import type { Page } from '@playwright/test';
-import { expect, testOnStage1 as test } from '../support/app.js';
+import { expect, testOnStage1 as test, testOnStage2 } from '../support/app.js';
 
 /*
  * The cases are those of `apps/api/test/fixtures/stage-1.sql`: case-0001 to case-0012 belong to North,
- * case-0013 to case-0024 to South. No two tests act on the same case.
+ * case-0013 to case-0024 to South. Those of `stage-2.sql` are case-0001 to case-0015 of North and
+ * case-0016 to case-0032 of South. No two tests of a stage act on the same case.
  */
 
 const main = (page: Page) => page.getByRole('main');
@@ -33,6 +34,21 @@ async function approve(page: Page): Promise<void> {
   await expect(main(page)).toContainText('You approved the case');
 }
 
+/** Hands the case that is open to this person, after checking whom the dialog offers. */
+async function handOver(page: Page, name: string, offered: readonly string[]): Promise<void> {
+  await actions(page)
+    .filter({ hasText: /^Hand over/ })
+    .click();
+  const newOwner = dialog(page).getByLabel('New owner');
+  await expect(newOwner.getByRole('option')).toHaveText(['Choose a person', ...offered]);
+  await newOwner.selectOption(offered.find((option) => option.startsWith(name))!);
+  await dialog(page)
+    .getByRole('button', { name: `Hand over to ${name}` })
+    .click();
+  await expect(main(page)).toContainText(`You handed the case over to ${name}`);
+  await expect(main(page)).toContainText(`Owner: ${name}`);
+}
+
 /** Settles this much, or, without an amount, what the dialog proposes. */
 async function settle(page: Page, reference: string, amount?: string): Promise<void> {
   await button(page, 'Settle').click();
@@ -44,7 +60,7 @@ async function settle(page: Page, reference: string, amount?: string): Promise<v
   await dialog(page)
     .getByRole('button', { name: /^Settle/ })
     .click();
-  await expect(main(page)).toContainText(/You settled .* of this case/);
+  await expect(main(page)).toContainText(/You settled (?:.* of this|the) case/);
 }
 
 async function expectNotFound(page: Page, id: string): Promise<void> {
@@ -138,6 +154,15 @@ test.describe('an installation of stage 1 goes on', () => {
   });
 
   test('a smaller case that waits needs one approval', async ({ page, signIn }) => {
+    await signIn(page, 'user-nora');
+    await openCase(page, 'case-0001');
+    await handOver(page, 'Niels Aro', [
+      'Nadia Berg (Approver)',
+      'Niels Aro (Trader)',
+      'Noah Vance (Approver)',
+    ]);
+    await signOut(page);
+
     await signIn(page, 'user-nadia');
     await openCase(page, 'case-0001');
     await expect(main(page)).toContainText('One approval is needed.');
@@ -260,4 +285,63 @@ test.describe('an installation of stage 1 goes on', () => {
       await expect(actions(page), id).toHaveCount(0);
     }
   });
+});
+
+testOnStage2.describe('an installation of stage 2 goes on', () => {
+  testOnStage2(
+    'a case with one approval changes hands and is approved',
+    async ({ page, signIn }) => {
+      await signIn(page, 'user-nora');
+      await openCase(page, 'case-0005');
+      await expect(main(page)).toContainText('Owner: you');
+      // Nadia has approved it.
+      await handOver(page, 'Niels Aro', ['Niels Aro (Trader)', 'Noah Vance (Approver)']);
+      await expect(status(page, '1 of 2')).toBeVisible();
+      await signOut(page);
+
+      await signIn(page, 'user-noah');
+      await openCase(page, 'case-0005');
+      await approve(page);
+      await expect(status(page, 'Approved')).toBeVisible();
+      await expect(itemsOf(page, 'Approvals')).toHaveText([/^Nadia Berg/, /^Noah Vance/]);
+    },
+  );
+
+  testOnStage2('an approved case changes hands and is settled', async ({ page, signIn }) => {
+    await signIn(page, 'user-noah');
+    await openCase(page, 'case-0008');
+    await expect(main(page)).toContainText('Owner: Niels Aro');
+    await handOver(page, 'Nora Lind', ['You (Approver)', 'Nora Lind (Trader)']);
+    await signOut(page);
+
+    await signIn(page, 'user-nora');
+    await openCase(page, 'case-0008');
+    await settle(page, 'NEW-OWNER-N');
+    await expect(status(page, 'Settled')).toBeVisible();
+    await expect(itemsOf(page, 'Settlements')).toHaveText([
+      /^600,000\.00 EUR.*NEW-OWNER-N.*Nora Lind/,
+    ]);
+  });
+
+  testOnStage2(
+    'a partly settled case of South changes hands and is settled',
+    async ({ page, signIn }) => {
+      await signIn(page, 'user-sami');
+      await openCase(page, 'case-0025');
+      await expect(main(page)).toContainText('Owner: you');
+      // Only people of South, without Silas, who has approved it.
+      await handOver(page, 'Selma Ruiz', ['Selma Ruiz (Trader)', 'Sofia Marsh (Approver)']);
+      await signOut(page);
+
+      await signIn(page, 'user-selma');
+      await openCase(page, 'case-0025');
+      await settle(page, 'NEW-OWNER-S');
+      await expect(status(page, 'Settled')).toBeVisible();
+      await expect(itemsOf(page, 'Settlements')).toHaveText([
+        /Sami Okoye/,
+        /Sofia Marsh/,
+        /^300,000\.25 EUR.*NEW-OWNER-S.*Selma Ruiz/,
+      ]);
+    },
+  );
 });

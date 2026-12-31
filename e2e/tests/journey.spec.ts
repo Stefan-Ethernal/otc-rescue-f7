@@ -143,6 +143,66 @@ test.describe('a large trade from request to file', () => {
   }
 });
 
+test.describe('a case changes hands from request to file', () => {
+  for (const width of [1280, 390]) {
+    test(`on a screen of ${width} px`, async ({ page, signIn }) => {
+      test.slow(); // four people, one after the other
+      const ownOnly = page.getByRole('checkbox', { name: 'Only my cases' });
+      await page.setViewportSize({ width, height: 844 });
+      await signIn(page, 'user-nora');
+      const id = await requestTrade(page, 'client-03', '2,000,000');
+      await expect(main(page)).toContainText('Owner: you');
+      await signOut(page);
+
+      await signIn(page, 'user-nadia');
+      await approve(page, id);
+      await signOut(page);
+
+      await signIn(page, 'user-nora');
+      await main(page).getByRole('link', { name: id }).click();
+      await button(page, 'Hand over').click();
+      await dialog(page).getByLabel('New owner').selectOption('Niels Aro (Trader)');
+      await expect(dialog(page)).toContainText('The approval by Nadia Berg stays.');
+      await dialog(page).getByRole('button', { name: 'Hand over to Niels Aro' }).click();
+      await expect(main(page)).toContainText('You handed the case over to Niels Aro');
+      await expect(main(page)).toContainText('Owner: Niels Aro');
+      await expect(main(page).getByText('1 of 2')).toBeVisible();
+      await signOut(page);
+
+      await signIn(page, 'user-noah');
+      await approve(page, id);
+      await expect(main(page)).toContainText('The trade can go ahead');
+      await signOut(page);
+
+      await signIn(page, 'user-niels');
+      await main(page).getByRole('link', { name: id }).click();
+      await expect(main(page)).toContainText('Owner: you');
+      await button(page, 'Settle').click();
+      await dialog(page).getByLabel('Amount in EUR').fill('500,000');
+      await dialog(page).getByLabel('Reference of the settlement').fill('QLM-PART-1');
+      await dialog(page).getByRole('button', { name: 'Settle 500,000.00 EUR' }).click();
+      await expect(main(page)).toContainText('1,500,000.00 EUR is left');
+      await signOut(page);
+
+      await signIn(page, 'user-nora');
+      await expect(main(page).getByRole('link', { name: id })).toBeVisible();
+      await ownOnly.click();
+      await expect(main(page)).toContainText('No case belongs to you');
+      await expect(main(page).getByRole('link', { name: id })).toHaveCount(0);
+      await signOut(page);
+
+      await signIn(page, 'user-niels');
+      await ownOnly.click();
+      await expect(main(page)).toContainText('1 case matches');
+      await expect(main(page)).toContainText('500,000.00 of 2,000,000.00 EUR settled');
+      expect(await savedCases(page)).toEqual([
+        `${id},2027-03-10T09:00:00.000Z,PARTIALLY_SETTLED,Copperfield Assets,BUY,BTC,EUR,2000000.00,` +
+          'Quarry Lane Markets,0.40,8000.00,Nora Lind,QLM-PART-1,500000.00',
+      ]);
+    });
+  }
+});
+
 test('an imported client can be traded', async ({ page, signIn }) => {
   await signIn(page, 'user-adam');
   await goTo(page, 'Import clients');
