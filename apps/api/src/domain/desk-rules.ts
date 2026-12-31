@@ -31,7 +31,9 @@ export type Assessment =
   | { readonly eligible: true; readonly feePct: bigint; readonly feeAmount: bigint }
   | { readonly eligible: false; readonly reasons: readonly IneligibilityReason[] };
 
-const APPROVAL_THRESHOLD = 500_000_00n;
+/** Above the first, a case needs an approval; above the second, those of two people. */
+const ONE_APPROVAL_ABOVE = 500_000_00n;
+const TWO_APPROVALS_ABOVE = 1_500_000_00n;
 const SATURDAY = 6;
 
 /** Whether the desk can take the trade: at what fee, or every reason why not. */
@@ -43,8 +45,10 @@ export function assessDesk(desk: DeskRules, trade: TradeFacts): Assessment {
   return { eligible: true, feePct, feeAmount: feeOf(trade.amount, feePct) };
 }
 
-export function needsApproval(amount: bigint): boolean {
-  return amount > APPROVAL_THRESHOLD;
+/** By the amount alone, so an older case needs as many as a new one (decision D22). */
+export function approvalsNeeded(amount: bigint): 0 | 1 | 2 {
+  if (amount > TWO_APPROVALS_ABOVE) return 2;
+  return amount > ONE_APPROVAL_ABOVE ? 1 : 0;
 }
 
 /** In the order in which the product lists them. */

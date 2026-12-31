@@ -157,7 +157,7 @@ function CaseView({ c, user, query, isNew }: CaseViewProps) {
             </Section>
           </div>
         )}
-        <CaseHistory events={c.events} />
+        <CaseHistory c={c} />
       </div>
       {isAsking && (
         <ActionDialog

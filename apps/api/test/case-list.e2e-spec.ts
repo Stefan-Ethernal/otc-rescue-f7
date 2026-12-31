@@ -1,4 +1,4 @@
-import type { CasePage, CaseSummary } from '@otc/contract';
+import type { Case, CasePage, CaseSummary } from '@otc/contract';
 import type { Response } from 'supertest';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { type Agent, createCase } from './support/cases.js';
@@ -70,6 +70,58 @@ describe('the list of cases (e2e)', () => {
     expect(events).toHaveLength(1);
     expect(items[0]).toEqual(newest satisfies CaseSummary);
     expect(items.map(({ id }) => id)).toEqual([eleven.id, tenAgain.id, ten.id, nine.id]);
+  });
+
+  it('the list says who has approved', async () => {
+    const approve = async (userId: string, id: string, time: string) => {
+      const agent = await app.as(userId, `2027-03-10T${time}:00Z`);
+      const response = await agent.post(`${PATH}/${id}/approve`);
+      expect(response.status, `${response.text}`).toBe(200);
+    };
+    const large = { amount: '2000000' };
+    const none = await createCase(nora, APPROVED);
+    const once = await createCase(nora, large);
+    await approve('user-nadia', once.id, '10:00');
+    const twice = await createCase(nora, large);
+    await approve('user-noah', twice.id, '10:00');
+    await approve('user-nadia', twice.id, '09:30'); // dated earlier, but given later
+
+    const { items } = await list(nora);
+
+    const nadia = { id: 'user-nadia', name: 'Nadia Berg' };
+    const noah = { id: 'user-noah', name: 'Noah Vance' };
+    expect(
+      items.map(({ id, status, approvalsNeeded, approvals }) => ({
+        id,
+        status,
+        approvalsNeeded,
+        approvals,
+      })),
+    ).toEqual([
+      {
+        id: twice.id,
+        status: 'APPROVED',
+        approvalsNeeded: 2,
+        approvals: [
+          { by: noah, at: '2027-03-10T10:00:00.000Z' },
+          { by: nadia, at: '2027-03-10T09:30:00.000Z' },
+        ],
+      },
+      {
+        id: once.id,
+        status: 'PENDING',
+        approvalsNeeded: 2,
+        approvals: [{ by: nadia, at: '2027-03-10T10:00:00.000Z' }],
+      },
+      { id: none.id, status: 'APPROVED', approvalsNeeded: 0, approvals: [] },
+    ]);
+    for (const item of items) {
+      const { events, ...summary } = (await nora.get(`${PATH}/${item.id}`)).body as Case;
+      expect(item).toEqual(summary);
+      expect(item.approvals).toEqual(
+        events.filter(({ type }) => type === 'APPROVED').map(({ by, at }) => ({ by, at })),
+      );
+    }
   });
 
   it('a page after the last one is empty', async () => {

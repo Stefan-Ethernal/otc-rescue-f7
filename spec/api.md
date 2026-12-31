@@ -26,6 +26,7 @@ JSON over HTTP, under `/api`. What the rules mean is in `product.md`.
 | 403 | `OWN_CASE` | approving or rejecting a case that one created |
 | 404 | `NOT_FOUND` | the id is unknown, or belongs to another team |
 | 409 | `INVALID_STATE` | the state of the case does not allow this |
+| 409 | `ALREADY_APPROVED` | the same person approves a case again that is still pending |
 | 422 | `CONSENT_EXPIRED` | the client's consent is not valid |
 | 422 | `DESK_INELIGIBLE` | the desk cannot take the trade; `details.reasons` lists every reason |
 | 422 | `IMPORT_INVALID` | the file has wrong lines; `details.errors` is a list of `{ "line", "message" }`, the header being line 1 |
@@ -82,11 +83,15 @@ JSON over HTTP, under `/api`. What the rules mean is in `product.md`.
 { "id": "case-0001", "status": "PENDING", "teamId": "team-north",
   "clientId": "client-03", "clientName": "Copperfield Assets",
   "side": "BUY", "asset": "BTC", "currency": "EUR", "amount": "600000.00",
+  "approvalsNeeded": 1, "approvals": [],
   "deskId": "desk-quarry", "deskName": "Quarry Lane Markets", "feePct": "0.40", "feeAmount": "2400.00",
   "createdAt": "2027-03-10T09:00:00.000Z", "createdBy": { "id": "user-nora", "name": "Nora Lind" },
   "events": [{ "type": "CREATED", "at": "2027-03-10T09:00:00.000Z",
                "by": { "id": "user-nora", "name": "Nora Lind" }, "note": null }] }
 // status is PENDING, APPROVED, REJECTED, SETTLED or CANCELLED
+// approvalsNeeded is 0, 1 or 2, by the amount, for older cases too: one may be APPROVED with fewer approvals
+// approvals come in the order in which they were given, each as
+// { "by": { "id": "user-nadia", "name": "Nadia Berg" }, "at": "2027-03-10T09:00:00.000Z" }
 // events come oldest first; type is CREATED, APPROVED, REJECTED, SETTLED or CANCELLED;
 // note is the reason or the reference
 ```

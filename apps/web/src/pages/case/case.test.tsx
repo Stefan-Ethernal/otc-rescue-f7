@@ -52,6 +52,8 @@ function caseOf(creator: User, ...since: CaseEvent[]): Case {
     asset: 'BTC',
     currency: 'EUR',
     amount: '600000.00',
+    approvalsNeeded: 1,
+    approvals: since.filter(({ type }) => type === 'APPROVED').map(({ by, at }) => ({ by, at })),
     deskId: 'desk-quarry',
     deskName: 'Quarry Lane Markets',
     feePct: '0.40',
@@ -130,6 +132,56 @@ describe('the history is complete', () => {
       expect(entry.textContent).toMatch(/10 Mar 2027/);
     });
     expect(main().queryByRole('button')).not.toBeInTheDocument();
+  });
+
+  it('with both approvals, each once', async () => {
+    const complain = vi.spyOn(console, 'error');
+    const approvals = [event('APPROVED', nadia, null, 10), event('APPROVED', noah, null, 11)];
+    await open(nora, { ...caseOf(nora, ...approvals), approvalsNeeded: 2 });
+    expect(
+      within(history())
+        .getAllByRole('listitem')
+        .map((entry) => entry.querySelector('p')?.textContent),
+    ).toEqual([
+      'Nora Lind created the case',
+      'Nadia Berg gave the first of two approvals',
+      'Noah Vance gave the second of two approvals',
+    ]);
+    expect(complain).not.toHaveBeenCalled(); // React complains about two entries with one key
+  });
+
+  it.each<[string, 0 | 1 | 2, CaseStatus, CaseEvent[], string]>([
+    ['one is needed', 1, 'APPROVED', [], 'approved the case'],
+    ['the second is missing', 2, 'PENDING', [], 'gave the first of two approvals'],
+    [
+      // Only a pending case can be rejected, so this one was never approved with one approval.
+      'rejected before the second',
+      2,
+      'REJECTED',
+      [event('REJECTED', noah, 'Too large.', 11)],
+      'gave the first of two approvals',
+    ],
+    ['older, approved with one', 2, 'APPROVED', [], 'approved the case'],
+    [
+      'older, partly settled',
+      2,
+      'PARTIALLY_SETTLED',
+      [event('SETTLED', niels, 'REF 1', 11)],
+      'approved the case',
+    ],
+    ['older, settled', 2, 'SETTLED', [event('SETTLED', niels, 'REF 1', 11)], 'approved the case'],
+    [
+      'cancelled, older or before the second',
+      2,
+      'CANCELLED',
+      [event('CANCELLED', nora, null, 11)],
+      'gave one approval',
+    ],
+  ])('one approval, %s', async (_name, approvalsNeeded, status, since, words) => {
+    const approval = event('APPROVED', nadia, null, 10);
+    await open(nora, { ...caseOf(nora, approval, ...since), status, approvalsNeeded });
+    const entry = within(history()).getAllByRole('listitem')[1]!;
+    expect(within(entry).getByText(`Nadia Berg ${words}`)).toBeVisible();
   });
 });
 

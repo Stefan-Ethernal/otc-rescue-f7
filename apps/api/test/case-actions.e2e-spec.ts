@@ -1,5 +1,13 @@
 import { Logger } from '@nestjs/common';
-import type { Case, CaseStatus, ErrorBody, ErrorCode, IneligibilityReason } from '@otc/contract';
+import type {
+  Approval,
+  Case,
+  CaseStatus,
+  ErrorBody,
+  ErrorCode,
+  IneligibilityReason,
+  Role,
+} from '@otc/contract';
 import type { Response } from 'supertest';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { CaseAction } from '../src/domain/case-life.js';
@@ -20,7 +28,11 @@ const CREATED_AT = '2027-03-10T09:00:00.000Z';
 const AFTER_CUTOFF = '2027-03-10T16:00:00.000Z';
 const NEXT_MORNING = '2027-03-11T09:00:00.000Z';
 
+/** What needs two approvals. */
+const LARGE = { amount: '2000000' };
+
 const NORA = { id: 'user-nora', name: 'Nora Lind' };
+const NADIA = { id: 'user-nadia', name: 'Nadia Berg' };
 const NOAH = { id: 'user-noah', name: 'Noah Vance' };
 const NIELS = { id: 'user-niels', name: 'Niels Aro' };
 
@@ -30,6 +42,8 @@ describe('acting on a case (e2e)', () => {
   let nora: Agent;
   /** An approver of the same team. */
   let noah: Agent;
+  /** The other approver of the team. */
+  let nadia: Agent;
 
   beforeAll(async () => {
     app = await startTestApp();
@@ -38,6 +52,7 @@ describe('acting on a case (e2e)', () => {
     await app.reset();
     nora = await app.as('user-nora');
     noah = await app.as('user-noah');
+    nadia = await app.as('user-nadia');
   });
   afterAll(() => app?.close());
 
@@ -107,17 +122,167 @@ describe('acting on a case (e2e)', () => {
       by: NORA,
       note: 'SET-2027-001',
     };
+    const approvals = [{ by: NOAH, at: approval.at }];
+    expect(created).toMatchObject({ approvalsNeeded: 1, approvals: [] });
     expect(approved).toEqual({
       ...created,
       status: 'APPROVED',
+      approvals,
       events: [...created.events, approval],
     });
     expect(settled).toEqual({
       ...created,
       status: 'SETTLED',
+      approvals,
       events: [...created.events, approval, settlement],
     });
     expect(await read(created.id)).toEqual(settled);
+  });
+
+  /** A case of Nora's that needs two approvals and has the one of the agent. */
+  async function caseWithOneApproval(agent: Agent, overrides: object = {}): Promise<Case> {
+    const created = await createCase(nora, { ...LARGE, ...overrides });
+    return expectCase(await act(agent, created.id, 'approve'), 'PENDING');
+  }
+
+  const setUser = (id: string, changes: { role?: Role; teamId?: string }) =>
+    app.db.orm.public.User.where({ id }).updateFirst(changes);
+
+  it('a case above 1,500,000.00 needs two approvals', async () => {
+    const created = await createCase(nora, { amount: '1500000.01' });
+    const [first, second] = ['2027-03-10T09:30:00.000Z', '2027-03-10T10:00:00.000Z'] as const;
+    const approvals: Approval[] = [
+      { by: NADIA, at: first },
+      { by: NOAH, at: second },
+    ];
+    const events = approvals.map((approval) => ({ type: 'APPROVED', ...approval, note: null }));
+    expect(created).toMatchObject({ status: 'PENDING', approvalsNeeded: 2, approvals: [] });
+
+    const once = expectCase(await act(nadia, created.id, 'approve', { at: first }), 'PENDING');
+    expect(once).toEqual({
+      ...created,
+      approvals: approvals.slice(0, 1),
+      events: [...created.events, events[0]],
+    });
+    expect(await read(created.id)).toEqual(once);
+
+    expectError(await act(nora, created.id, 'settle'), 409, 'INVALID_STATE');
+    expect(await read(created.id)).toEqual(once);
+
+    const twice = expectCase(await act(noah, created.id, 'approve', { at: second }), 'APPROVED');
+    expect(twice).toEqual({
+      ...created,
+      status: 'APPROVED',
+      approvals,
+      events: [...created.events, ...events],
+    });
+    expect(await read(created.id)).toEqual(twice);
+  });
+
+  it('nobody approves a case twice', async () => {
+    const once = await caseWithOneApproval(nadia);
+
+    for (const at of [CREATED_AT, AFTER_CUTOFF]) {
+      const again = await act(nadia, once.id, 'approve', { at });
+      expectError(again, 409, 'ALREADY_APPROVED', at);
+      expect((again.body as ErrorBody).message).toMatch(/approval of another approver/);
+    }
+    expect(await read(once.id)).toEqual(once);
+
+    const twice = expectCase(await act(noah, once.id, 'approve'), 'APPROVED');
+    for (const agent of [nadia, noah]) {
+      expectError(await act(agent, once.id, 'approve'), 409, 'INVALID_STATE');
+    }
+    expect(await read(once.id)).toEqual(twice);
+  });
+
+  it('a case waits until its team has enough approvers', async () => {
+    const own = await createCase(nadia, LARGE);
+    const niels = await app.as('user-niels');
+
+    expectError(await act(nadia, own.id, 'approve'), 403, 'OWN_CASE');
+    const waiting = expectCase(await act(noah, own.id, 'approve'), 'PENDING');
+    expect(waiting.approvals).toEqual([{ by: NOAH, at: CREATED_AT }]);
+    expectError(await act(nadia, own.id, 'approve'), 403, 'OWN_CASE');
+    expectError(await act(niels, own.id, 'approve'), 403, 'FORBIDDEN');
+    for (const agent of [nadia, noah]) {
+      expect((await agent.get(`/api/cases/${own.id}`)).body).toEqual(waiting);
+    }
+
+    await setUser('user-niels', { role: 'APPROVER' });
+    const approved = expectCase(await act(niels, own.id, 'approve'), 'APPROVED');
+    expect(approved.approvals.map(({ by }) => by)).toEqual([NOAH, NIELS]);
+  });
+
+  it('both approvals are checked at their own moment', async () => {
+    const quarry = app.db.orm.public.Desk.where({ id: 'desk-quarry' });
+    const noahNextDay = await app.as('user-noah', NEXT_MORNING);
+    const lastDay = await caseWithOneApproval(nadia, { clientId: 'client-02' });
+    expectError(await act(noahNextDay, lastDay.id, 'approve'), 422, 'CONSENT_EXPIRED');
+    expect(await read(lastDay.id)).toEqual(lastDay);
+    expectCase(await act(nora, lastDay.id, 'cancel'), 'CANCELLED');
+
+    const created = await createCase(nora, LARGE);
+    for (const [agent, status] of [
+      [nadia, 'PENDING'],
+      [noah, 'APPROVED'],
+    ] as const) {
+      const before = await read(created.id);
+      expectIneligible(await act(agent, created.id, 'approve', { at: AFTER_CUTOFF }), [
+        'PAST_CUTOFF',
+      ]);
+      await quarry.updateFirst({ openLimit: '1999999.99' });
+      expectIneligible(await act(agent, created.id, 'approve'), ['OPEN_LIMIT_REACHED']);
+      expect(await read(created.id)).toEqual(before);
+
+      // Exactly the case itself, which therefore does not count twice.
+      await quarry.updateFirst({ openLimit: '2000000.00' });
+      expectCase(await act(agent, created.id, 'approve'), status);
+    }
+  });
+
+  it('one rejection ends a case that has an approval', async () => {
+    for (const [agent, by, action, status] of [
+      [noah, NOAH, 'reject', 'REJECTED'],
+      [nadia, NADIA, 'reject', 'REJECTED'],
+      [nadia, NADIA, 'cancel', 'CANCELLED'],
+      [nora, NORA, 'cancel', 'CANCELLED'],
+    ] as const) {
+      const once = await caseWithOneApproval(nadia);
+
+      const ended = expectCase(await act(agent, once.id, action), status);
+
+      expect(ended).toEqual({
+        ...once,
+        status,
+        events: [
+          ...once.events,
+          { type: status, at: CREATED_AT, by, note: VALID_BODY[action].reason },
+        ],
+      });
+      expect(ended.approvals).toEqual([{ by: NADIA, at: CREATED_AT }]);
+      for (const further of ACTIONS) {
+        expectError(await act(noah, once.id, further), 409, 'INVALID_STATE', further);
+      }
+      expect(await read(once.id)).toEqual(ended);
+    }
+  });
+
+  it('an approval stays when its approver changes role', async () => {
+    for (const [changes, status, code] of [
+      [{ role: 'TRADER' }, 403, 'FORBIDDEN'],
+      [{ teamId: 'team-south' }, 404, 'NOT_FOUND'],
+    ] as const) {
+      const once = await caseWithOneApproval(noah);
+      await setUser('user-noah', changes);
+
+      expectError(await act(noah, once.id, 'approve'), status, code);
+      expect(await read(once.id)).toEqual(once);
+      const twice = expectCase(await act(nadia, once.id, 'approve'), 'APPROVED');
+      expect(twice.approvals.map(({ by }) => by)).toEqual([NOAH, NADIA]);
+
+      await setUser('user-noah', { role: 'APPROVER', teamId: 'team-north' });
+    }
   });
 
   it('a rejection keeps its reason', async () => {
@@ -486,6 +651,7 @@ describe('acting on a case (e2e)', () => {
     expect(approved).toEqual({
       ...created,
       status: 'APPROVED',
+      approvals: [{ by: NOAH, at: earlier }],
       events: [...created.events, { type: 'APPROVED', at: earlier, by: NOAH, note: null }],
     });
     expect(await read(created.id)).toEqual(approved);

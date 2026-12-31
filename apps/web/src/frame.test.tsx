@@ -58,6 +58,8 @@ function pendingCases(...creators: User[]) {
     asset: 'BTC',
     currency: 'EUR',
     amount: '600000.00',
+    approvalsNeeded: 1,
+    approvals: [],
     deskId: 'desk-quarry',
     deskName: 'Quarry Lane Markets',
     feePct: '0.40',

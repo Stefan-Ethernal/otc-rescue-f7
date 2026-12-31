@@ -217,6 +217,8 @@ function largeCase(n: number): CaseSummary {
     asset: 'USDC',
     currency: 'CHF',
     amount: '999999999999.99',
+    approvalsNeeded: 2,
+    approvals: [],
     deskId: 'desk-quarry',
     deskName: 'Quarry Lane Markets and Settlement International',
     feePct: '0.40',

@@ -152,7 +152,8 @@ Case, then desk, then client. The import locks clients by id.
 ## D15: An approval is judged when its request first reads the case
 
 An approval, rejection, settlement or cancellation counts by what is stored when its handler first reads
-the case. Of two acts that meet, one wins and the other answers 409. A cancellation from an outdated
+the case. Of two acts that meet, one wins and the other answers 409; only approvals that a case needs
+may both count (D23). A cancellation from an outdated
 screen succeeds when the approval was already stored, because cancelling an approved case is allowed.
 
 - **Why:** `spec/api.md` has no field that says which state the sender saw.
@@ -210,6 +211,42 @@ A `q` of more than 200 characters gives an empty list, and a `page` above 2^53 -
 
 - **Why:** a name has at most 200 characters (D11), and `spec/api.md` names no limit for `q`.
 - **Turned down:** 400 for a long `q`, which the contract does not announce.
+
+## D22: The amount alone says how many approvals a case needs
+
+Up to 500,000.00 none, up to 1,500,000.00 one, above it two. The number is computed and not stored, so an older case
+shows it too. A case above 1,500,000.00 that was approved with one approval before the change stays `APPROVED`, or
+settled, and nothing is asked for again. An approval is missing only while a case is `PENDING`. An approval also stays when
+the person who gave it changes the role or the team later.
+
+- **Why:** the brief says that older cases show the number too, that waiting ones follow the new rule and that approved
+  ones stay approved. Who may approve is judged by the role and the team at the start of the request, as for every
+  action.
+- **Turned down:** storing the number in the case. It would say the same as the amount, and the two could disagree.
+
+## D23: Approvals that meet both count
+
+An approval counts although others have arrived since its request first read the case, as long as the case is still
+`PENDING` and nothing but approvals has arrived. Every other meeting stays as D15 says: one wins, and the other
+answers 409 `INVALID_STATE`. That includes a rejection or a cancellation that meets a first approval. When one person sends two
+approvals at the same moment, one counts, and the other answers 409 `ALREADY_APPROVED` while the case is still `PENDING`,
+else 409 `INVALID_STATE`.
+
+- **Why:** the brief makes an exception for approvals only. Whoever rejects or cancels has not seen that somebody
+  approved, and looks again before ending the case.
+- **Turned down:** letting a rejection win over an approval that it met. The person would not learn that a colleague
+  sees the case differently.
+
+## D24: After one's own approval
+
+An approver may still reject or cancel the pending case that they approved. Approving it again answers 409
+`ALREADY_APPROVED` while the case is `PENDING` and 409 `INVALID_STATE` afterwards. `OWN_CASE` (403) comes before both, and
+both come before the checks of consent and desk (422).
+
+- **Why:** somebody who finds a mistake after approving has to be able to stop the trade, and one rejection is enough.
+  The order is that of `spec/api.md`.
+- **Turned down:** taking an approval back. The history would then hold approvals that do not count, and a
+  rejection already stops the trade.
 
 ## D25: The events are the settlements
 

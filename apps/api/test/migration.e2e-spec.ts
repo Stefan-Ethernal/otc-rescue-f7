@@ -123,10 +123,13 @@ async function settledCasesOf(url: string): Promise<SettlementRow[]> {
     .map((event) => ({ ...event, settled: amounts.get(event.caseId)! }));
 }
 
-/** What stage 1 answered for its cases, newest first, made from its rows alone. */
+/**
+ * What stage 1 answered for its cases, newest first, made from its rows alone, with the approvals that
+ * every case shows since.
+ */
 async function answersOfStage1(url: string): Promise<Case[]> {
   const cases = await rowsOf<
-    Omit<CaseSummary, 'createdAt' | 'createdBy'> & {
+    Omit<CaseSummary, 'createdAt' | 'createdBy' | 'approvals'> & {
       createdAt: Date;
       createdById: string;
       createdByName: string;
@@ -135,7 +138,9 @@ async function answersOfStage1(url: string): Promise<Case[]> {
     url,
     `SELECT c.id, c.status, c."teamId", c."clientId", l.name AS "clientName", c.side, c.asset,
             c.currency, c.amount, c."deskId", d.name AS "deskName", c."feePct", c."feeAmount",
-            c."createdAt", c."createdById", u.name AS "createdByName"
+            c."createdAt", c."createdById", u.name AS "createdByName",
+            CASE WHEN c.amount > 1500000 THEN 2 WHEN c.amount > 500000 THEN 1 ELSE 0 END
+              AS "approvalsNeeded"
      FROM "case" c JOIN client l ON l.id = c."clientId" JOIN desk d ON d.id = c."deskId"
           JOIN "user" u ON u.id = c."createdById"
      ORDER BY c."createdAt" DESC, c.seq DESC`,
@@ -145,6 +150,9 @@ async function answersOfStage1(url: string): Promise<Case[]> {
     ...summary,
     createdAt: createdAt.toISOString(),
     createdBy: { id: createdById, name: createdByName },
+    approvals: events
+      .filter(({ caseId, type }) => caseId === summary.id && type === 'APPROVED')
+      .map(({ at, byId, by }) => ({ by: { id: byId, name: by }, at: at.toISOString() })),
     events: events
       .filter(({ caseId }) => caseId === summary.id)
       .map(({ type, at, byId, by, note }) => ({
@@ -329,13 +337,19 @@ describe('an installation of stage 1 (e2e)', () => {
       note: 'SET-2027-001',
     };
     expect(created).toMatchObject({ id: 'case-0025', status: 'PENDING' });
+    const approvals = [{ by: approval.by, at }];
     expect([approved.status, approved.body]).toEqual([
       200,
-      { ...created, status: 'APPROVED', events: [...created.events, approval] },
+      { ...created, status: 'APPROVED', approvals, events: [...created.events, approval] },
     ]);
     expect([settled.status, settled.body]).toEqual([
       200,
-      { ...created, status: 'SETTLED', events: [...created.events, approval, settlement] },
+      {
+        ...created,
+        status: 'SETTLED',
+        approvals,
+        events: [...created.events, approval, settlement],
+      },
     ]);
     expect(
       await rowsOf(
@@ -351,6 +365,63 @@ describe('an installation of stage 1 (e2e)', () => {
         ['SETTLED', '600000.50'],
       ].map(([type, amount]) => ({ status: 'SETTLED', settledAmount: '600000.50', type, amount })),
     );
+  });
+
+  it('cases of stage 1 follow the new rule only while they wait', async () => {
+    const database = await stage1('approvals');
+    await runScript(database.url, 'db:migrate');
+    const app = await appOn(database);
+    const nora = await app.as('user-nora');
+    const noah = await app.as('user-noah');
+    const nadia = await app.as('user-nadia');
+    const read = async (id: string) => (await nora.get(`/api/cases/${id}`)).body as Case;
+    const approve = (agent: typeof noah, id: string) => agent.post(`/api/cases/${id}/approve`);
+    const byNoah = { by: { id: 'user-noah', name: 'Noah Vance' } };
+    const byNadia = { by: { id: 'user-nadia', name: 'Nadia Berg' } };
+
+    // Approved by Noah alone, which was enough then.
+    const approved = await read('case-0006');
+    expect(approved).toMatchObject({
+      amount: '2000000.00',
+      status: 'APPROVED',
+      approvalsNeeded: 2,
+      approvals: [byNoah],
+    });
+    for (const agent of [noah, nadia]) {
+      const again = await approve(agent, approved.id);
+      expect([again.status, again.body]).toMatchObject([409, { code: 'INVALID_STATE' }]);
+    }
+    expect(await read(approved.id)).toEqual(approved);
+    const settled = await nora
+      .post(`/api/cases/${approved.id}/settle`)
+      .send({ reference: 'SET-2027-002' });
+    expect([settled.status, settled.body]).toMatchObject([
+      200,
+      { status: 'SETTLED', approvalsNeeded: 2, approvals: [byNoah] },
+    ]);
+
+    expect(await read('case-0009')).toMatchObject({
+      amount: '2000000.00',
+      status: 'SETTLED',
+      approvalsNeeded: 2,
+      approvals: [byNadia],
+    });
+
+    const waiting = await read('case-0002');
+    expect(waiting).toMatchObject({
+      amount: '2000000.00',
+      status: 'PENDING',
+      approvalsNeeded: 2,
+      approvals: [],
+    });
+    expect((await approve(nadia, waiting.id)).body).toMatchObject({
+      status: 'PENDING',
+      approvals: [byNadia],
+    });
+    expect((await approve(noah, waiting.id)).body).toMatchObject({
+      status: 'APPROVED',
+      approvals: [byNadia, byNoah],
+    });
   });
 
   it('cases of stage 1 are read as before', async () => {

@@ -1,5 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import type {
+  Approval,
   Asset,
   Case,
   CaseEvent,
@@ -11,6 +12,7 @@ import type {
   User,
 } from '@otc/contract';
 import type { Db, Tx } from '../db/db.js';
+import { approvalsNeeded } from '../domain/desk-rules.js';
 import { formatHundredths, toHundredths } from '../domain/money.js';
 import { ApiError } from '../http/api-error.js';
 
@@ -48,6 +50,11 @@ export interface StoredCase {
   /** Oldest first. */
   readonly events: readonly StoredCaseEvent[];
 }
+
+/** A case without its history. */
+export type StoredSummary = Omit<StoredCase, 'events'>;
+
+export type StoredApproval = Pick<StoredCaseEvent, 'at' | 'by'>;
 
 /** What happens to a case: its new status and the event that tells of it. */
 export interface CaseChange {
@@ -164,11 +171,22 @@ function ofTeam(id: string, teamId: string | null): { id: string; teamId?: strin
   return teamId === null ? { id } : { id, teamId };
 }
 
-export function toCase(stored: StoredCase): Case {
-  return { ...toCaseSummary(stored), events: stored.events.map(toEvent) };
+/** The approvals of a case are its events `APPROVED`, in the order in which they were given. */
+export function approvalsOf({ events }: StoredCase): StoredApproval[] {
+  return events.filter(({ type }) => type === 'APPROVED');
 }
 
-export function toCaseSummary(stored: Omit<StoredCase, 'events'>): CaseSummary {
+export function toCase(stored: StoredCase): Case {
+  return {
+    ...toCaseSummary(stored, approvalsOf(stored)),
+    events: stored.events.map(toEvent),
+  };
+}
+
+export function toCaseSummary(
+  stored: StoredSummary,
+  approvals: readonly StoredApproval[],
+): CaseSummary {
   return {
     id: stored.id,
     status: stored.status,
@@ -179,6 +197,8 @@ export function toCaseSummary(stored: Omit<StoredCase, 'events'>): CaseSummary {
     asset: stored.asset,
     currency: stored.currency,
     amount: formatHundredths(stored.amount),
+    approvalsNeeded: approvalsNeeded(stored.amount),
+    approvals: approvals.map(toApproval),
     deskId: stored.deskId,
     deskName: stored.deskName,
     feePct: formatHundredths(stored.feePct),
@@ -186,6 +206,10 @@ export function toCaseSummary(stored: Omit<StoredCase, 'events'>): CaseSummary {
     createdAt: stored.createdAt.toISOString(),
     createdBy: { id: stored.createdBy.id, name: stored.createdBy.name },
   };
+}
+
+function toApproval({ at, by }: StoredApproval): Approval {
+  return { by: { id: by.id, name: by.name }, at: at.toISOString() };
 }
 
 function toEvent({ type, at, by, note }: StoredCaseEvent): CaseEvent {

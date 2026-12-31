@@ -153,6 +153,8 @@ const caseFields = {
   asset: oneOf('BTC', 'ETH', 'USDC'),
   currency: matching(/^[A-Z]{3}$/, 'a currency'),
   amount: money,
+  approvalsNeeded: oneOf(0, 1, 2),
+  approvals: list(object({ by: person, at: time })),
   deskId: text,
   deskName: text,
   feePct: money,
@@ -166,9 +168,32 @@ const event = object({
   by: person,
   note: orNull(text),
 });
-const wholeCase = object({ ...caseFields, events: list(event) });
+/** By the amount: above 500,000.00 one, above 1,500,000.00 two. */
+const approvalsFor = (amount: unknown): number =>
+  [500_000, 1_500_000].filter((limit) => Number(amount) > limit).length;
+/** Fields and more: what a case says about its approvals fits its amount and its status. */
+function caseWith(fields: Record<string, Shape>): Shape {
+  return (value, where) => {
+    object(fields)(value, where);
+    const needed = get(value, 'approvalsNeeded');
+    same(`${where}.approvalsNeeded`, needed, approvalsFor(get(value, 'amount')));
+    const given = listOf(get(value, 'approvals')).length;
+    const status = get(value, 'status');
+    // Only because the database of this check has no older cases: those may be approved with one of two.
+    if (status === 'APPROVED') same(`${where}: approvals`, given, needed);
+    if (status === 'PENDING' && given >= Number(needed)) report(where, 'waits for no approval');
+  };
+}
+const caseOfList = caseWith(caseFields);
+const wholeCase: Shape = (value, where) => {
+  caseWith({ ...caseFields, events: list(event) })(value, where);
+  const approvals = listOf(get(value, 'events'))
+    .filter((each) => get(each, 'type') === 'APPROVED')
+    .map((each) => ({ by: get(each, 'by'), at: get(each, 'at') }));
+  same(`${where}.approvals`, get(value, 'approvals'), approvals);
+};
 const casePage = object({
-  items: list(object(caseFields)),
+  items: list(caseOfList),
   total: count,
   page: count,
   pageSize: count,
@@ -285,13 +310,14 @@ const newCase = (changes: object = {}) => ({
   ...changes,
 });
 
-/** The id of a new case; above 500,000.00 it waits for an approval. */
+/** The id of a new case; above 500,000.00 it waits for an approval, above 1,500,000.00 for two. */
 async function createCase(cookie: string, changes: object = {}): Promise<string> {
   const answer = await call('POST /api/cases', { cookie, json: newCase(changes) });
   return String(get(expectAnswer(answer, 201, wholeCase), 'id'));
 }
 
 const SMALL = { amount: '100000' };
+const LARGE = { amount: '2000000' };
 const importFile = (...lines: string[]) =>
   ['id,name,jurisdiction,consentExpiresOn,teamId', ...lines, ''].join('\n');
 
@@ -426,6 +452,29 @@ async function checkExamples(cookie: string): Promise<void> {
   same('the example of a client', listOf(clients.body)[0], clientExample);
 }
 
+/** Two approvals by two people; the first one alone changes only the history. */
+async function checkApprovals(trader: string, first: string, second: string): Promise<void> {
+  const id = await createCase(trader, LARGE);
+  const approve = (cookie: string) => call(`POST /api/cases/${id}/approve`, { cookie });
+  const expectApproved = (answer: Answer, status: string, names: readonly string[]) => {
+    const body = expectAnswer(answer, 200, wholeCase);
+    same('approve: status', get(body, 'status'), status);
+    same('approve: last event', get(listOf(get(body, 'events')).at(-1), 'type'), 'APPROVED');
+    const by = listOf(get(body, 'approvals')).map((approval) => get(get(approval, 'by'), 'name'));
+    same('approve: approvals', by, names);
+  };
+  expectApproved(await approve(first), 'PENDING', ['Nadia Berg']);
+  expectError(await approve(first), 'ALREADY_APPROVED');
+  expectApproved(await approve(second), 'APPROVED', ['Nadia Berg', 'Noah Vance']);
+  expectError(await approve(first), 'INVALID_STATE', ' (approved by both)');
+
+  const { body } = await call(`GET /api/cases/${id}`, { cookie: trader });
+  const list = await call(`GET /api/cases?q=${id}`, { cookie: trader });
+  const [item] = listOf(get(list.body, 'items'));
+  for (const key of Object.keys(caseFields))
+    same(`the case in the list: ${key}`, get(item, key), get(body, key));
+}
+
 /** Paging, searching and the header of the export. */
 async function checkList(cookie: string): Promise<void> {
   const total = get((await call('GET /api/cases', { cookie })).body, 'total');
@@ -545,6 +594,7 @@ async function checkAll(): Promise<void> {
   const { trader = '', approver = '', administrator = '' } = cookies;
   await checkExamples(trader);
   await checkRoutes(cookies);
+  await checkApprovals(trader, approver, await signIn('noah'));
   await checkList(trader);
   await checkErrors(trader, approver, administrator);
   printCodes();

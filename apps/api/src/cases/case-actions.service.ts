@@ -1,10 +1,17 @@
 import { Injectable, Logger } from '@nestjs/common';
-import type { CaseStatus, User } from '@otc/contract';
+import type { CaseEventType, CaseStatus, User } from '@otc/contract';
 import type { Tx } from '../db/db.js';
 import { DbService } from '../db/db.service.js';
 import { type CaseAction, nextStatus } from '../domain/case-life.js';
+import { approvalsNeeded } from '../domain/desk-rules.js';
 import { ApiError } from '../http/api-error.js';
-import { CaseStore, type StoredCase, type StoredCaseEvent, teamSeenBy } from './case-store.js';
+import {
+  approvalsOf,
+  CaseStore,
+  type StoredCase,
+  type StoredCaseEvent,
+  teamSeenBy,
+} from './case-store.js';
 import { TradeCheckService } from './trade-check.service.js';
 
 const TIMEOUT_MS = 10_000;
@@ -23,6 +30,13 @@ const ACTION_WORDS: Readonly<Record<CaseAction, string>> = {
   reject: 'rejected',
   settle: 'settled',
   cancel: 'cancelled',
+};
+
+const EVENT_OF: Readonly<Record<CaseAction, CaseEventType>> = {
+  approve: 'APPROVED',
+  reject: 'REJECTED',
+  settle: 'SETTLED',
+  cancel: 'CANCELLED',
 };
 
 /** What a person does to a case. */
@@ -71,16 +85,28 @@ export class CaseActionsService {
       this.logger.warn(`${user.id} may not ${action} ${stored.id}`);
       throw refusal;
     }
-    const missed = stored.events[seen.events.length];
-    if (missed) throw overtaken(missed, user);
-    const status = nextStatus(stored.status, action);
+    const missed = stored.events.slice(seen.events.length);
+    if (missed[0] && !mayFollow(stored, action, missed)) throw overtaken(missed[0], user);
+    const approvals = approvalsOf(stored);
+    const missing = approvalsNeeded(stored.amount) - approvals.length;
+    const status = nextStatus(stored.status, action, missing);
     if (!status) throw invalidState(stored.status, action);
+    if (action === 'approve' && approvals.some(({ by }) => by.id === user.id)) {
+      throw alreadyApproved();
+    }
     if (action === 'approve') {
       const trade = await this.trades.lockForTrade(tx, stored);
       await this.trades.requirePossible(tx, trade, now, stored.id);
     }
     const amount = action === 'settle' ? stored.amount : null;
-    return this.cases.append(tx, stored, { status, type: status, at: now, by: user, note, amount });
+    return this.cases.append(tx, stored, {
+      status,
+      type: EVENT_OF[action],
+      at: now,
+      by: user,
+      note,
+      amount,
+    });
   }
 }
 
@@ -110,7 +136,28 @@ function invalidState(status: CaseStatus, action: CaseAction): ApiError {
   );
 }
 
-/** Two people who act at the same moment cannot both succeed, even where one act could follow the other. */
+/**
+ * Whether the action counts although the sender has not seen the latest events: only an approval, and
+ * only after other approvals, while the case still waits for one (decision D23).
+ */
+function mayFollow(
+  { status }: StoredCase,
+  action: CaseAction,
+  missed: readonly StoredCaseEvent[],
+): boolean {
+  return (
+    action === 'approve' && status === 'PENDING' && missed.every(({ type }) => type === 'APPROVED')
+  );
+}
+
+function alreadyApproved(): ApiError {
+  return new ApiError(
+    'ALREADY_APPROVED',
+    'You have already approved this case. What is missing is the approval of another approver.',
+  );
+}
+
+/** Any other two acts that meet cannot both succeed, even where one could follow the other. */
 function overtaken({ by }: StoredCaseEvent, user: User): ApiError {
   const who = by.id === user.id ? 'You have' : 'Somebody else has';
   return new ApiError(

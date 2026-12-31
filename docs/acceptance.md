@@ -47,14 +47,21 @@ command does not exist. It does not run the tests: `pnpm check` does, and `pnpm 
 | --- | --- |
 | The trader picks a desk and confirms. | a request above 500,000.00 becomes a pending case<br>a rescued trade from request to file |
 | Everything is checked again at that moment. | everything is checked again when the case is created<br>a desk that became impossible is explained |
-| An amount above 500,000.00 needs an approval<br>Any other starts as `APPROVED`. | more than 500,000.00 needs an approval<br>only an amount above 500,000.00 needs an approval<br>a request up to 500,000.00 is approved at once |
-| An approval counts only when the trade could still be done at that moment<br>If they do not allow it, the case stays pending and the approver learns why. | an approval is checked at its own moment<br>an approval that is not possible says why |
+| An amount above 500,000.00 needs an approval, and one above 1,500,000.00 needs two, by two different approvers. | the amount says how many approvals are needed<br>the amount alone decides about the approvals: %s<br>a case above 1,500,000.00 needs two approvals<br>nobody approves a case twice |
+| None of them may have created the case. | nobody decides on a case they created<br>a case waits until its team has enough approvers |
+| A case that needs an approval starts as `PENDING`.<br>Any other starts as `APPROVED`. | more than 500,000.00 needs an approval<br>the amount says how many approvals are needed<br>a request up to 500,000.00 is approved at once |
+| After the first of two approvals the case is still `PENDING`.<br>It becomes `APPROVED` with the last approval that it needs. | a case above 1,500,000.00 needs two approvals<br>only the last approval that is missing changes the status |
+| When a team has too few approvers for a case, the case waits until it has them. | a case waits until its team has enough approvers |
+| Each approval counts only when the trade could still be done at that moment<br>If they do not allow it, the case stays pending and the approver learns why. | an approval is checked at its own moment<br>both approvals are checked at their own moment<br>an approval that is not possible says why |
+| Cases that were already waiting when the second approval was introduced follow the new rule.<br>Cases that were approved before stay approved. | cases of stage 1 follow the new rule only while they wait |
 | A rejection needs a reason. | reasons and references have one to 500 characters<br>a rejection reaches the trader |
+| One rejection is enough to end the case, also after the first approval. | one rejection ends a case that has an approval |
 | An approved case is settled with the reference of the settlement.<br>Then it is `SETTLED`. | a case is approved and settled<br>a case is approved and settled on the screen |
 | A pending or an approved case can be cancelled, with a reason if there is one. | a cancellation may have a reason<br>a case is cancelled with or without a reason |
 | `REJECTED`, `SETTLED` and `CANCELLED` are final. | each state allows only its own actions<br>%s is final for everybody |
 | Nobody can create a case twice by accident, whatever happens to the network or the button. | a request creates one case, however often it is sent<br>${way} before the new case has loaded leads to an empty request<br>a server error does not create a second case<br>an ended session does not create a second case<br>a double click on a desk does not confirm<br>an open question is settled before a new request |
-| Two people who act on one case at the same moment cannot both succeed | only one of two people succeeds<br>an approval and a cancellation that meet do not both succeed<br>approvals and new cases share the limit<br>the limit holds when trades arrive together |
+| Two people who act on one case at the same moment cannot both succeed | only one of two people succeeds<br>an approval and a cancellation that meet do not both succeed<br>an approval and a rejection that meet do not both succeed<br>two approvals and a rejection that meet leave one outcome<br>approvals and new cases share the limit<br>the limit holds when trades arrive together |
+| Only two approvers who approve at the same moment may both count, when the case needs both. | two approvals that meet both count<br>no approval too many counts |
 | Every case shows its whole history: what happened, when, who did it, and what they wrote. | the history is complete<br>a case is approved and settled on the screen |
 
 ## The product: screens and import
@@ -90,7 +97,7 @@ command does not exist. It does not run the tests: `pnpm check` does, and `pnpm 
 | Requests may carry times in any order. | the lock counts one address in every spelling and by time<br>the lock follows the time of the request |
 | A value that is not such a time answers 400. | a value that is not a time is refused |
 | Without `TEST_CLOCK=1` the header is ignored. | without the test clock the header is ignored<br>`pnpm check:clone` |
-| 400 `VALIDATION_ERROR`<br>401 `NOT_SIGNED_IN`<br>401 `WRONG_CREDENTIALS`<br>403 `FORBIDDEN` the role<br>403 `OWN_CASE`<br>404 `NOT_FOUND`<br>409 `INVALID_STATE`<br>422 `CONSENT_EXPIRED` the client's consent is not valid<br>422 `DESK_INELIGIBLE`<br>422 `IMPORT_INVALID`<br>429 `TOO_MANY_ATTEMPTS` | `pnpm check:contract` |
+| 400 `VALIDATION_ERROR`<br>401 `NOT_SIGNED_IN`<br>401 `WRONG_CREDENTIALS`<br>403 `FORBIDDEN` the role<br>403 `OWN_CASE`<br>404 `NOT_FOUND`<br>409 `INVALID_STATE`<br>409 `ALREADY_APPROVED`<br>422 `CONSENT_EXPIRED` the client's consent is not valid<br>422 `DESK_INELIGIBLE`<br>422 `IMPORT_INVALID`<br>429 `TOO_MANY_ATTEMPTS` | `pnpm check:contract` |
 
 ## The API: routes
 
@@ -102,15 +109,16 @@ command does not exist. It does not run the tests: `pnpm check` does, and `pnpm 
 | `GET /api/clients` | `pnpm check:contract`<br>everybody sees the clients they may see |
 | `POST /api/clients/import` | `pnpm check:contract`<br>only an administrator imports |
 | `POST /api/eligibility` | `pnpm check:contract`<br>without consent nothing can be requested |
-| `POST /api/cases` `Request` with `deskId` and `requestId` | `pnpm check:contract`<br>more than 500,000.00 needs an approval |
+| `POST /api/cases` `Request` with `deskId` and `requestId` | `pnpm check:contract`<br>the amount says how many approvals are needed |
 | `GET /api/cases?status=&deskId=&q=&page=&pageSize=` | `pnpm check:contract`<br>filters narrow together |
 | `GET /api/cases/export?status=&deskId=&q=` | `pnpm check:contract`<br>the export has every page of the narrowed list |
 | `GET /api/cases/{id}` | `pnpm check:contract`<br>a colleague reads the case with the current name and the kept fee |
-| `POST /api/cases/{id}/approve`<br>`POST /api/cases/{id}/settle` | `pnpm check:contract`<br>a case is approved and settled |
+| `POST /api/cases/{id}/approve` | `pnpm check:contract`<br>a case above 1,500,000.00 needs two approvals |
+| `POST /api/cases/{id}/settle` | `pnpm check:contract`<br>a case is approved and settled |
 | `POST /api/cases/{id}/reject` | `pnpm check:contract`<br>a rejection keeps its reason |
 | `POST /api/cases/{id}/cancel` | `pnpm check:contract`<br>a trader cancels only their own cases |
 | `requestId` is a UUID that the caller makes once per confirmation. | a request id is a UUID of any version in any letter case<br>a requestId is a new UUID each time, also without randomUUID |
-| When the same person sends it again, nothing is created; the answer is 200 with the case that exists already.<br>It says nothing about the requests of other people. | a repeated request id answers the first case, for its sender only<br>`pnpm check:contract` |
+| When the same person sends it again, nothing is created; the answer is 200 with the case that exists already.<br>It says nothing about the requests of other people. | a repeated request id answers the first case, for its sender only<br>a repeated request shows the approvals so far<br>`pnpm check:contract` |
 | `reason` and `reference` have 1 to 500 characters, not only spaces. | reasons and references have one to 500 characters |
 | `page` starts at 1.<br>`pageSize` is 1 to 100, 20 when it is missing. | takes pages as plain digits within their limits<br>`pnpm check:contract` |
 | A page after the last one is empty. | a page after the last one is empty |
@@ -122,5 +130,5 @@ command does not exist. It does not run the tests: `pnpm check` does, and `pnpm 
 
 | Specification | Proof |
 | --- | --- |
-| // user<br>// client<br>// Request;<br>// Eligibility<br>// Case | `pnpm check:contract` |
+| // user<br>// client<br>// Request;<br>// Eligibility<br>// Case | `pnpm check:contract`<br>the list says who has approved<br>cases of stage 1 follow the new rule only while they wait |
 | The CSV file of the export has the columns<br>`client`, `desk` and `createdBy` are names; `note` is the note of the last event, or empty. | `pnpm check:contract`<br>the export has every page of the narrowed list<br>the last event is the one that happened last |

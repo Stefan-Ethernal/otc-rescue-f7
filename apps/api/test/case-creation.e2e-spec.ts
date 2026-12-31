@@ -90,6 +90,7 @@ describe('creating and reading a case (e2e)', () => {
       deskName: 'Quarry Lane Markets',
       createdAt: at,
       createdBy: by,
+      approvals: [],
       events: [{ type: 'CREATED', at, by, note: null }],
     };
     expect([upTo.status, upTo.body]).toEqual([
@@ -98,6 +99,7 @@ describe('creating and reading a case (e2e)', () => {
         ...common,
         id: 'case-0001',
         status: 'APPROVED',
+        approvalsNeeded: 0,
         side: 'BUY',
         asset: 'BTC',
         amount: '500000.00',
@@ -111,6 +113,7 @@ describe('creating and reading a case (e2e)', () => {
         ...common,
         id: 'case-0002',
         status: 'PENDING',
+        approvalsNeeded: 1,
         side: 'SELL',
         asset: 'USDC',
         amount: '500000.01',
@@ -124,6 +127,22 @@ describe('creating and reading a case (e2e)', () => {
       expect([read.status, read.body]).toEqual([200, body]);
     }
     expect(await storedRows()).toEqual({ cases: 2, events: 2 });
+  });
+
+  it('the amount says how many approvals are needed', async () => {
+    for (const [amount, approvalsNeeded, status] of [
+      ['500000.00', 0, 'APPROVED'],
+      ['500000.01', 1, 'PENDING'],
+      ['1500000.00', 1, 'PENDING'],
+      ['1500000.01', 2, 'PENDING'],
+    ] as const) {
+      expect(await createCase(nora, { amount })).toMatchObject({
+        amount,
+        approvalsNeeded,
+        approvals: [],
+        status,
+      });
+    }
   });
 
   it('an approver creates cases under the same rule', async () => {
@@ -233,6 +252,24 @@ describe('creating and reading a case (e2e)', () => {
     const ofColleague = await create(niels, request);
     expect(ofColleague.status).toBe(201);
     expect(ofColleague.body).toMatchObject({ id: 'case-0002', createdBy: { id: 'user-niels' } });
+  });
+
+  it('a repeated request shows the approvals so far', async () => {
+    const request = caseRequest({ amount: '2000000' });
+    const created = await createCase(nora, request);
+    const nadia = await app.as('user-nadia');
+    const approved = await nadia.post(`/api/cases/${created.id}/approve`);
+
+    const repeated = await create(nora, request);
+
+    expect([repeated.status, repeated.body]).toEqual([200, approved.body]);
+    expect(repeated.body).toMatchObject({
+      id: created.id,
+      status: 'PENDING',
+      approvalsNeeded: 2,
+      approvals: [{ by: { id: 'user-nadia', name: 'Nadia Berg' }, at: created.createdAt }],
+    });
+    expect(await storedRows()).toEqual({ cases: 1, events: 2 });
   });
 
   it('a request that is not valid is refused', async () => {

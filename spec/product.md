@@ -50,15 +50,21 @@ can be requested; the client is still shown, with the reason.
 ## The life of a case
 
 - The trader picks a desk and confirms. Everything is checked again at that moment.
-- An amount above 500,000.00 needs an approval: the case starts as `PENDING`. Any other starts as `APPROVED`.
-- An approval counts only when the trade could still be done at that moment: the consent and the desk are checked again.
+- An amount above 500,000.00 needs an approval, and one above 1,500,000.00 needs two, by two different approvers. None of
+  them may have created the case. A case that needs an approval starts as `PENDING`. Any other starts as `APPROVED`.
+- After the first of two approvals the case is still `PENDING`. It becomes `APPROVED` with the last approval that it needs.
+  When a team has too few approvers for a case, the case waits until it has them.
+- Each approval counts only when the trade could still be done at that moment: the consent and the desk are checked again.
   If they do not allow it, the case stays pending and the approver learns why.
-- A rejection needs a reason.
+- Cases that were already waiting when the second approval was introduced follow the new rule. Cases that were approved
+  before stay approved.
+- A rejection needs a reason. One rejection is enough to end the case, also after the first approval.
 - An approved case is settled with the reference of the settlement. Then it is `SETTLED`.
 - A pending or an approved case can be cancelled, with a reason if there is one.
 - `REJECTED`, `SETTLED` and `CANCELLED` are final.
 - Nobody can create a case twice by accident, whatever happens to the network or the button. Two people
-  who act on one case at the same moment cannot both succeed, and the desk's limit holds then too.
+  who act on one case at the same moment cannot both succeed, and the desk's limit holds then too. Only two approvers who
+  approve at the same moment may both count, when the case needs both.
 - Every case shows its whole history: what happened, when, who did it, and what they wrote.
 
 ## Screens
