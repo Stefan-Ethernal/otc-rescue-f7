@@ -32,11 +32,12 @@ enum Asset {
 
 enum CaseStatus {
   @@type("pg/text@1")
-  PENDING   = "PENDING"
-  APPROVED  = "APPROVED"
-  REJECTED  = "REJECTED"
-  SETTLED   = "SETTLED"
-  CANCELLED = "CANCELLED"
+  PENDING           = "PENDING"
+  APPROVED          = "APPROVED"
+  PARTIALLY_SETTLED = "PARTIALLY_SETTLED"
+  REJECTED          = "REJECTED"
+  SETTLED           = "SETTLED"
+  CANCELLED         = "CANCELLED"
 }
 
 enum CaseEventType {
@@ -136,22 +137,24 @@ model Client {
 }
 
 model Case {
-  seq         Counter    @id @default(autoincrement())
-  id          String     @unique
+  seq           Counter    @id @default(autoincrement())
+  id            String     @unique
   /// Made by the caller once per confirmation.
-  requestId   Uuid
-  status      CaseStatus
-  teamId      String
-  clientId    String
-  deskId      String
-  side        Side
-  asset       Asset
-  currency    String
-  amount      Money
-  feePct      Decimal(as: string, precision: 5, scale: 2)
-  feeAmount   Money
-  createdAt   DateTime
-  createdById String
+  requestId     Uuid
+  status        CaseStatus
+  teamId        String
+  clientId      String
+  deskId        String
+  side          Side
+  asset         Asset
+  currency      String
+  amount        Money
+  /// The sum of the amounts of its events `SETTLED`.
+  settledAmount Money
+  feePct        Decimal(as: string, precision: 5, scale: 2)
+  feeAmount     Money
+  createdAt     DateTime
+  createdById   String
 
   // The indexes and the unique constraint below begin with the columns of three of these references.
   team      Team        @relation(fields: [teamId], references: [id], index: false)
@@ -163,6 +166,8 @@ model Case {
   @@unique([createdById, requestId])
   @@index([deskId, currency, status])
   @@index([teamId, createdAt, seq])
+  @@check(expression: sql`"settledAmount" >= 0 AND "settledAmount" <= amount`, name: "case_settled_within_amount")
+  @@check(expression: sql`(status = 'SETTLED') = ("settledAmount" = amount) AND (status = 'PARTIALLY_SETTLED') = ("settledAmount" > 0 AND "settledAmount" < amount)`, name: "case_settled_by_status")
   @@map("case")
 }
 
@@ -174,10 +179,13 @@ model CaseEvent {
   byId    String
   /// The reason or the reference.
   note    String?
+  /// What a settlement settles; null for every other event.
+  amount  Money?
 
   case Case @relation(fields: [caseSeq], references: [seq], index: false)
   by   User @relation(fields: [byId], references: [id])
 
   @@index([caseSeq, seq])
+  @@check(expression: sql`(type = 'SETTLED') = (amount IS NOT NULL) AND (amount IS NULL OR amount > 0)`, name: "case_event_amount_of_settlement")
   @@map("case_event")
 }

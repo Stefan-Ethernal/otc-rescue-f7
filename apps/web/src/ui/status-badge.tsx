@@ -4,6 +4,7 @@ import { statusWords } from '../lib/words';
 const colours: Record<CaseStatus, string> = {
   PENDING: 'bg-pending-soft text-pending',
   APPROVED: 'bg-approved-soft text-approved',
+  PARTIALLY_SETTLED: 'bg-partly-settled-soft text-partly-settled',
   SETTLED: 'bg-settled-soft text-settled',
   REJECTED: 'bg-rejected-soft text-rejected',
   CANCELLED: 'bg-cancelled-soft text-cancelled',

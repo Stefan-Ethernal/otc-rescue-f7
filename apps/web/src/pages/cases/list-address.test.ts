@@ -21,6 +21,8 @@ describe('the address holds what is narrowed', () => {
 describe('wrong values are dropped', () => {
   it.each([
     ['?status=NONE&page=-4', everything],
+    // Until the API takes it as a filter.
+    ['?status=PARTIALLY_SETTLED', everything],
     ['?status=toString&page=1.5', everything],
     ['?status=&deskId=&q=&page=', everything],
     ['?page=0', everything],

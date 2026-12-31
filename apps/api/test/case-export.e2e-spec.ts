@@ -58,7 +58,15 @@ describe('the export of the cases (e2e)', () => {
     await app.db.transaction(async (tx) => {
       const stored = await store.lock(tx, id, null);
       if (!stored) throw new Error(`There is no ${id}`);
-      await store.append(tx, stored, { status: 'SETTLED', type: 'SETTLED', at, by: NADIA, note });
+      const { amount } = stored;
+      await store.append(tx, stored, {
+        status: 'SETTLED',
+        type: 'SETTLED',
+        at,
+        by: NADIA,
+        note,
+        amount,
+      });
     });
   }
 

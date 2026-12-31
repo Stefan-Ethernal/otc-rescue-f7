@@ -84,6 +84,7 @@ export const eligibilityShape = z.object({
 const status = z.enum([
   'PENDING',
   'APPROVED',
+  'PARTIALLY_SETTLED',
   'REJECTED',
   'SETTLED',
   'CANCELLED',

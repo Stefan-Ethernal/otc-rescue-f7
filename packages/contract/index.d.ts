@@ -93,7 +93,8 @@ export interface Eligibility {
   ineligible: IneligibleDesk[];
 }
 
-export type CaseStatus = 'PENDING' | 'APPROVED' | 'REJECTED' | 'SETTLED' | 'CANCELLED';
+export type CaseStatus =
+  'PENDING' | 'APPROVED' | 'PARTIALLY_SETTLED' | 'REJECTED' | 'SETTLED' | 'CANCELLED';
 export type CaseEventType = 'CREATED' | 'APPROVED' | 'REJECTED' | 'SETTLED' | 'CANCELLED';
 
 export interface Person {

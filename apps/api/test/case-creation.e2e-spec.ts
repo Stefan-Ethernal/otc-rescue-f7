@@ -2,7 +2,7 @@ import type { CreateCaseRequest, IneligibilityReason } from '@otc/contract';
 import { randomUUID } from 'node:crypto';
 import type { Response } from 'supertest';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { type Agent, caseRequest, createCase } from './support/cases.js';
+import { type Agent, caseRequest, createCase, putInStatus } from './support/cases.js';
 import { startTestApp, type TestApp } from './support/test-app.js';
 
 /** The last hours of Bramble & Finch's consent, and a time after it. */
@@ -198,8 +198,7 @@ describe('creating and reading a case (e2e)', () => {
     await createCase(sami, { ...AT_TIDEWATER, clientId: 'client-11', amount: '1000000' });
     await createCase(sami, { ...AT_TIDEWATER, clientId: 'client-11', currency: 'USD' });
     for (const status of ['REJECTED', 'SETTLED', 'CANCELLED'] as const) {
-      const { id } = await createCase(nora, { ...AT_TIDEWATER, amount: '50000' });
-      await app.db.orm.public.Case.where({ id }).updateFirst({ status });
+      await putInStatus(app, await createCase(nora, { ...AT_TIDEWATER, amount: '50000' }), status);
     }
 
     expectIneligible(

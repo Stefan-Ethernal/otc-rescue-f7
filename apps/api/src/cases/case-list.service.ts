@@ -111,12 +111,20 @@ type Named = { readonly name: string };
 /** A row of `withNames`. */
 interface CaseRow extends Omit<
   StoredCase,
-  'events' | 'clientName' | 'deskName' | 'createdBy' | 'amount' | 'feePct' | 'feeAmount'
+  | 'events'
+  | 'clientName'
+  | 'deskName'
+  | 'createdBy'
+  | 'amount'
+  | 'settledAmount'
+  | 'feePct'
+  | 'feeAmount'
 > {
   readonly client: Named | null;
   readonly desk: Named | null;
   readonly createdBy: StoredCase['createdBy'] | null;
   readonly amount: string;
+  readonly settledAmount: string;
   readonly feePct: string;
   readonly feeAmount: string;
 }
@@ -128,6 +136,7 @@ function toSummary(row: CaseRow): CaseSummary {
     deskName: related(row.desk).name,
     createdBy: related(row.createdBy),
     amount: toHundredths(row.amount),
+    settledAmount: toHundredths(row.settledAmount),
     feePct: toHundredths(row.feePct),
     feeAmount: toHundredths(row.feeAmount),
   });

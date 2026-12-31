@@ -1,5 +1,6 @@
 import { Test } from '@nestjs/testing';
 import type { Client } from 'pg';
+import { randomUUID } from 'node:crypto';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -43,11 +44,24 @@ const caseRow = {
   asset: 'BTC',
   currency: 'EUR',
   amount: '600000',
+  settledAmount: '0',
   feePct: '0.4',
   feeAmount: '2400',
   createdAt: NOW,
   createdById: 'user-nora',
 } as const;
+
+const CHECK_VIOLATION = '23514';
+
+function insertCase(client: Client, change: object) {
+  const row = Object.entries({ ...caseRow, ...change });
+  const columns = row.map(([name]) => `"${name}"`).join();
+  const places = row.map((_, index) => `$${index + 1}`).join();
+  return client.query(
+    `INSERT INTO "case" (${columns}) VALUES (${places})`,
+    row.map(([, value]) => value),
+  );
+}
 
 const TABLES = [
   'case',
@@ -258,21 +272,11 @@ describe('database (e2e)', () => {
 
   it('the database refuses values outside the lists', async () => {
     const { url } = await seeded('lists');
-    const CHECK_VIOLATION = '23514';
     const FOREIGN_KEY_VIOLATION = '23503';
 
     await withClient(url, async (client) => {
-      const insertCase = (change: object) => {
-        const row = Object.entries({ ...caseRow, ...change });
-        const columns = row.map(([name]) => `"${name}"`).join();
-        const places = row.map((_, index) => `$${index + 1}`).join();
-        return client.query(
-          `INSERT INTO "case" (${columns}) VALUES (${places})`,
-          row.map(([, value]) => value),
-        );
-      };
       for (const change of [{ status: 'OPEN' }, { side: 'HOLD' }, { asset: 'DOGE' }]) {
-        await expect(insertCase(change)).rejects.toMatchObject({ code: CHECK_VIOLATION });
+        await expect(insertCase(client, change)).rejects.toMatchObject({ code: CHECK_VIOLATION });
       }
       for (const change of [
         { teamId: 'team-east' },
@@ -280,7 +284,9 @@ describe('database (e2e)', () => {
         { deskId: 'desk-none' },
         { createdById: 'user-none' },
       ]) {
-        await expect(insertCase(change)).rejects.toMatchObject({ code: FOREIGN_KEY_VIOLATION });
+        await expect(insertCase(client, change)).rejects.toMatchObject({
+          code: FOREIGN_KEY_VIOLATION,
+        });
       }
       await expect(
         client.query(`UPDATE "user" SET role = 'OWNER' WHERE id = 'user-nora'`),
@@ -288,7 +294,7 @@ describe('database (e2e)', () => {
       await expect(
         client.query(`UPDATE "user" SET email = 'Nora.Lind@otc.example' WHERE id = 'user-nora'`),
       ).rejects.toMatchObject({ code: CHECK_VIOLATION });
-      await insertCase({});
+      await insertCase(client, {});
       const insertEvent = (type: string, caseSeq: number) =>
         client.query(
           `INSERT INTO case_event ("caseSeq", type, at, "byId") VALUES ($1, $2, $3, $4)`,
@@ -301,6 +307,67 @@ describe('database (e2e)', () => {
         code: FOREIGN_KEY_VIOLATION,
       });
       await insertEvent('CREATED', seq);
+    });
+  });
+
+  it('the database refuses sums that cannot be', async () => {
+    const { url } = await seeded('sums');
+    const refusedBy = (constraint: string) => ({
+      code: CHECK_VIOLATION,
+      constraint: expect.stringContaining(constraint) as unknown,
+    });
+    const amount = '600000';
+
+    await withClient(url, async (client) => {
+      for (const [status, settledAmount] of [
+        ['SETTLED', '0'],
+        ['SETTLED', '599999.99'],
+        ['PARTIALLY_SETTLED', '0'],
+        ['PARTIALLY_SETTLED', amount],
+        ['APPROVED', '0.01'],
+        ['APPROVED', amount],
+      ] as const) {
+        await expect(
+          insertCase(client, { status, amount, settledAmount }),
+          `${status} ${settledAmount}`,
+        ).rejects.toMatchObject(refusedBy('case_settled_by_status'));
+      }
+      for (const settledAmount of ['600000.01', '-0.01']) {
+        // Only this constraint refuses them: the status fits such a sum.
+        await expect(
+          insertCase(client, { status: 'APPROVED', amount, settledAmount }),
+          `${settledAmount}`,
+        ).rejects.toMatchObject(refusedBy('case_settled_within_amount'));
+      }
+      for (const [index, [status, settledAmount]] of (
+        [
+          ['PENDING', '0'],
+          ['PARTIALLY_SETTLED', '599999.99'],
+          ['SETTLED', amount],
+        ] as const
+      ).entries()) {
+        const id = `case-000${index + 1}`;
+        await insertCase(client, { id, requestId: randomUUID(), status, amount, settledAmount });
+      }
+
+      const { rows } = await client.query<{ seq: string }>('SELECT min(seq) AS seq FROM "case"');
+      const insertEvent = (type: string, sum: string | null) =>
+        client.query(
+          `INSERT INTO case_event ("caseSeq", type, at, "byId", amount) VALUES ($1, $2, $3, $4, $5)`,
+          [rows[0]!.seq, type, NOW, 'user-nora', sum],
+        );
+      for (const [type, sum] of [
+        ['SETTLED', null],
+        ['SETTLED', '0'],
+        ['SETTLED', '-1'],
+        ['APPROVED', '1'],
+      ] as const) {
+        await expect(insertEvent(type, sum), `${type} ${sum}`).rejects.toMatchObject(
+          refusedBy('case_event_amount_of_settlement'),
+        );
+      }
+      await insertEvent('SETTLED', '0.01');
+      await insertEvent('APPROVED', null);
     });
   });
 

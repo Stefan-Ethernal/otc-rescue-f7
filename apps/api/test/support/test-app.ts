@@ -12,7 +12,7 @@ import { parseSeed, SEED_FILE } from '../../src/db/seed-file.js';
 import { seedDatabase } from '../../src/db/seed.js';
 import { VERIFY_PASSWORD } from '../../src/session/session.service.js';
 import { ProbeController } from './probe.controller.js';
-import { createTestDatabase } from './test-database.js';
+import { createTestDatabase, type TestDatabase } from './test-database.js';
 
 /** A Wednesday on which every desk is open. */
 export const TEST_TIME = '2027-03-10T09:00:00Z';
@@ -24,6 +24,8 @@ export interface TestAppOptions {
   readonly verifyPassword?: typeof verifyPassword;
   /** The directory of the web build. */
   readonly webRoot?: string;
+  /** Used as it is, never seeded, and dropped by whoever made it. By default the seed on a new one. */
+  readonly database?: TestDatabase;
 }
 
 export interface TestApp {
@@ -47,13 +49,12 @@ export function credentialsOf(userId: string): { email: string; password: string
 
 let started = 0;
 
-/** The application over HTTP, on a seeded database of its own. */
+/** The application over HTTP, on a seeded database of its own unless it is given one. */
 export async function startTestApp(options: TestAppOptions = {}): Promise<TestApp> {
   started += 1;
-  const database = await createTestDatabase(
-    'api',
-    `app_${process.env['VITEST_WORKER_ID']}_${started}`,
-  );
+  const database =
+    options.database ??
+    (await createTestDatabase('api', `app_${process.env['VITEST_WORKER_ID']}_${started}`));
   const config = {
     ...readConfig(process.env),
     databaseUrl: database.url,
@@ -61,7 +62,7 @@ export async function startTestApp(options: TestAppOptions = {}): Promise<TestAp
     cookieSecure: options.cookieSecure ?? false,
   };
   const db = createDb(database.url, config.dbPoolMax);
-  await seedDatabase(db);
+  if (!options.database) await seedDatabase(db);
 
   const builder = Test.createTestingModule({
     imports: [AppModule],
@@ -95,7 +96,7 @@ export async function startTestApp(options: TestAppOptions = {}): Promise<TestAp
     reset: () => seedDatabase(db),
     async close() {
       await app.close();
-      await database.drop();
+      if (!options.database) await database.drop();
     },
   };
 }

@@ -11,6 +11,7 @@ export function allowedActions(user: User, c: Case): CaseAction[] {
       return [...(mayDecide(user, c) ? DECISIONS : []), ...cancelling(user, c)];
     case 'APPROVED':
       return ['settle', ...cancelling(user, c)];
+    case 'PARTIALLY_SETTLED':
     case 'REJECTED':
     case 'SETTLED':
     case 'CANCELLED':

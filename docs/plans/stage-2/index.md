@@ -127,7 +127,7 @@ Binding names. `api/` means `apps/api/`, `web/` `apps/web/`.
 | Columns | `case."settledAmount"` numeric(14,2), required; `case_event.amount` numeric(14,2), set only for `SETTLED` | 01 | 02, 03 |
 | `StoredCase`, `StoredCaseEvent` | `api/src/cases/case-store.ts`: get `readonly settledAmount: bigint` and `readonly amount: bigint \| null` | 01 | 02, 03 |
 | `CaseChange` | `api/src/cases/case-store.ts`: gets `readonly amount: bigint \| null`; `append` adds it to `settledAmount` | 01 | 03 |
-| Data of stage 1 | `api/test/fixtures/stage-1.sql`; `restoreStage1(url: string): Promise<void>` in `api/test/support/stage-1.ts`; `createEmptyDatabase(suite, name)` in `api/test/support/test-database.ts` | 01 | 02, 03, 06 |
+| Data of stage 1 | `api/test/fixtures/stage-1.sql`; `restoreStage1(url: string): Promise<void>` in `api/test/support/stage-1.ts`; `createEmptyDatabase(suite, name)` in `api/test/support/test-database.ts`; `startTestApp({ database })` in `api/test/support/test-app.ts` uses that database as it is, without the seed | 01 | 02, 03, 06 |
 | `approvalsNeeded(amount: bigint): 0 \| 1 \| 2` | `api/src/domain/desk-rules.ts`, replaces `needsApproval` | 02 | 03 |
 | `Approval`, `Case.approvalsNeeded`, `Case.approvals` | `packages/contract`: `interface Approval { by: Person; at: string }` | 02 | 03–05 |
 | `ALREADY_APPROVED` | `ErrorCode` of `packages/contract` | 02 | 05 |

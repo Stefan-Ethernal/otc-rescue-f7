@@ -32,6 +32,32 @@ Before real use:
 - Set `COOKIE_SECURE=1` and serve the application over HTTPS. A reverse proxy has to pass on the original `Host`.
 - Start with a database that never ran with `TEST_CLOCK=1`, and never set that variable.
 
+## Update an installation
+
+A new version may need changes to the database. `pnpm db:migrate` makes them and keeps everything that people
+entered; on a database that is up to date it changes nothing.
+
+1. Stop the server.
+2. Back the database up: `pg_dump --format=custom --file=otc_rescue.dump "$DATABASE_URL"`, with a `pg_dump` of
+   version 18 or newer.
+3. Get the new version of this repository, then run:
+
+   ```bash
+   pnpm install
+   pnpm db:migrate
+   pnpm start
+   ```
+
+4. Ask everybody to reload the pages that they had open.
+
+Stop the server before you migrate, not after. On the new database a server of the first version can no longer create
+or settle a case, but it would still approve a case above 1,500,000.00 with a single approval, and nobody could tell
+that case from an older one afterwards.
+
+All pending migrations run in one transaction. When `pnpm db:migrate` fails, it says why, exits with an error and has
+changed nothing: the old version still runs on that database. Remove the cause and run it again. Once it has
+succeeded, there is no way back except the backup.
+
 ## Develop
 
 ```bash

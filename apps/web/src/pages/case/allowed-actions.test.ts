@@ -32,6 +32,14 @@ const own = 'Me';
 const other = 'Nora';
 
 describe('only possible actions are offered', () => {
+  it('nobody can act on a partly settled case yet', () => {
+    for (const role of ['TRADER', 'APPROVER', 'ADMIN'] as const) {
+      const c = caseOf(own, 'PARTIALLY_SETTLED');
+      expect(allowedActions(person(own, role), c)).toEqual([]);
+      expect(whyNot(person(own, role), c)).toBeNull();
+    }
+  });
+
   it.each<[Role, string, CaseStatus, CaseAction[], RegExp]>([
     ['TRADER', own, 'PENDING', ['cancel'], /^An approver of team North/],
     ['TRADER', other, 'PENDING', [], /approver of team North.*Only Nora.*can cancel/],

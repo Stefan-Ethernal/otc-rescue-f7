@@ -21,6 +21,8 @@ export interface StoredCaseEvent {
   readonly at: Date;
   readonly by: Readonly<Person>;
   readonly note: string | null;
+  /** What a settlement settles; `null` for every other event. */
+  readonly amount: bigint | null;
 }
 
 /** A case with the names of today; money and percentages in hundredths. */
@@ -35,6 +37,8 @@ export interface StoredCase {
   readonly asset: Asset;
   readonly currency: string;
   readonly amount: bigint;
+  /** The sum of its settlements. */
+  readonly settledAmount: bigint;
   readonly deskId: string;
   readonly deskName: string;
   readonly feePct: bigint;
@@ -52,6 +56,8 @@ export interface CaseChange {
   readonly at: Date;
   readonly by: Readonly<Person>;
   readonly note: string | null;
+  /** What it settles; `null` when it is no settlement. */
+  readonly amount: bigint | null;
 }
 
 /** The team whose cases the person may see: `null`, every team, only for an administrator. */
@@ -80,16 +86,24 @@ export class CaseStore {
       .first();
     if (!row) return null;
 
-    const { client, desk, createdBy, amount, feePct, feeAmount, events, ...rest } = row;
+    const { client, desk, createdBy, amount, settledAmount, feePct, feeAmount, events, ...rest } =
+      row;
     return {
       ...rest,
       clientName: related(client).name,
       deskName: related(desk).name,
       createdBy: related(createdBy),
       amount: toHundredths(amount),
+      settledAmount: toHundredths(settledAmount),
       feePct: toHundredths(feePct),
       feeAmount: toHundredths(feeAmount),
-      events: events.map(({ type, at, by, note }) => ({ type, at, by: related(by), note })),
+      events: events.map((event) => ({
+        type: event.type,
+        at: event.at,
+        by: related(event.by),
+        note: event.note,
+        amount: event.amount === null ? null : toHundredths(event.amount),
+      })),
     };
   }
 
@@ -117,10 +131,26 @@ export class CaseStore {
 
   /** Changes a case that the transaction has locked. */
   async append(tx: Tx, stored: StoredCase, change: CaseChange): Promise<StoredCase> {
-    const { status, type, at, by, note } = change;
-    await tx.orm.public.Case.where({ seq: stored.seq }).updateFirst({ status });
-    await tx.orm.public.CaseEvent.create({ caseSeq: stored.seq, type, at, byId: by.id, note });
-    return { ...stored, status, events: [...stored.events, { type, at, by, note }] };
+    const { status, type, at, by, note, amount } = change;
+    const settledAmount = stored.settledAmount + (amount ?? 0n);
+    await tx.orm.public.Case.where({ seq: stored.seq }).updateFirst({
+      status,
+      settledAmount: formatHundredths(settledAmount),
+    });
+    await tx.orm.public.CaseEvent.create({
+      caseSeq: stored.seq,
+      type,
+      at,
+      byId: by.id,
+      note,
+      amount: amount === null ? null : formatHundredths(amount),
+    });
+    return {
+      ...stored,
+      status,
+      settledAmount,
+      events: [...stored.events, { type, at, by, note, amount }],
+    };
   }
 }
 

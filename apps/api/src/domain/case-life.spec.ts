@@ -2,7 +2,14 @@ import type { CaseStatus } from '@otc/contract';
 import { describe, expect, it } from 'vitest';
 import { type CaseAction, nextStatus } from './case-life.js';
 
-const STATUSES = ['PENDING', 'APPROVED', 'REJECTED', 'SETTLED', 'CANCELLED'] as const;
+const STATUSES = [
+  'PENDING',
+  'APPROVED',
+  'PARTIALLY_SETTLED',
+  'REJECTED',
+  'SETTLED',
+  'CANCELLED',
+] as const;
 const ACTIONS = ['approve', 'reject', 'settle', 'cancel'] as const;
 
 describe('nextStatus', () => {

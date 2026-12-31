@@ -24,6 +24,8 @@
   --color-pending-soft: var(--pending-soft);
   --color-approved: var(--approved);
   --color-approved-soft: var(--approved-soft);
+  --color-partly-settled: var(--partly-settled);
+  --color-partly-settled-soft: var(--partly-settled-soft);
   --color-settled: var(--settled);
   --color-settled-soft: var(--settled-soft);
   --color-rejected: var(--rejected);
@@ -61,6 +63,8 @@
   --pending-soft: #fbecd0;
   --approved: #1c4f8c;
   --approved-soft: #dfeafa;
+  --partly-settled: #0b5a63;
+  --partly-settled-soft: #d8eef1;
   --settled: #1c6135;
   --settled-soft: #dcf0e1;
   --rejected: #98261c;
@@ -91,6 +95,8 @@
     --pending-soft: #3b2b0d;
     --approved: #a4c8f7;
     --approved-soft: #1a2f4b;
+    --partly-settled: #8ed3dc;
+    --partly-settled-soft: #12363c;
     --settled: #94d8a8;
     --settled-soft: #163722;
     --rejected: #f5aca4;
