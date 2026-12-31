@@ -103,7 +103,22 @@ pnpm db:migrate                      # applies it; pnpm start does that too
 ```
 
 Read the SQL, then commit everything the first command wrote under `apps/api/src/prisma` and
-`apps/api/migrations`. A plan that would lose data is refused until `--rename` or `--delete` says what is
+`apps/api/migrations`.
+
+A new required column needs a value in the rows that exist. Without more, the plan fills in an empty one, such as `''` or
+0, and only warns. Name the column to choose the value yourself:
+
+```bash
+pnpm db:plan --name add_desk_phone --backfill Desk.phone
+```
+
+This prints no SQL. The new `migration.ts` under `apps/api/migrations/app/` has two placeholders instead: `check` finds rows
+without a value, and `run` fills them. Complete the placeholders, then run `migration.ts`, from `apps/api`:
+`node migrations/app/<directory>/migration.ts`. It writes the SQL to `ops.json` beside it. The migration
+`20261231T0656_settle_in_parts` is an example. When you have already planned without `--backfill`, first restore
+`apps/api/migrations` and delete the new directories there; otherwise the second plan is refused.
+
+A plan that would lose data is refused until `--rename` or `--delete` says what is
 meant. A migration cannot be undone: correct it with another one. A new table also has to be named in
 `apps/api/src/db/seed.ts`, which empties the tables; a test fails until it is.
 

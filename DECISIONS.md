@@ -1,7 +1,7 @@
 # Decisions
 
 What `spec/product.md` and `spec/api.md` leave open, and how this project settled it. Each entry has
-the decision, its reason and the option that was turned down. D1 to D29 are about behaviour, T1 to T8
+the decision, its reason and the option that was turned down. D1 to D30 are about behaviour, T1 to T8
 about technology.
 
 ## D1: The test clock takes only real moments
@@ -75,7 +75,7 @@ case is taken. Creation takes its locks, looks the request up once more and only
 
 ## D7: The limit at approval does not count the case twice
 
-The amount of the case under approval is added to the other open cases of the desk and currency.
+The amount of the case under approval is added to what is left of the other open cases of the desk and currency (D27).
 
 - **Why:** a pending case is already an open one; counted twice, it could block its own approval.
 - **Turned down:** skipping the limit at approval. The specification checks the desk again.
@@ -171,8 +171,8 @@ data and gets 500, never every case.
 
 ## D17: A lost answer is a question, not a failure
 
-When the network or a proxy fails, the page says that the case may exist and lets the person send the same
-request again, which cannot create a second case. The entry and the open question survive a reload,
+When the network or a proxy fails while a case is created, the page says that the case may exist and lets the
+person send the same request again, which cannot create a second case. A settlement is different (D28). The entry and the open question survive a reload,
 because they are kept in the storage of the tab. Only a parsed success or a refusal in the API's own form
 settles the question.
 
@@ -219,6 +219,10 @@ shows it too. A case above 1,500,000.00 that was approved with one approval befo
 settled, and nothing is asked for again. An approval is missing only while a case is `PENDING`. An approval also stays when
 the person who gave it changes the role or the team later.
 
+The page says of an older case that is approved or settled with one approval that one was enough then, and it never says
+that one is missing there. Of a cancelled case with one approval it says neither, because the API does not tell whether the
+case was still waiting for a second one.
+
 - **Why:** the brief says that older cases show the number too, that waiting ones follow the new rule and that approved
   ones stay approved. Who may approve is judged by the role and the team at the start of the request, as for every
   action.
@@ -255,10 +259,15 @@ them. The database refuses a sum below zero or above the amount of the case, a s
 settlement without an amount and any other event with one. A case that was settled before there were parts has one
 settlement: its whole amount, with the reference, the time and the person of its event.
 
+No index of the database backs the rule that the two approvers are different people. The only guard is the check in the
+transaction that holds the lock on the case.
+
 - **Why:** the history already says who did what and when, for approvals and for settlements. The sum in the case is
   what the desk's limit and the list need, and a constraint can only compare values of one row.
 - **Turned down:** tables of their own for approvals and settlements. They would say the same as the events, and
-  the two could disagree.
+  the two could disagree. Also turned down: a partial unique index on the approvals. The security review found no way around
+  the lock, and the index would be one more migration. Whoever writes approvals by another way than
+  `case-actions.service.ts` needs it.
 
 ## D26: The amount of a settlement
 
@@ -268,7 +277,8 @@ before the sum, so more than is left of a case that cannot be settled is 409 `IN
 settlement that meets another one (D23), even where both would fit. `SETTLEMENT_TOO_LARGE` has no `details`; its message
 says how much is left. The same reference may be used twice, and two equal settlements one after the other are two.
 The number of settlements of a case has no limit. That is an accepted risk: only signed-in people of the team can add
-one, each one is logged, and the brief names no limit.
+one, each one is logged, and the brief names no limit. When a reference is already recorded in the case, the page says so
+beside the field, with the amount and the person, and still lets the settlement through.
 
 - **Why:** `spec/api.md` has one form of money and puts 409 before 422. Parts of a trade can be equal, and one payment
   can cover several of them.
@@ -286,18 +296,22 @@ creation and at approval. Settling does not lock the desk.
 
 ## D28: A settlement without an answer is looked up, never repeated
 
-The page always sends the amount that it shows, never "all that is left". Right before a settlement it loads the case.
+The settle dialog starts with all that is left as its amount, and its button names the amount that it will settle. The page
+always sends that amount, never "all that is left". Right before a settlement it loads the case.
 When something has happened that the dialog did not show yet, or the case cannot be loaded, it sends nothing, says
 why, keeps what was typed and asks again. When the answer is lost, the dialog closes and the page loads the case. Until
 that succeeds, it offers no action. Then it says whether the settlement is there: one by the same person with the
 same amount and reference, added after the case was loaded for this sending. If it is not there, the page says
-that it may still arrive, and a new settlement starts from the case as loaded. The other actions can still be sent again
+that it may still arrive, and a new settlement starts from the case as loaded. When the answer was unclear, the page leaves
+out the words of the failure, because they end with "try again". A refusal (409 or 422) is a clear answer: the dialog stays
+open with its message, the amount and the reference. The other actions can still be sent again
 from the dialog, because they count only once.
 
 - **Why:** two equal parts are legitimate and the contract gives a settlement no id (D26), so the API would count a
   repeated one twice. An outdated "all that is left" would settle a sum that nobody saw.
 - **Turned down:** sending it again, as after a lost answer to a new case (D17). Also turned down: refusing an equal part on
-  the page, which would stop a legitimate one.
+  the page, which would stop a legitimate one; and an empty amount at the start, because a settlement without an amount
+  settles all that is left, and the button already says how much that is.
 - **What stays open:** a settlement of somebody else between the look and the sending is not shown beforehand. The API still refuses
   more than what is left. An equal part of the same person from another window in that moment would be taken
   for this one.
@@ -312,6 +326,20 @@ transaction, so a failed one changes nothing and can be repeated. `pnpm start` s
   before the update.
 - **Turned down:** updating while the old server runs, with columns that it can leave out. The two teams can do without
   the application for the seconds that this takes, and the database would have to accept wrong sums meanwhile.
+
+## D30: The page says that a case waits, not who is missing
+
+Where an approval is missing, the page says how many, and that the case waits when the team has too few approvers. It does
+not name the people who may still approve, and it does not say that a team has too few of them. It says that no message is
+sent, so whoever is in a hurry tells the approvers. The list shows the approvals of pending, approved, partly settled and
+settled cases, and none for rejected and cancelled ones; the page of the case shows them always.
+
+- **Why:** no route gives the people of a team, and the brief lists the fields that a case gets. "Approved by" beside
+  "Rejected" in a list would read as a contradiction.
+- **Turned down:** a further field with the approvers of the team, or a message to them. The first changes a contract that is
+  given, the second needs a way to send messages that this application does not have.
+- **What stays open:** in a team with two approvers, a case above 1,500,000.00 that one of them created waits until a third
+  one joins or somebody ends it. Nothing points this team out.
 
 ## T1: Prisma 8, although it is new
 
