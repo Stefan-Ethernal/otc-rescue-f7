@@ -224,6 +224,48 @@ it('a partly settled case says who settles the rest', async () => {
   ).toBeVisible();
 });
 
+describe('settling says what it settles', () => {
+  it('all that is left of a partly settled case, and how much that is', async () => {
+    await open(nora, {
+      ...caseOf(nora, event('APPROVED', nadia)),
+      status: 'PARTIALLY_SETTLED',
+      settledAmount: '150000.50',
+    });
+    expect(
+      main().getByText('Settles all that is left. You need its reference. This is final.'),
+    ).toBeVisible();
+    await userEvent.click(button('Settle'));
+    expect(
+      inDialog().getByText(
+        'You record that all that is left, 449,999.50 EUR, is settled. This is final: afterwards nobody can change or cancel the case.',
+      ),
+    ).toBeVisible();
+  });
+
+  it('the trade of an approved case', async () => {
+    await open(nora, caseOf(nora, event('APPROVED', nadia)));
+    expect(
+      main().getByText(
+        'The trade is done, and you have the reference of its settlement. This is final.',
+      ),
+    ).toBeVisible();
+    await userEvent.click(button('Settle'));
+    expect(
+      inDialog().getByText(
+        'You record that the trade with Quarry Lane Markets is settled. This is final: afterwards nobody can change or cancel the case.',
+      ),
+    ).toBeVisible();
+  });
+});
+
+it('an approver learns until when an approved case can be cancelled', async () => {
+  await open(nadia, caseOf(nora));
+  await userEvent.click(button('Approve'));
+  expect(dialog()).toHaveTextContent(
+    'You cannot take an approval back, but the case can be cancelled until its first settlement, even if that covers only a part of the amount.',
+  );
+});
+
 it('an administrator only looks', async () => {
   await open(adam, caseOf(nora));
   expect(main().queryByRole('button')).not.toBeInTheDocument();
@@ -508,7 +550,7 @@ describe('a refusal names the next step', () => {
     [
       'DESK_INELIGIBLE',
       ['PAST_CUTOFF', 'OPEN_LIMIT_REACHED'],
-      'after the desk opens again and once another open case there is settled, cancelled or rejected.',
+      'after the desk opens again and once enough of another open case there is settled, or one is cancelled or rejected.',
     ],
     ['CONSENT_EXPIRED', undefined, 'once the consent is renewed.'],
   ])('%s', async (code, reasons, step) => {

@@ -2,7 +2,8 @@ import type { IneligibilityReason } from '@otc/contract';
 import { expect, it } from 'vitest';
 import { remedyWords } from './words';
 
-const WAITING = 'waiting until open cases at the desk are settled';
+const WAITING =
+  'waiting until enough of the open cases at the desk is settled, cancelled or rejected';
 
 it.each<[IneligibilityReason[], string | null]>([
   [['OPEN_LIMIT_REACHED'], `a smaller amount, or ${WAITING}`],

@@ -25,13 +25,16 @@ export function allowedActions(user: User, c: Case): CaseAction[] {
   }
 }
 
-/** Who has to act where this person cannot; `null` where they can do it all, or nobody can. */
+/**
+ * Who has to act where this person cannot, or why nobody can cancel any more; `null` where they can do
+ * it all, or the case is final.
+ */
 export function whyNot(user: User, c: Case): string | null {
   const team = `team ${teamName(c.teamId)}`;
   if (c.status === 'PARTIALLY_SETTLED') {
     return user.role === 'ADMIN'
       ? `As an administrator you can only look. A trader or an approver of ${team} settles the rest.`
-      : null;
+      : 'A part is settled, so nobody can cancel this case any more. It can only be settled further.';
   }
   const isOpen = c.status === 'PENDING' || c.status === 'APPROVED';
   if (!isOpen) return null;

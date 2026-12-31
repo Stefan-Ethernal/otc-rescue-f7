@@ -34,6 +34,8 @@ function caseOf(creator: string, status: CaseStatus): Case {
 
 const own = 'Me';
 const other = 'Nora';
+const NO_CANCELLING =
+  /^A part is settled, so nobody can cancel this case any more\. It can only be settled further\.$/;
 
 describe('only possible actions are offered', () => {
   it.each<[Role, string, CaseStatus, CaseAction[], RegExp]>([
@@ -45,10 +47,10 @@ describe('only possible actions are offered', () => {
     ['APPROVER', other, 'PENDING', ['approve', 'reject', 'cancel'], /^nobody else$/],
     ['APPROVER', own, 'APPROVED', ['settle', 'cancel'], /^nobody else$/],
     ['APPROVER', other, 'APPROVED', ['settle', 'cancel'], /^nobody else$/],
-    ['TRADER', own, 'PARTIALLY_SETTLED', ['settle'], /^nobody else$/],
-    ['TRADER', other, 'PARTIALLY_SETTLED', ['settle'], /^nobody else$/],
-    ['APPROVER', own, 'PARTIALLY_SETTLED', ['settle'], /^nobody else$/],
-    ['APPROVER', other, 'PARTIALLY_SETTLED', ['settle'], /^nobody else$/],
+    ['TRADER', own, 'PARTIALLY_SETTLED', ['settle'], NO_CANCELLING],
+    ['TRADER', other, 'PARTIALLY_SETTLED', ['settle'], NO_CANCELLING],
+    ['APPROVER', own, 'PARTIALLY_SETTLED', ['settle'], NO_CANCELLING],
+    ['APPROVER', other, 'PARTIALLY_SETTLED', ['settle'], NO_CANCELLING],
     [
       'ADMIN',
       other,

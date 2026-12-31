@@ -20,7 +20,8 @@ export const assetWords: Record<Asset, string> = {
   USDC: 'USD Coin (USDC)',
 };
 
-const WAITING = 'waiting until open cases at the desk are settled';
+const WAITING =
+  'waiting until enough of the open cases at the desk is settled, cancelled or rejected';
 
 const list = new Intl.ListFormat('en-GB', { type: 'conjunction' });
 
