@@ -22,6 +22,7 @@ and a case follows it until it is settled. `spec/product.md` says what it does a
 - `apps/web/`: the React application
 - `packages/contract/`: the types of the API's JSON, without runtime code
 - `e2e/`: Playwright tests; `support/app.ts` starts one server per worker
+- `ANSWERS.md`: the answers to the reports of users, in their words
 - `DECISIONS.md`: what the specification leaves open, and how it was settled
 - `.github/`: GitHub workflows, the ruleset and the PR template
 - `docs/`: `docs/architecture.md`, `docs/acceptance.md` (the proof for each sentence of `spec/`); the briefs `docs/brief.md`

@@ -4,7 +4,7 @@ OTC Rescue saves trades that failed elsewhere: a trader finds another desk that 
 case follows it until it is settled. The product is described in `spec/product.md`, the contract of its
 API in `spec/api.md` and the first data in `spec/seed.json`. `DECISIONS.md` says what those leave open and
 how it was settled. `docs/architecture.md` explains the parts, and `REPORT.md` what was verified and what is
-missing.
+missing. `ANSWERS.md` answers the reports that users sent in.
 
 ## Run it
 

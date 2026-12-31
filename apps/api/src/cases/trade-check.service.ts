@@ -51,7 +51,9 @@ const REASON_WORDS: Readonly<Record<IneligibilityReason, string>> = {
   JURISDICTION_OUTSIDE_PERIMETER: 'it does not take clients from this jurisdiction',
   NO_AGREEMENT: 'we have no agreement with it',
   PAST_CUTOFF: 'it is closed at this time',
-  OPEN_LIMIT_REACHED: 'our open cases with it would exceed its limit',
+  // A rule, also true when the other team has nothing there: nobody may learn whether it has (D33).
+  OPEN_LIMIT_REACHED:
+    'the open cases of both teams in this currency would exceed its limit, and you see only those of your own team',
 };
 
 const hundredths = z.string().transform(toHundredths);

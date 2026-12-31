@@ -118,7 +118,7 @@ function Answer({ data: { eligible, ineligible }, trade, client, desks, onChoose
   return (
     <>
       {eligible.length === 0 ? (
-        <NoDesk ineligible={ineligible} client={client} />
+        <NoDesk {...{ ineligible, desks, trade, client }} />
       ) : (
         <ul className="grid gap-3">
           {eligible.map((desk, index) => (
@@ -201,10 +201,20 @@ export function Reasons({ deskId, reasons, desks, currency, client }: ReasonsPro
   );
 }
 
-function NoDesk({ ineligible, client }: { ineligible: readonly IneligibleDesk[]; client: Client }) {
-  const helps = ineligible.flatMap((desk) => {
-    const remedy = remedyWords(desk);
-    return remedy === null ? [] : [{ ...desk, remedy }];
+interface NoDeskProps {
+  ineligible: readonly IneligibleDesk[];
+  desks: readonly Desk[];
+  trade: TradeRequest;
+  client: Client;
+}
+
+function NoDesk({ ineligible, desks, trade, client }: NoDeskProps) {
+  const helps = ineligible.flatMap(({ deskId, deskName, reasons }) => {
+    const desk = desks.find(({ id }) => id === deskId);
+    const remedy = desk
+      ? remedyWords(reasons, desk, trade)
+      : 'reload the page to see what would help';
+    return remedy === null ? [] : [{ deskId, deskName, remedy }];
   });
   return (
     <EmptyState title="No desk can take this trade now">

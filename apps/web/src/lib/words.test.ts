@@ -30,6 +30,15 @@ it('a closed desk is explained at the weekend too', () => {
   expect(words).not.toMatch(/today|tomorrow/i);
 });
 
+it('a full desk says that both teams count', () => {
+  // A rule, also true when the other team has nothing there: nobody learns whether it has.
+  expect(reasonWords('OPEN_LIMIT_REACHED', tidewater, { ...trade, currency: 'GBP' })).toBe(
+    'With this trade, the open cases in GBP of both teams at the desk would exceed its limit of ' +
+      '3,000,000.00 GBP. The desk counts both teams together. You see only the cases of your own ' +
+      'team: cases of the other team would not be in your list.',
+  );
+});
+
 it('the team names are those of the seed', () => {
   for (const { id, name } of seed.teams) expect(teamName(id)).toBe(name);
   expect(teamName('team-east')).toBe('team-east');

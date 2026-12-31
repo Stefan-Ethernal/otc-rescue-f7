@@ -52,7 +52,11 @@ export function reasonWords(
     case 'PAST_CUTOFF':
       return `The desk is closed now. It takes trades Monday to Friday before ${desk.cutoff}, ${zoneWords(desk.timezone)}.`;
     case 'OPEN_LIMIT_REACHED':
-      return `With this trade, our open cases at the desk would exceed its limit of ${formatMoney(desk.openLimit, trade.currency)}.`;
+      // A rule, also true when the other team has nothing there: nobody may learn whether it has.
+      return (
+        `With this trade, the open cases in ${trade.currency} of both teams at the desk would exceed its limit of ${formatMoney(desk.openLimit, trade.currency)}. ` +
+        'The desk counts both teams together. You see only the cases of your own team: cases of the other team would not be in your list.'
+      );
   }
 }
 

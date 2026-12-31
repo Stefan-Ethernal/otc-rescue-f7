@@ -1,19 +1,47 @@
-import type { IneligibilityReason } from '@otc/contract';
+import type { Desk, IneligibilityReason } from '@otc/contract';
 import { expect, it } from 'vitest';
 import { approvalWords, remedyWords } from './words';
 
+const desk: Desk = {
+  id: 'desk-quarry',
+  name: 'Quarry Lane Markets',
+  min: '50000.00',
+  max: '1000000.00',
+  currencies: ['GBP', 'EUR', 'USD'],
+  perimeter: ['GB'],
+  feeTiers: [{ upTo: '1000000.00', feePct: '0.60' }],
+  hasAgreement: true,
+  timezone: 'Europe/London',
+  cutoff: '16:30',
+  openLimit: '3000000.00',
+};
+const SMALLER = 'a smaller amount, but at least 50,000.00 GBP';
 const WAITING =
-  'waiting until enough of the open cases at the desk is settled, cancelled or rejected';
+  'waiting until enough of the open cases in GBP at the desk is settled, cancelled or rejected, and then searching again';
 
 it.each<[IneligibilityReason[], string | null]>([
-  [['OPEN_LIMIT_REACHED'], `a smaller amount, or ${WAITING}`],
+  [
+    ['OPEN_LIMIT_REACHED'],
+    `${SMALLER}; another currency (EUR or USD), which the desk counts separately; or ${WAITING}`,
+  ],
+  [
+    ['PAST_CUTOFF', 'OPEN_LIMIT_REACHED'],
+    `searching again while the desk is open, and also one of these: ${SMALLER}; another currency (EUR or USD), which the desk counts separately; or ${WAITING}`,
+  ],
+  [['CURRENCY_NOT_SUPPORTED', 'OPEN_LIMIT_REACHED'], 'another currency'],
   [['AMOUNT_ABOVE_MAX', 'OPEN_LIMIT_REACHED'], 'a smaller amount'],
   [['AMOUNT_BELOW_MIN', 'OPEN_LIMIT_REACHED'], `a larger amount and ${WAITING}`],
   [['AMOUNT_BELOW_MIN', 'NO_AGREEMENT'], null],
 ])('what would help never contradicts or repeats itself: %j', (reasons, words) => {
-  expect(remedyWords({ deskId: 'desk-quarry', deskName: 'Quarry Lane Markets', reasons })).toBe(
-    words,
-  );
+  expect(remedyWords(reasons, desk, { amount: '400000.00', currency: 'GBP' })).toBe(words);
+});
+
+it.each([
+  ['400000.00', `${SMALLER}; or ${WAITING}`],
+  ['50000.00', WAITING],
+])('a full desk offers no way that it does not have: %s in its only currency', (amount, words) => {
+  const oneCurrency = { ...desk, currencies: ['GBP'] };
+  expect(remedyWords(['OPEN_LIMIT_REACHED'], oneCurrency, { amount, currency: 'GBP' })).toBe(words);
 });
 
 it('the page says how many approvals an amount needs', () => {

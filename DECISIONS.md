@@ -386,6 +386,20 @@ What was found before is still found, because the older comparison stays beside 
 - **Turned down:** the extension `unaccent`, which an installation may not have. A second, folded name in the table, which
   could disagree with the first. `ü` as `ue`, which is right in German only and would need a second comparison.
 
+## D33: The open limit stays as it is, and the refusal says who counts
+
+A trader counted one open case of 400,000 GBP at a desk with a limit of 3,000,000 and was refused. The code is right: the desk
+counts the open cases of both teams together (`spec/product.md`, reason 7), and each team sees only its own. Nothing is
+loosened. The refusal, in the API and on the page, now says that both teams count, in which currency, and that one sees only
+the cases of the own team. It is worded as a rule that is also true when the other team has nothing at that desk, and it never says
+how much the other team has. One thing stays open, as before: whoever tries amounts can find what is left of a limit, and
+from it what the other team has there.
+
+- **Why:** the old words, "our open cases", made a correct refusal look like a fault. The answer for each amount is what
+  reason 7 asks for, so trying amounts cannot be closed without giving wrong answers.
+- **Turned down:** showing what is left of the limit, which would tell each team what the other has. Raising the limit or
+  counting each team by itself: the limit is the desk's, and the desk sees us as one firm.
+
 ## T1: Prisma 8, although it is new
 
 Prisma 8.0.1 has been the stable `latest` since 2026-12-22.
