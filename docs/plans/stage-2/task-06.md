@@ -33,6 +33,14 @@ and over HTTP. What does not hold is fixed here.
 | S8 | negative | Given four scratch breaks, one at a time and reverted (the same approver counts twice, the page offers "Approve" after one's own approval, the limit ignores settlements, the export lacks its last column), when the suites run, then each is found | live: Step 3 → a failing test named for each |
 | S9 | interaction | Given the tests of stage 1, when compared with `6004f8c`, then every changed or removed expectation follows from a sentence of `docs/brief-2.md` | live: Step 5 → a list in the PR |
 | S10 | happy | Given `spec/product.md`, when its section "Screens" is read, then it says that people see at a glance who has approved, what is missing, how much is settled and how much is left, and its row in the matrix names the tests of tasks 04 and 05 that prove it | live: `pnpm check:acceptance` → `ok`, and an error without the row |
+| S11 (round 0) | negative | Given the migrated case-0003 (2,000,000.50, created by Nadia, waiting since stage 1), when Noah approves it, then it stays `PENDING` with "1 of 2", neither Nadia nor Noah is offered "Approve", and the page says that the case waits until the team has another approver | test `an installation of stage 1 goes on`, extended (red at Step 2) |
+| S12 (round 0) | interaction | Given the migrated case-0001 (600,000, waiting) and case-0006 (2,000,000, approved by Noah alone), when Nadia approves the first and Nora settles a part of the second, then the first is `APPROVED` with one approval; the second offers Nadia "Cancel the case" before the part and only "Settle" after it | test `an installation of stage 1 goes on`, extended (red at Step 2) |
+| S13 (round 0) | interaction | Given the migrated data, when Nora opens the old rejected case-0010 and the cancelled case-0011 and case-0012, then each shows its history and reason if it has one, says that no approval is missing, shows no settled share and offers no action | test `an installation of stage 1 goes on`, extended (red at Step 2) |
+| S14 (round 0) | interaction | Given the migrated data, when Sofia and Silas approve case-0014 and Sami settles a part of case-0018 on the screen, then both succeed, and Nora sees neither | test `an installation of stage 1 goes on`, extended (red at Step 2) |
+| S15 (round 0) | interaction | Given the actions test, when a pending case of 2,000,000 already has the approval of the person themselves or of another approver, then the first gives "Reject" and "Cancel the case" without "Approve", the second all three; on Nadia's own case with Noah's approval only "Cancel the case" is left | tests `the actions offered are those the API accepts, as user-nadia` and `… as user-nora`, extended (red at Step 2) |
+| S16 (round 0) | happy | Given a copy of the installation of `6004f8c`, when somebody skips `pnpm db:migrate` and only runs `pnpm install` and `pnpm start`, then the server migrates and gives the same answers as in S5 | live: Step 4 → no difference in the compared answers |
+| S17 (round 0) | negative | Given the backup made in step 2 of the README, when it is restored into an empty database and `6004f8c` is started on it, then all its answers are as before the update | live: Step 4 → no difference in the compared answers |
+| S18 (round 0) | interaction | Given a person signed in before the update and an address that is locked after five wrong passwords, when the installation is migrated and started, then the old cookie still works within its 8 hours and the address stays refused within its 15 minutes | live: Step 4 → 200 and the refusal of the sign-in |
 
 ## Steps
 
@@ -64,6 +72,23 @@ and over HTTP. What does not hold is fixed here.
   ```
 
   Expected: `fresh clone: ok`.
+
+## Corrections of round 0
+
+They win over the lines above.
+
+- Line 14: `e2e/support/app.ts` gets "a server on a migrated database of stage 1": override the worker fixture `database` for `upgrade.spec.ts` (`createEmptyDatabase('e2e', …)` with the worker's index, `restoreStage1`, migrate); `server`, `baseURL` and `apiAs` follow. Never call `resetData` there.
+- Line 19: consumes `restoreStage1`, `createEmptyDatabase`: also consume `runScript(url, 'db:migrate')`, which is exported there.
+- Line 26 (S1): one walk of 2,000,000, settled in two parts: give `requestTrade` an amount, use the new button names, and keep the existing walk and its title, which `docs/acceptance.md` cites.
+- Line 27 (S2): proof is test `everybody sees what the product gives them`: name those tests in the proof; keep the title of the `describe`.
+- Line 27 (S2): "pending without and with one of two approvals … partly settled, finished": a table of named states, each with amount, preparation and expected status; 2,000,000 for one of two approvals; add `REJECTED` and `CANCELLED`.
+- Line 31 (S6): "equal checksums" of a dump: leave out both lines before the checksum, and send no sign-in between the dumps.
+- Line 32 (S7): the last `pnpm db:migrate` says `Already up to date`: capture the output of this one command and search only that; compare the rows read with `psql` before and after.
+- Lines 32 and 66: `fresh clone: ok` as the expected end: expect exit code 0 and `migrating again: ok`; place the new check after `restart keeps data: ok` and before the second reset, so that the imported client is among the rows.
+- Line 32 (S7): a fourth command in the clone: correct the header of the script here, and the two documents here or in task 07.
+- Line 48 (Step 4): "`pnpm db:reset`, start it with `TEST_CLOCK=1`": create a database of its own, set `DATABASE_URL` to it for the old and the new version, use a `PORT` other than 3000, start both with `TEST_CLOCK=1`, and drop it at the end.
+- Line 53 (Step 5): `git diff 6004f8c -- '*.spec.ts' '*.test.ts*' '*.e2e-spec.ts'`: add `apps/api/test/support`, `e2e/support` and `scripts` to the paths.
+- Lines 61-63 (Step 7): `git add e2e scripts spec docs/acceptance.md apps packages`, then `pnpm check:clone`: commit those too before the check.
 
 ## Verify
 
