@@ -36,6 +36,22 @@ flowchart LR
 The time comes from the clock guard and nowhere else. With `TEST_CLOCK=1` the header `X-As-Of` sets it, which
 is how the tests meet closed desks and ended consents.
 
+## Approvals and settlements
+
+Neither has a table of its own (`DECISIONS.md`, D25). An event `APPROVED` is an approval, and an event `SETTLED` is a
+settlement, with its amount in `case_event.amount`. The API builds `approvals` and `settlements` from the events.
+The JSON of an event has no amount: the history on the page pairs the nth event `SETTLED` with `settlements[n]`, so both have to
+keep the same order.
+
+`case."settledAmount"` repeats the sum of the settlements, because the desk's limit and the list need it. `append` in
+`apps/api/src/cases/case-store.ts` writes the event and the sum together. Three constraints in `contract.prisma` guard them:
+the sum is never below zero or above the amount of the case, the status fits the sum, and a settlement has an amount while
+every other event has none. No constraint compares the sum with the events, so a program that writes to the
+database by another way has to keep both.
+
+How many approvals a case needs is computed from its amount (D22). An older case can therefore be approved with fewer than it
+shows as needed.
+
 ## Locks
 
 A transaction that changes something locks rows in one order: case, desk, client. The import locks clients by
@@ -43,7 +59,11 @@ their id, after an advisory lock that lets one import run at a time. Signing in 
 address and none of the others. Two transactions therefore never wait for each other in a circle, and a desk's limit cannot be
 exceeded by two requests at once. A change that needs a further lock has to find its place in this order.
 
-A repeated request to create a case is recognized by its `requestId` and gets the case that exists.
+Which rows an action locks depends on what it checks. Creating locks the desk and the client, and
+an approval the case, the desk and the client. Rejecting, cancelling and settling lock the case only: they make room in the desk's limit and never use any (D27).
+
+A repeated request to create a case is recognized by its `requestId` and gets the case that exists. A repeated settlement
+cannot be recognized and counts again if it fits, so the page looks the case up instead of repeating it (D28).
 
 ## Where something new goes
 
@@ -54,9 +74,31 @@ A repeated request to create a case is recognized by its `requestId` and gets th
 | a query for clients or cases | limited to the reader's team (`DECISIONS.md`, D16) as `teamSeenBy` in `apps/api/src/cases/case-store.ts` and `visibleTo` in `apps/api/src/cases/case-list-query.ts` and `apps/api/src/clients/clients.service.ts` do it |
 | a field of the JSON | the Zod schema or the service, `packages/contract/`, `apps/web/src/lib/shapes.ts`, `scripts/contract-check.ts` |
 | a page | `apps/web/src/pages/`, its address in `apps/web/src/routes.tsx` |
+| a status of a case | see below |
 | a column or a table | `apps/api/src/prisma/contract.prisma`, then `pnpm db:plan`; the README has the steps |
 
-A migration is applied by `pnpm start` and cannot be undone. A mistake is corrected by another migration.
+A migration is applied by `pnpm db:migrate`, and by `pnpm start` too, and cannot be undone. A mistake is corrected by another
+migration. For an installation, stop the server first (D29).
+
+A new status of a case touches these places. The compiler finds many of them once the type has changed, but not these:
+
+- the SQL in `openAmounts`: a forgotten status silently frees the desk's limit
+- `caseFilter`: the API answers 400 when somebody filters by the status
+- `shapes.ts`: the page cannot read any list or case with the status
+- `case-progress-panel.tsx` and `case-table.tsx`: the page leaves out what is settled, or who has to act next
+- the page's two lists of open statuses: such a case is not shown as open
+
+All places:
+
+- API: `CaseStatus` and the check constraints in `apps/api/src/prisma/contract.prisma`; the transitions in
+  `apps/api/src/domain/case-life.ts`; `caseFilter` in `apps/api/src/cases/case-list-query.ts`; `openAmounts` in
+  `apps/api/src/cases/trade-check.service.ts`; `STATUS_WORDS` in `apps/api/src/cases/case-actions.service.ts`
+- Both sides: `packages/contract/index.d.ts`
+- Page: `shapes.ts` and `words.ts` in `apps/web/src/lib/`; `apps/web/src/ui/status-badge.tsx`;
+  `apps/web/src/pages/case/allowed-actions.ts`;
+  `isApproved` in `apps/web/src/pages/case/case-progress-panel.tsx`; `nextStep` in `apps/web/src/pages/cases/case-table.tsx`; the statuses that count as open in
+  `apps/web/src/pages/cases/case-filters.tsx` and `apps/web/src/pages/new-request/same-trades.tsx`
+- Proof: `scripts/contract-check.ts`, `spec/` and `docs/acceptance.md`
 
 ## What proves it
 

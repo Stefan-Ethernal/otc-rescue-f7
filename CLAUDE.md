@@ -24,7 +24,10 @@ and a case follows it until it is settled. `spec/product.md` says what it does a
 - `e2e/`: Playwright tests; `support/app.ts` starts one server per worker
 - `DECISIONS.md`: what the specification leaves open, and how it was settled
 - `.github/`: GitHub workflows, the ruleset and the PR template
-- `docs/`: `docs/architecture.md`, `docs/acceptance.md` (the proof for each sentence of `spec/`), the brief and the plan
+- `docs/`: `docs/architecture.md`, `docs/acceptance.md` (the proof for each sentence of `spec/`); the briefs `docs/brief.md`
+  (stage 1) and `docs/brief-2.md` (stage 2: two approvals, settling in parts); the plans `docs/plans/stage-1/` and
+  `docs/plans/stage-2/`
+- `apps/api/test/fixtures/stage-1.sql`: a database of stage 1, never edited; the tests of the migration restore it
 - `scripts/`: the three checks from outside, see Commands
 - `REPORT.md`: what was built, how it was verified and what is missing
 - `spec/`: the product and the contract of its API, brought up to date with every change of the behaviour, and
@@ -38,7 +41,9 @@ and a case follows it until it is settled. `spec/product.md` says what it does a
 - `pnpm db:reset`: migrate the database of `DATABASE_URL` and replace all its data by `spec/seed.json`
 - `pnpm db:migrate`: only apply the pending migrations; `pnpm start` does it too
 - `pnpm db:plan --name <change>`: after an edit of `contract.prisma`, emit the contract and plan its
-  migration. Read the SQL it prints and commit all of it. A new table also goes into the `TRUNCATE`
+  migration. Read the SQL it prints and commit all of it. A new required column on a
+  table with rows needs `--backfill <Model>.<field>`: complete the placeholders, then run `migration.ts` (README, "Change
+  the database"). A new table also goes into the `TRUNCATE`
   of `src/db/seed.ts`
 - `pnpm dev:web`: the user interface with live reload, beside a running `pnpm start`
 - `pnpm build`, `pnpm lint`, `pnpm typecheck`, `pnpm format`
