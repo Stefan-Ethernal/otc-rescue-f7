@@ -83,6 +83,23 @@ describe('client import (e2e)', () => {
     }
   });
 
+  it('a file with semicolons is imported', async () => {
+    const response = await send(
+      'id;name;jurisdiction;consentExpiresOn;teamId\n' +
+        'client-41;"Zürich Partner; Söhne AG";CH;2028-12-31;team-south\n',
+    );
+    expect(response.status).toBe(200);
+    expect(response.body).toEqual({ created: 1, updated: 0 });
+    expect(await clientSeenBy('user-sami', 'client-41')).toEqual({
+      id: 'client-41',
+      name: 'Zürich Partner; Söhne AG',
+      jurisdiction: 'CH',
+      consentExpiresOn: '2028-12-31',
+      teamId: 'team-south',
+      consentValid: true,
+    });
+  });
+
   it('the same file again changes nothing', async () => {
     const before = await storedClients();
     expect((await send(THREE_CLIENTS)).status).toBe(200);

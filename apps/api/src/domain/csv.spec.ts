@@ -43,6 +43,15 @@ describe('csv', () => {
     ]);
   });
 
+  it('values are separated by the character that is asked for', () => {
+    expect(parseCsv('a,b;"c;d";e\n"f"g;h\n"i";j"k\nl;"m,n"', ';')).toEqual([
+      { line: 1, fields: ['a,b', 'c;d', 'e'] },
+      { line: 2, error: containing('after a closing quote') },
+      { line: 3, error: containing('inside a value') },
+      { line: 4, fields: ['l', 'm,n'] },
+    ]);
+  });
+
   it.each(['=', '+', '-', '@', '\t', '\r', '\n', '＝', '＋', '－', '＠'])(
     'typed text never becomes a formula: %j',
     (start) => {

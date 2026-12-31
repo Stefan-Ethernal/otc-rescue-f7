@@ -3,6 +3,12 @@ const COLUMNS = ['id', 'name', 'jurisdiction', 'consentExpiresOn', 'teamId'] as 
 /** The first line of every file. */
 export const HEADER = COLUMNS.join(',');
 
+/** A value in quotes or a plain one, and what ends it, for each character that can separate values. */
+const VALUES = [
+  /(?:"([^"]*(?:""[^"]*)*)"|([^",\n]*?))(,|\r?\n|$)/y,
+  /(?:"([^"]*(?:""[^"]*)*)"|([^";\n]*?))(;|\r?\n|$)/y,
+] as const;
+
 /** The values of a client in the file, as they stand there. */
 export type ClientLine = Readonly<Record<(typeof COLUMNS)[number], string>>;
 
@@ -12,8 +18,12 @@ export type ClientLine = Readonly<Record<(typeof COLUMNS)[number], string>>;
  */
 export function readClientFile(bytes: ArrayBuffer | Uint8Array<ArrayBuffer>): ClientLine[] | null {
   // The decoder removes a byte order mark.
-  const records = readRecords(new TextDecoder().decode(bytes));
-  if (records?.[0]?.join() !== HEADER) return null;
+  const text = new TextDecoder().decode(bytes);
+  // The header line decides what separates the values of the whole file, as in the API.
+  const [firstLine = ''] = /[^\r\n]+/.exec(text) ?? [];
+  const value = VALUES.find((pattern) => isHeader(readRecords(firstLine, pattern)?.[0]));
+  const records = value ? readRecords(text, value) : null;
+  if (!records || !isHeader(records[0])) return null;
 
   const clients = new Map<string, ClientLine>();
   for (const [id, name, jurisdiction, consentExpiresOn, teamId, ...rest] of records.slice(1)) {
@@ -33,19 +43,25 @@ export function readClientFile(bytes: ArrayBuffer | Uint8Array<ArrayBuffer>): Cl
   return [...clients.values()];
 }
 
+function isHeader(fields: readonly string[] | undefined): boolean {
+  return (
+    fields?.length === COLUMNS.length && COLUMNS.every((column, index) => fields[index] === column)
+  );
+}
+
 /** The values of each line that is not blank, or `null` when a quote is out of place. */
-function readRecords(text: string): string[][] | null {
-  // A value in quotes or a plain one, and what ends it.
-  const value = /(?:"([^"]*(?:""[^"]*)*)"|([^",\n]*?))(,|\r?\n|$)/y;
+function readRecords(text: string, pattern: RegExp): string[][] | null {
+  const value = new RegExp(pattern); // a copy, because it remembers its place in the text
   const records: string[][] = [];
   let fields: string[] = [];
   while (value.lastIndex < text.length || fields.length > 0) {
     const found = value.exec(text);
     if (!found) return null;
     const [whole, quoted, plain = '', end] = found;
-    const isBlankLine = fields.length === 0 && whole === end && end !== ',';
+    const isSeparator = end === ',' || end === ';';
+    const isBlankLine = fields.length === 0 && whole === end && !isSeparator;
     if (!isBlankLine) fields.push(quoted?.replaceAll('""', '"') ?? plain);
-    if (end === ',') continue;
+    if (isSeparator) continue;
     if (fields.length > 0) records.push(fields);
     fields = [];
   }

@@ -9,6 +9,8 @@ const marlow: ClientLine = {
   teamId: 'team-north',
 };
 const LINE = 'client-90,Marlow Trading,DE,2028-12-31,team-north';
+const SEMICOLON_HEADER = 'id;name;jurisdiction;consentExpiresOn;teamId';
+const SEMICOLON_LINE = LINE.replaceAll(',', ';');
 const bytesOf = (text: string) => new TextEncoder().encode(text);
 const read = (text: string) => readClientFile(bytesOf(text));
 
@@ -29,6 +31,28 @@ describe('reading the file of an import', () => {
     ]);
   });
 
+  it('the header decides what separates the values', () => {
+    const namesIn = (text: string) => read(text)?.map(({ name }) => name);
+    const named = (line: string, name: string) => line.replace('Marlow Trading', name);
+    expect(namesIn(`${HEADER}\n${named(LINE, 'Marlow; Co')}`)).toEqual(['Marlow; Co']);
+    expect(namesIn(`${HEADER}\n${named(LINE, '"Marlow; Co"')}`)).toEqual(['Marlow; Co']);
+    expect(namesIn(`${SEMICOLON_HEADER}\n${named(SEMICOLON_LINE, 'Marlow, Co')}`)).toEqual([
+      'Marlow, Co',
+    ]);
+    expect(namesIn(`${SEMICOLON_HEADER}\n${named(SEMICOLON_LINE, '"Marlow; Co"')}`)).toEqual([
+      'Marlow; Co',
+    ]);
+  });
+
+  it.each([
+    ['commas, LF', HEADER, LINE, '\n'],
+    ['commas, CRLF', HEADER, LINE, '\r\n'],
+    ['semicolons, LF', SEMICOLON_HEADER, SEMICOLON_LINE, '\n'],
+    ['semicolons, CRLF', SEMICOLON_HEADER, SEMICOLON_LINE, '\r\n'],
+  ])('blank lines above the header are skipped: %s', (_name, header, line, lineEnd) => {
+    expect(read(['', '', header, line].join(lineEnd))).toEqual([marlow]);
+  });
+
   it('finds no clients under a header alone', () => {
     expect(read(`${HEADER}\n`)).toEqual([]);
   });
@@ -37,6 +61,11 @@ describe('reading the file of an import', () => {
   it.each([
     ['nothing', ''],
     ['another header', `id;name\n${LINE}`],
+    [
+      'a header that mixes both characters',
+      `id;name,jurisdiction;consentExpiresOn;teamId\n${SEMICOLON_LINE}`,
+    ],
+    ['lines that use the other character', `${SEMICOLON_HEADER}\n${LINE}`],
     ['a value too few', `${HEADER}\nclient-90,Marlow Trading,DE,2028-12-31`],
     ['a value too many', `${HEADER}\n${LINE},`],
     ['a line with spaces only', `${HEADER}\n  \n${LINE}`],
@@ -48,6 +77,24 @@ describe('reading the file of an import', () => {
   ])('gives up on %s', (_name, text) => {
     expect(read(text)).toBeNull();
   });
+});
+
+it.each([',', ';'])('what is written is read: %s', (separator) => {
+  const names = [
+    'Plain',
+    'a, b',
+    'a; b',
+    '"',
+    'say "hi"; or, not',
+    '..;',
+    '=1+1',
+    'Söhne 株式会社',
+  ];
+  const clients = names.map((name, index) => ({ ...marlow, id: `client-${index}`, name }));
+  const quoted = (value: string) =>
+    value.includes(separator) || value.includes('"') ? `"${value.replaceAll('"', '""')}"` : value;
+  const lines = clients.map((client) => Object.values(client).map(quoted).join(separator));
+  expect(read([HEADER.replaceAll(',', separator), ...lines].join('\n'))).toEqual(clients);
 });
 
 it('a written file is read back as the same clients', () => {

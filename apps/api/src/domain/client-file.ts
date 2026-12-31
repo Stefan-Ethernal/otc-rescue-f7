@@ -1,6 +1,6 @@
 import type { ImportLineError } from '@otc/contract';
 import { DateTime } from 'luxon';
-import { type CsvRecord, parseCsv } from './csv.js';
+import { type CsvRecord, parseCsv, type Separator } from './csv.js';
 
 /** What the database knows before the import. */
 export interface KnownIds {
@@ -22,6 +22,7 @@ export type ClientFile =
 
 const COLUMNS = ['id', 'name', 'jurisdiction', 'consentExpiresOn', 'teamId'] as const;
 const HEADER = COLUMNS.join(',');
+const SEPARATORS = [',', ';'] as const;
 const MAX_CLIENTS = 1_000;
 const MAX_ID_LENGTH = 100;
 const MAX_NAME_LENGTH = 200;
@@ -31,18 +32,19 @@ const MAX_SHOWN_LENGTH = 40;
 export function readClientFile(bytes: Uint8Array, known: KnownIds): ClientFile {
   // The decoder removes a byte order mark and puts U+FFFD where the bytes are not UTF-8
   const text = new TextDecoder().decode(bytes);
-  const [header, ...records] = parseCsv(text);
-  if (!isHeader(header)) {
-    const message = `the first line has to be ${HEADER}, separated by commas`;
+  const separator = separatorOf(text);
+  const [header, ...records] = separator ? parseCsv(text, separator) : [];
+  if (!separator || !isHeader(header)) {
+    const message = `the first line has to be ${HEADER}, separated only by commas or only by semicolons`;
     return { ok: false, errors: [{ line: 1, message }] };
   }
 
   const clients: ClientLine[] = [];
   const errors: ImportLineError[] = [];
   const lineOfId = new Map<string, number>();
-  const candidates = splitAtUnclosedQuotes(records.slice(0, MAX_CLIENTS), text);
+  const candidates = splitAtUnclosedQuotes(records.slice(0, MAX_CLIENTS), text, separator);
   for (const record of candidates.slice(0, MAX_CLIENTS)) {
-    const { client, reasons } = readClient(record);
+    const { client, reasons } = readClient(record, separator);
     if (client) {
       reasons.push(...conflictsOf(client, known, lineOfId));
       if (!lineOfId.has(client.id)) lineOfId.set(client.id, record.line);
@@ -57,6 +59,12 @@ export function readClientFile(bytes: Uint8Array, known: KnownIds): ClientFile {
   return errors.length > 0 ? { ok: false, errors } : { ok: true, clients };
 }
 
+/** The header line decides for the whole file (decision D31). */
+function separatorOf(text: string): Separator | undefined {
+  const [firstLine = ''] = /[^\r\n]+/.exec(text) ?? [];
+  return SEPARATORS.find((separator) => isHeader(parseCsv(firstLine, separator)[0]));
+}
+
 function isHeader(record: CsvRecord | undefined): boolean {
   if (!record || 'error' in record) return false;
   return (
@@ -69,13 +77,19 @@ function isHeader(record: CsvRecord | undefined): boolean {
  * A value of a client has no line breaks. So when a record spans lines and one of the later ones is a
  * whole client line, a quote was not closed on the first, and each line is read on its own.
  */
-function splitAtUnclosedQuotes(records: readonly CsvRecord[], text: string): CsvRecord[] {
+function splitAtUnclosedQuotes(
+  records: readonly CsvRecord[],
+  text: string,
+  separator: Separator,
+): CsvRecord[] {
   const lines = text.split(/\r?\n/);
   return records.flatMap((record) => {
     const start = record.line - 1;
     const [first = [], ...later] = lines
       .slice(start, start + lineCount(record))
-      .map((line, index) => parseCsv(line).map((part) => ({ ...part, line: record.line + index })));
+      .map((line, index) =>
+        parseCsv(line, separator).map((part) => ({ ...part, line: record.line + index })),
+      );
     return later.flat().some(hasAllValues) ? [...first, ...later.flat()] : [record];
   });
 }
@@ -95,7 +109,7 @@ interface ReadClient {
   readonly reasons: string[];
 }
 
-function readClient(record: CsvRecord): ReadClient {
+function readClient(record: CsvRecord, separator: Separator): ReadClient {
   if ('error' in record) return { reasons: [record.error] };
 
   const [id, name, jurisdiction, consentExpiresOn, teamId, ...rest] = record.fields;
@@ -109,7 +123,9 @@ function readClient(record: CsvRecord): ReadClient {
   ) {
     const count = record.fields.length;
     const values = count === 1 ? 'value' : 'values';
-    return { reasons: [`the line has ${count} ${values} instead of ${COLUMNS.length}`] };
+    const by = separator === ',' ? 'commas' : 'semicolons';
+    const reason = `the line has ${count} ${values} instead of ${COLUMNS.length}, separated by ${by} as in the first line`;
+    return { reasons: [reason] };
   }
 
   // Trimmed, so that a padded value is still checked for its other mistakes

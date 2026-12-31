@@ -3,6 +3,9 @@ export type CsvRecord =
   | { readonly line: number; readonly fields: readonly string[] }
   | { readonly line: number; readonly error: string };
 
+/** What stands between two values. */
+export type Separator = ',' | ';';
+
 /** `end` is where reading goes on. */
 type Field = { readonly value: string; readonly end: number } | { readonly error: string };
 type Row =
@@ -21,13 +24,13 @@ const FORMULA_START = /(?<before>^|[;\t\r\n][ "]*)(?=[=+\-@\uFF1D\uFF0B\uFF0D\uF
  * Reads every record and skips blank lines. After a broken quote it goes on at the line after the
  * first one of that record, so that one mistake does not hide the lines below it.
  */
-export function parseCsv(text: string): CsvRecord[] {
+export function parseCsv(text: string, separator: Separator = ','): CsvRecord[] {
   const records: CsvRecord[] = [];
   let start = 0;
   let line = 1;
   while (start < text.length) {
     const blank = lineBreakAt(text, start);
-    const row = blank > 0 ? undefined : readRow(text, start);
+    const row = blank > 0 ? undefined : readRow(text, start, separator);
     if (row)
       records.push('error' in row ? { line, error: row.error } : { line, fields: row.fields });
 
@@ -61,34 +64,38 @@ function quoteIfNeeded(value: string): string {
   return /[",\r\n]/.test(value) ? `"${value.replaceAll('"', '""')}"` : value;
 }
 
-function readRow(text: string, start: number): Row {
+function readRow(text: string, start: number, separator: Separator): Row {
   const fields: string[] = [];
   let position = start;
   for (;;) {
-    const field = text[position] === '"' ? readQuoted(text, position) : readPlain(text, position);
+    const field =
+      text[position] === '"'
+        ? readQuoted(text, position, separator)
+        : readPlain(text, position, separator);
     if ('error' in field) return field;
     fields.push(field.value);
-    if (text[field.end] !== ',') return { fields, end: field.end + lineBreakAt(text, field.end) };
+    if (text[field.end] !== separator)
+      return { fields, end: field.end + lineBreakAt(text, field.end) };
     position = field.end + 1;
   }
 }
 
-function readPlain(text: string, start: number): Field {
-  const delimiter = /[,"]|\r?\n/g;
+function readPlain(text: string, start: number, separator: Separator): Field {
+  const delimiter = separator === ',' ? /[,"]|\r?\n/g : /[;"]|\r?\n/g;
   delimiter.lastIndex = start;
   const end = delimiter.exec(text)?.index ?? text.length;
   if (text[end] === '"') return { error: QUOTE_INSIDE };
   return { value: text.slice(start, end), end };
 }
 
-function readQuoted(text: string, start: number): Field {
+function readQuoted(text: string, start: number, separator: Separator): Field {
   let quote = text.indexOf('"', start + 1);
   while (quote !== -1 && text[quote + 1] === '"') quote = text.indexOf('"', quote + 2);
   if (quote === -1) return { error: NEVER_CLOSED };
 
   const value = text.slice(start + 1, quote).replaceAll('""', '"');
   const end = quote + 1;
-  if (end < text.length && text[end] !== ',' && lineBreakAt(text, end) === 0) {
+  if (end < text.length && text[end] !== separator && lineBreakAt(text, end) === 0) {
     // A quote that seems to close on a later line most likely opens a value there
     return { error: value.includes('\n') ? NEVER_CLOSED : TEXT_AFTER_QUOTE };
   }

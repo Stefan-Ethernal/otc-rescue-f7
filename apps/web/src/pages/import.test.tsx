@@ -124,13 +124,17 @@ describe('a file that cannot be read is explained', () => {
 
   it('a picture', async () => {
     const message = '1 line is wrong, so nothing was imported.';
-    const error = { line: 1, message: `the first line has to be ${HEADER}, separated by commas` };
+    const error = {
+      line: 1,
+      message: `the first line has to be ${HEADER}, separated only by commas or only by semicolons`,
+    };
     answerWith(refused(message, [error]));
     await openImport();
     await importWithoutPreview(new File(['\u0089PNG'], 'photo.png', { type: 'image/png' }));
     const alert = await screen.findByRole('alert');
     expect(alert).toHaveTextContent(message);
     expect(alert).toHaveTextContent('CSV UTF-8');
+    expect(alert).not.toHaveTextContent(/comma/);
     expect(alert).toHaveTextContent('template');
     expect(alert).toHaveTextContent('The other lines were not checked yet');
   });
@@ -640,6 +644,48 @@ it('an error about a date repeats how to keep a spreadsheet from changing it', a
   expect(screen.getByRole('main')).toHaveTextContent(advice);
   await importFile();
   expect(await screen.findByRole('alert')).toHaveTextContent(advice);
+});
+
+it('text that is not UTF-8 is refused with the way out', async () => {
+  const advice = /save it once as “CSV UTF-8”/;
+  const message = 'name "Z\uFFFDrich" has unreadable characters, save the file as UTF-8';
+  answerWith(
+    refused('2 lines are wrong.', [
+      { line: 2, message },
+      { line: 3, message: `id is empty; ${message}` },
+    ]),
+  );
+  await openImport();
+  await importFile();
+  const alert = await screen.findByRole('alert');
+  expect(alert).toHaveTextContent(advice);
+  expect(screen.getAllByText(advice)).toHaveLength(1);
+
+  answerWith(refused('1 line is wrong.', [{ line: 2, message: 'id is empty' }]));
+  await importFile();
+  await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('1 line is wrong.'));
+  expect(screen.queryByText(advice)).not.toBeInTheDocument();
+});
+
+it('a file from another spreadsheet is previewed as text', async () => {
+  const names = ['=1+1', '<b>Bold</b>', '..;'];
+  const lines = names.map((name, index) => `client-9${index};"${name}";CH;2028-12-31;team-south`);
+  await openImport();
+  await choose(csv('zurich.csv', [HEADER.replaceAll(',', ';'), ...lines].join('\r\n')));
+  await userEvent.click(importButton());
+  const dialog = await screen.findByRole('dialog');
+  const items = within(dialog).getAllByRole('listitem');
+  expect(items).toHaveLength(names.length);
+  for (const [index, name] of names.entries()) {
+    expect(items[index]).toHaveTextContent(`${name} (client-9${index})`);
+  }
+  expect(dialog.querySelector('b')).toBeNull();
+});
+
+it('the rules allow commas and semicolons', async () => {
+  await openImport();
+  expect(screen.getByRole('main')).toHaveTextContent(/separated by commas.* or by semicolons/);
+  expect(screen.getByRole('main')).not.toHaveTextContent('with commas');
 });
 
 it('the problem of a refused choice is announced', async () => {
