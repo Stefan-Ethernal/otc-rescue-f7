@@ -44,7 +44,7 @@ fixes the critic was asked about that verdict alone, not for a second pass, and 
 
 The code review of the pull request (#25) found seven more, all accepted: browser tests that list the buttons of a case (07, the only
 major), a notice that asks for commas (02), a commit before the final clone check (09), the entries of `DECISIONS.md` to correct (05, 07),
-and two proofs that did not fit their task (05, 06).
+and two proofs that did not fit their task (05, 06). Its second round added one, accepted: task 05 runs its unit tests red, too.
 
 ## Execution deviations
 

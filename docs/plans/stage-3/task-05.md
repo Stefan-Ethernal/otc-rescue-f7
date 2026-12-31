@@ -73,7 +73,7 @@ New tests are in `handover.e2e-spec.ts` unless another file is named; all are re
 
 - [ ] **Step 1: Write the failing tests** of the table. In S10 the acts meet with `meet`, not by luck.
 
-- [ ] **Step 2: Run them and see them fail.** `pnpm test:api`. Expected: only the new and extended tests fail.
+- [ ] **Step 2: Run them and see them fail.** `pnpm test:api` and `pnpm test:unit`. Expected: only the new and extended tests fail.
 
 - [ ] **Step 3: Write the contract**: the types in `packages/contract`, `shapes.ts`, both codes in `api-error.ts`. `hasOwned` and `isOwner` in
   `case-progress.ts`; `waitsFor` asks `hasOwned` instead of the creator. The rest of the page changes in 06 and 07: until then it must only
