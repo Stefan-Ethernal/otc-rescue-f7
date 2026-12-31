@@ -206,5 +206,5 @@ Merge order inside a wave: Tasks table order; each branch merges `origin/main` f
   row, and works for every role in the browser and over HTTP; a second run changes nothing (task 06).
 - Every role has been walked through both approvals and settling in parts, with real output (task 06).
 - In a fresh clone with only `DATABASE_URL` set, `pnpm install`, `pnpm db:reset` and `pnpm start` work (task 06).
-- `spec/product.md`, `spec/api.md` and `DECISIONS.md` on `main` describe the new behaviour (tasks 01 to 03, 05, 07).
+- `spec/product.md`, `spec/api.md` and `DECISIONS.md` on `main` describe the new behaviour (tasks 01 to 03, 05 to 07).
 - `REPORT.md` on `main` says what changed, and its last line is `STATUS: STAGE 2 DONE` (task 07).

@@ -18,6 +18,8 @@ says how many approvals it needs and who gave them. The specification and its ch
 - Modify: `packages/contract/index.d.ts`, `apps/web/src/lib/shapes.ts` and the web tests that build a case (the new
   fields only)
 - Modify: `e2e/tests/cases.spec.ts` (the new fields of `largeCase` only)
+- Modify: `apps/web/src/pages/case/allowed-actions.ts`, `apps/web/src/pages/case/allowed-actions.test.ts`,
+  `apps/web/src/pages/case/case-history.tsx`, `apps/web/src/pages/case/case.test.tsx` (only what keeps the page true)
 - Create: `apps/web/src/lib/case-progress.ts`, `apps/web/src/lib/case-progress.test.ts`
 - Modify: `spec/product.md`, `spec/api.md`, `docs/acceptance.md`, `scripts/contract-check.ts`, `DECISIONS.md` (D22 to
   D24; D15 gets the exception), `CLAUDE.md` (`spec/` is kept up to date with the behaviour; only `seed.json` is never
@@ -41,12 +43,12 @@ says how many approvals it needs and who gave them. The specification and its ch
 | S6 | interaction | Given one approval, when the second comes after the cutoff, with an ended consent or a limit that is full, then 422 as for one approval, the case is `PENDING`, and the first approval stays; the case itself does not count twice in the limit | test `both approvals are checked at their own moment` (red at Step 2) |
 | S7 | interaction | Given Nadia and Noah approve a case of 2,000,000 at the same moment, then both get 200 and the case is `APPROVED` with two approvals and two events | test `two approvals that meet both count` (red at Step 2) |
 | S8 | negative | Given three approvers who meet on it, then two get 200 and one 409 `INVALID_STATE`; on a case that needs one approval, one of two gets 200; one person twice at the same moment gives 200 and 409 `ALREADY_APPROVED` | test `no approval too many counts` (red at Step 2) |
-| S9 | negative | Given an approval that meets a rejection or a cancellation on a case that needs two, then one gets 200 and the other 409 `INVALID_STATE` | test `an approval and a rejection that meet do not both succeed` (red at Step 2) |
+| S9 | negative | Given an approval that meets a rejection or a cancellation on a case that needs two, then one gets 200 and the other 409 `INVALID_STATE` | test `an approval and a rejection that meet do not both succeed` (a guard: green from the start, seen red at Step 2 by a scratch break) |
 | S10 | happy | Given one approval, when Noah rejects, or Nadia, who approved, then `REJECTED`, final, and the approval is still listed; when Nora cancels, then `CANCELLED` | test `one rejection ends a case that has an approval` (red at Step 2) |
 | S11 | interaction | Given the data of stage 1, migrated, when read, then an approved case of 2,000,000 is `APPROVED` with `approvalsNeeded` 2 and one approval and can be settled; a waiting one of 2,000,000 needs two approvals from now on | test `cases of stage 1 follow the new rule only while they wait` (red at Step 2) |
 | S12 | interaction | Given cases with 0, 1 and 2 approvals, when listed, then each item has both fields and no `events`, equal to those of the single case | test `the list says who has approved` (red at Step 2) |
 | S13 | negative | Given Noah of S1 in another role: a trader, an administrator, an approver of South, when they approve, then 403, 403 and 404 as before | existing tests `the role is checked first`, `cases of the other team cannot be acted on` |
-| S14 | interaction | Given 20,000 cases with events, when a page of 100 and the whole export are read, then the time is at most 1.5 times that of `main` on the same data | live: Step 6 → both times in the deviations file |
+| S14 | interaction | Given 20,000 cases with events, when a page of 100 and the whole export are read, then the time is at most 1.5 times that of `main` on the same data | live: Step 7 → both times in the deviations file |
 
 ## Steps
 
@@ -68,7 +70,11 @@ says how many approvals it needs and who gave them. The specification and its ch
   from the events. The list reads the events of the rows of its page only, in the same snapshot.
   Command: as Step 2. Expected: all pass.
 
-- [ ] **Step 5: Bring the specification up to date.** `spec/product.md`, "The life of a case": the three steps of the amount, two
+- [ ] **Step 5: Keep the page true** until task 05: `allowedActions` offers "Approve" only where `waitsFor` is true, and "Reject" as before; two
+  approvals in the history have keys of their own.
+  Command: `pnpm check:fast`. Expected: green, with a test for each.
+
+- [ ] **Step 6: Bring the specification up to date.** `spec/product.md`, "The life of a case": the three steps of the amount, two
   different approvers who did not create the case, `PENDING` after the first, both checked, one rejection is enough, waiting for enough
   approvers, older cases; the sentence on two people at the same moment gets its exception. `spec/api.md`: the code, the two fields in the example and the
   comments of the shape. `docs/acceptance.md`: a row for each changed sentence; no row keeps quoting old text.
@@ -76,10 +82,10 @@ says how many approvals it needs and who gave them. The specification and its ch
   route `approve` for two approvals. Its knowledge comes from `spec/`, not from the project's types.
   Command: `pnpm check:acceptance && pnpm check:contract`. Expected: `contract: ok`, with `code   409 ALREADY_APPROVED`.
 
-- [ ] **Step 6: Measure the list.** Fill a scratch database with 20,000 cases by SQL, time `GET /api/cases?pageSize=100` and the export on `main` and
+- [ ] **Step 7: Measure the list.** Fill a scratch database with 20,000 cases by SQL, time `GET /api/cases?pageSize=100` and the export on `main` and
   on the branch, three runs each, and read the plan of the slowest query (`sql:query-review`). Expected: S14.
 
-- [ ] **Step 7: Write D22 to D24 and commit.**
+- [ ] **Step 8: Write D22 to D24 and commit.**
 
   ```bash
   git add apps packages e2e spec docs scripts DECISIONS.md CLAUDE.md
@@ -95,7 +101,7 @@ pnpm check:contract
 pnpm check:clone
 ```
 
-Expected: all green; proves S1 to S13. Step 6 proves S14.
+Expected: all green; proves S1 to S13. Step 7 proves S14.
 
 ## Done when
 

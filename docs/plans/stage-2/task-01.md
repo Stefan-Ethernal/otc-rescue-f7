@@ -16,6 +16,8 @@ only writes the two new columns and knows the new status by name. Data written b
   `apps/web/src/lib/shapes.ts`, `apps/web/src/lib/words.ts`, `apps/web/src/ui/status-badge.tsx`, `apps/web/src/styles.css` (its
   colour), `apps/web/src/pages/case.tsx`, `apps/web/src/pages/case/allowed-actions.ts`,
   `apps/web/src/pages/case/allowed-actions.test.ts`
+- Modify, because they set `SETTLED` in the database without a sum: `apps/api/test/case-actions.e2e-spec.ts` (`caseThatIs`),
+  `apps/api/test/case-creation.e2e-spec.ts`, `apps/api/test/eligibility.e2e-spec.ts`
 - Modify: `apps/api/src/prisma/contract.prisma` with the emitted `contract.json` and `contract.d.ts`,
   `apps/api/migrations/app/refs/db.json`, `apps/api/src/cases/case-store.ts`,
   `apps/api/src/cases/case-actions.service.ts`, `apps/api/src/cases/case-creation.service.ts`,
@@ -74,7 +76,8 @@ amount Money?
   Command: `grep -c "INSERT INTO public.\"\?case" apps/api/test/fixtures/stage-1.sql`. Expected: more than 0.
 
 - [ ] **Step 3: Write the failing tests** of S1 to S6 with `createEmptyDatabase` and `restoreStage1`. S2 reads the columns of
-  stage 1 from the restored database before the migration, so that no list is kept by hand. The fixture must not depend on
+  stage 1 from the restored database before the migration, so that no list is kept by hand.
+  S2 and S3 first assert that the new columns are there: without that both would pass although nothing was migrated. The fixture must not depend on
   the current code: it is loaded with `pg` alone. No test calls `pg_dump`: CI has version 16, which refuses a server of version 18.
 
 - [ ] **Step 4: Run them and see them fail.** `pnpm test:api test/migration.e2e-spec.ts test/database.e2e-spec.ts`.
@@ -89,7 +92,8 @@ amount Money?
 
 - [ ] **Step 6: Write the columns.** The new status joins every exhaustive list: nothing brings a case there yet, it allows no action, and the
   filter of the list still refuses it, because `spec/api.md` does not name it before task 03. Creating writes a sum of 0. Settling still settles the whole amount: `append` writes the event with
-  the amount and adds it to the sum of the locked case. The answers of the API stay as they are.
+  the amount and adds it to the sum of the locked case. The answers of the API stay as they are. The three tests that set `SETTLED` by hand write a valid row instead, with
+  the sum and the event with its amount; their assertions stay, and the PR names them.
   Command: `pnpm test:api`. Expected: all pass, S1 to S7 among them.
 
 - [ ] **Step 7: Try it from outside.** With a second scratch database of stage 1 and the finished branch: `pnpm db:migrate` twice, then

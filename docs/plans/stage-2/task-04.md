@@ -20,7 +20,7 @@ beforehand how many approvals it takes.
 
 **Interfaces:**
 
-- Consumes: `waitsFor`, `approvalsMissing` (02), `amountLeft`, `lib/amount.ts`, the status and its words (03).
+- Consumes: `PARTIALLY_SETTLED` with its words and badge (01), `waitsFor`, `approvalsMissing` (02), `amountLeft`, `lib/amount.ts` (03).
 - Produces: nothing that a later task uses. `pages/case.tsx` and `pages/case/**` belong to task 05, which runs beside this one.
 
 ## Scenarios
@@ -28,7 +28,7 @@ beforehand how many approvals it takes.
 | Id | Kind | Given / When / Then | Proof |
 | --- | --- | --- | --- |
 | S1 | happy | Given a case of 2,000,000 with Nadia's approval, a case of 600,000 without one, and a partly settled one, when Nora opens the list, then the first says that one of two approvals is there and by whom, the second that an approval is missing, the third how much is settled and how much is left with the currency, on a desktop and a phone | test `the list shows approvals and settlements at a glance` in `cases.spec.ts` (red at Step 2) |
-| S2 | negative | Given an approved case above 1,500,000.00 with one approval, as stage 1 left it, when listed, then nothing is said to be missing | test `an older approved case misses nothing` in `cases.test.tsx` (red at Step 2) |
+| S2 | negative | Given an approved case above 1,500,000.00 with one approval, as stage 1 left it, when listed, then nothing is said to be missing | test `an older approved case misses nothing` in `cases.test.tsx` (a guard: green from the start, seen red at Step 2 by a scratch break) |
 | S3 | happy | Given the filter, when opened, then "Partly settled" is among the open statuses, narrows the list, stays in the address and in the saved file | test `the partly settled cases can be narrowed` in `cases.spec.ts` (red at Step 2) |
 | S4 | happy | Given a case that Nadia approved first, when she and Noah open Approvals, then it is under Noah's decisions, with who approved and that his is the last approval needed; for Nadia it is in a section of its own, where another approver has to decide | test `a case leaves the decisions of whoever approved it` in `approvals.spec.ts` (red at Step 2) |
 | S5 | interaction | Given S4, when both look at the navigation, then Noah's number counts the case and Nadia's does not | same test as S4 (red at Step 2) |
@@ -36,7 +36,7 @@ beforehand how many approvals it takes.
 | S7 | happy | Given amounts of 500,000.00, 500,000.01, 1,500,000.00 and 1,500,000.01, when a trader or an approver enters one, then the entry and the confirmation say none, one, one and two approvals, to an approver "other approvers", and what happens when the team has too few | test `the page says how many approvals an amount needs` in `words.test.ts` (red at Step 2) |
 | S8 | interaction | Given a partly settled case for the same trade, when Nora requests it once more, then the page warns that an open case exists | test `a partly settled case is still open` in `new-request.test.tsx` (red at Step 2) |
 | S9 | negative | Given a client name of 200 characters, an amount of 12 digits and names of two approvers, when the list is shown at 390, 820 and 1280 px, then nothing is cut off or overlaps, and the accessibility check finds nothing in both schemes | tests `the list fits between phone and desk`, `the list is accessible at both widths`, extended (red at Step 2) |
-| S10 | interaction | Given the confirmation of a request, when read, then it says that the case can be settled at once or in parts, and cancelled until something is settled | test `the page says how many approvals an amount needs`, and a component test of the confirmation (red at Step 2) |
+| S10 | interaction | Given the confirmation of a request, when read, then it says that the case can be settled at once or in parts, and cancelled until something is settled | test `the confirmation says how a case is settled and until when it can be cancelled` in `new-request.test.tsx` (red at Step 2) |
 
 ## Steps
 
