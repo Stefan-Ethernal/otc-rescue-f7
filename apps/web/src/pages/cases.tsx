@@ -320,8 +320,8 @@ function NoMatch({ list }: { list: CaseList }) {
   }
   return (
     <EmptyState title="No case belongs to you">
-      The cases that you create or that somebody hands over to you are listed here. Untick “Only my
-      cases” to see every case of your team.
+      You own a case that you created or received, until it is handed over. Untick “Only my cases”
+      to see every case of your team.
     </EmptyState>
   );
 }

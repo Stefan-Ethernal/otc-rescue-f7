@@ -256,6 +256,7 @@ it('the list says whose case it is', async () => {
   for (const id of ['case-0002', 'case-0001']) {
     const row = await rowOf(id);
     expect(row.textContent.match(/Nora Lind/g)).toHaveLength(1);
+    expect(row).toHaveTextContent('created it');
     expect(row).not.toHaveTextContent(/created by|Niels/);
   }
   expect(main().getByRole('columnheader', { name: 'Owner' })).toBeVisible();
@@ -418,6 +419,8 @@ describe('an empty list says why', () => {
     await open('/cases?mine=true');
     expect(await main().findByText('No case belongs to you')).toBeVisible();
     expect(main().getByText(/Untick “Only my cases” to see every case of your team/)).toBeVisible();
+    expect(main().getByText(/until it is handed over/)).toBeVisible();
+    expect(ownOnly()).toHaveAccessibleDescription(/without those that you have handed over/);
     expect(main().queryByText(/There are no cases yet|No case matches/)).not.toBeInTheDocument();
     cleanup();
 

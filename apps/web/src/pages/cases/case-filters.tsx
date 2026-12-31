@@ -1,5 +1,5 @@
 import type { CaseStatus, Desk } from '@otc/contract';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { useLocation, useNavigate, useNavigationType } from 'react-router';
 import { statusWords } from '../../lib/words';
 import { Field } from '../../ui/field';
@@ -22,6 +22,7 @@ export interface CaseFiltersProps {
 
 /** Narrows the list by changing the address. */
 export function CaseFilters({ list, desks, canOwn }: CaseFiltersProps) {
+  const id = useId();
   const navigate = useNavigate();
   const narrow = (change: Partial<CaseList>) =>
     void navigate(addressOf({ ...currentList(), ...change, page: 1 }));
@@ -67,8 +68,15 @@ export function CaseFilters({ list, desks, canOwn }: CaseFiltersProps) {
             className="size-5 shrink-0 cursor-pointer accent-accent"
             checked={list.mine}
             onChange={({ target }) => narrow({ mine: target.checked })}
+            aria-labelledby={`${id}-label`}
+            aria-describedby={`${id}-hint`}
           />
-          Only my cases
+          <span>
+            <span id={`${id}-label`}>Only my cases</span>
+            <span id={`${id}-hint`} className="block text-sm font-normal text-quiet">
+              Those that you own now, without those that you have handed over
+            </span>
+          </span>
         </label>
       )}
     </search>

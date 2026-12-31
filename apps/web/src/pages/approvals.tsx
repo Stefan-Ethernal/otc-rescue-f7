@@ -147,11 +147,13 @@ function CaseList({ title, lead, cases, desks, isDone = false }: CaseListProps) 
   );
 }
 
-/** Whose case it is, and who created it where that is somebody else. */
+/** Whose case it is, and who created it. */
 function peopleOf({ owner, createdBy }: CaseSummary): Fact[] {
-  const facts = [{ label: 'Owner', value: owner.name }];
-  if (owner.id !== createdBy.id) facts.push({ label: 'Created by', value: createdBy.name });
-  return facts;
+  if (owner.id === createdBy.id) return [{ label: 'Owner and creator', value: owner.name }];
+  return [
+    { label: 'Owner', value: owner.name },
+    { label: 'Created by', value: createdBy.name },
+  ];
 }
 
 /** In the words of the page of the case; nothing while the desk is not known. */

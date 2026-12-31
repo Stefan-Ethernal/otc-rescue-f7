@@ -252,7 +252,7 @@ it('approvals asks nobody who has owned the case', async () => {
   const [plain, given] = within(waiting).getAllByRole('listitem');
   expect(within(waiting).getAllByRole('listitem')).toHaveLength(2);
   expect(plain).toHaveTextContent(/case-0005/);
-  expect(plain).toHaveTextContent(/OwnerNora Lind/);
+  expect(plain).toHaveTextContent(/Owner and creatorNora Lind/);
   expect(plain).not.toHaveTextContent('Created by');
   expect(given).toHaveTextContent(/case-0006/);
   expect(given).toHaveTextContent(/OwnerNiels Aro/);

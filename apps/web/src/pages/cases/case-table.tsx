@@ -98,7 +98,9 @@ function CaseRow({ one, showTeam }: { one: CaseSummary; showTeam: boolean }) {
       </Cell>
       <Cell className="max-lg:order-7" label="Owner">
         {one.owner.name}
-        {one.owner.id !== one.createdBy.id && <Quiet>{`created by ${one.createdBy.name}`}</Quiet>}
+        <Quiet>
+          {one.owner.id === one.createdBy.id ? 'created it' : `created by ${one.createdBy.name}`}
+        </Quiet>
       </Cell>
       <Cell className="max-lg:order-8 max-lg:col-span-2" label="Created">
         <time dateTime={one.createdAt}>{formatMoment(one.createdAt)}</time>
