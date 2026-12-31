@@ -54,9 +54,9 @@ installations of stages 1 and 2, in the browser and over HTTP. What does not hol
 - [x] **Step 5: Check the answers.** Do what `ANSWERS.md` tells Adam, Sami and Nora on the running application, word for word. Expected: every quoted
   text is there. Correct the answer or the application where not.
 
-- [ ] **Step 6: Run the verify skill** (`core:verify`) for the whole stage: a Scenario, Layer, Outcome table from real output.
+- [x] **Step 6: Run the verify skill** (`core:verify`) for the whole stage: a Scenario, Layer, Outcome table from real output.
 
-- [ ] **Step 7: Bring `docs/acceptance.md` up to date**, commit, then the UX review of the whole walk of S4 through `core:pr`; fix blockers and majors.
+- [x] **Step 7: Bring `docs/acceptance.md` up to date**, commit, then the UX review of the whole walk of S4 through `core:pr`; fix blockers and majors.
 
   ```bash
   git add e2e apps packages spec docs/acceptance.md ANSWERS.md
