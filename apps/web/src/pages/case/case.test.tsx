@@ -13,6 +13,7 @@ import { act, cleanup, render, screen, waitFor, within } from '@testing-library/
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw/http';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { formatMoment } from '../../lib/format';
 import { App } from '../../app';
 import { adam, nadia, nora, refusal, sessionOf, startTestServer } from '../../test-server';
 
@@ -2008,6 +2009,12 @@ describe('the dialog offers only who can receive the case', () => {
     ],
     ['an approver, of a trader', noah, large, 'hand it over. Nora Lind no longer can.'],
     [
+      'an approver, of an approved case',
+      nadia,
+      caseOf(nora, event('APPROVED', noah)),
+      'Nora Lind no longer can. Every trader and approver of the team can still settle it. The approval by Noah Vance stays.',
+    ],
+    [
       'an approver, of their own',
       nadia,
       caseOf(nadia),
@@ -2933,6 +2940,7 @@ describe('taking a case over is called so', () => {
 
 describe('the top card says whose case it is', () => {
   const top = () => main().getByText(/^Owner: /).parentElement;
+  const handedAt = formatMoment('2027-03-10T11:00:00.000Z'); // in the zone of this computer
 
   it.each<[string, User, Case, string]>([
     ['without a handover', niels, caseOf(nora), 'Owner: Nora Lind'],
@@ -2941,19 +2949,19 @@ describe('the top card says whose case it is', () => {
       'with the note, to the new owner',
       niels,
       caseOf(nora, handover(nora, niels, 'Call the client')),
-      'Owner: youNora Lind handed it over on 10 Mar 2027, 11:00 UTC.Note: Call the client',
+      `Owner: youNora Lind handed it over on ${handedAt}.Note: Call the client`,
     ],
     [
       'to an administrator, with the last of two handovers',
       adam,
       caseOf(nora, handover(nora, niels, 'Old', 10), handover(nadia, nadia)),
-      'Owner: Nadia BergNadia Berg took it over from Niels Aro on 10 Mar 2027, 11:00 UTC.',
+      `Owner: Nadia BergNadia Berg took it over from Niels Aro on ${handedAt}.`,
     ],
     [
       'to whoever took it over',
       nadia,
       caseOf(nora, handover(nadia, nadia)),
-      'Owner: youYou took it over from Nora Lind on 10 Mar 2027, 11:00 UTC.',
+      `Owner: youYou took it over from Nora Lind on ${handedAt}.`,
     ],
     [
       'and only that once it is final',
