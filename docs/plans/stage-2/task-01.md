@@ -93,7 +93,8 @@ amount Money?
 - [ ] **Step 6: Write the columns.** The new status joins every exhaustive list: nothing brings a case there yet, it allows no action, and the
   filter of the list still refuses it, because `spec/api.md` does not name it before task 03. Creating writes a sum of 0. Settling still settles the whole amount: `append` writes the event with
   the amount and adds it to the sum of the locked case. The answers of the API stay as they are. The three tests that set `SETTLED` by hand write a valid row instead, with
-  the sum and the event with its amount; their assertions stay, and the PR names them.
+  the sum and the event with its amount; their assertions stay, `caseThatIs`
+  returns the case as read back, and the PR names them.
   Command: `pnpm test:api`. Expected: all pass, S1 to S7 among them.
 
 - [ ] **Step 7: Try it from outside.** With a second scratch database of stage 1 and the finished branch: `pnpm db:migrate` twice, then

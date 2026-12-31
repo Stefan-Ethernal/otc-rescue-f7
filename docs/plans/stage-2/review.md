@@ -44,7 +44,7 @@ the fixes the critic was asked about that verdict alone, not for a second pass, 
 
 The code review of the pull request found six more, all accepted: tests of stage 1 that set `SETTLED` by hand (01), tests that would
 have passed without a migration or were green from the start (01 to 04), the case page between tasks 02 and 05 (02), an unnamed proof
-(04), and two stale references (04, index).
+(04), and two stale references (04, index). Its second round asked for the guards to be broken after the implementation (02 to 04).
 
 ## Execution deviations
 

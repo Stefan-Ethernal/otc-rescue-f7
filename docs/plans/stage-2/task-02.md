@@ -43,7 +43,7 @@ says how many approvals it needs and who gave them. The specification and its ch
 | S6 | interaction | Given one approval, when the second comes after the cutoff, with an ended consent or a limit that is full, then 422 as for one approval, the case is `PENDING`, and the first approval stays; the case itself does not count twice in the limit | test `both approvals are checked at their own moment` (red at Step 2) |
 | S7 | interaction | Given Nadia and Noah approve a case of 2,000,000 at the same moment, then both get 200 and the case is `APPROVED` with two approvals and two events | test `two approvals that meet both count` (red at Step 2) |
 | S8 | negative | Given three approvers who meet on it, then two get 200 and one 409 `INVALID_STATE`; on a case that needs one approval, one of two gets 200; one person twice at the same moment gives 200 and 409 `ALREADY_APPROVED` | test `no approval too many counts` (red at Step 2) |
-| S9 | negative | Given an approval that meets a rejection or a cancellation on a case that needs two, then one gets 200 and the other 409 `INVALID_STATE` | test `an approval and a rejection that meet do not both succeed` (a guard: green from the start, seen red at Step 2 by a scratch break) |
+| S9 | negative | Given an approval that meets a rejection or a cancellation on a case that needs two, then one gets 200 and the other 409 `INVALID_STATE` | test `an approval and a rejection that meet do not both succeed` (a guard: green from the start, seen red at Step 4 by a scratch break after the implementation: let an approval pass any missed event and skip the state) |
 | S10 | happy | Given one approval, when Noah rejects, or Nadia, who approved, then `REJECTED`, final, and the approval is still listed; when Nora cancels, then `CANCELLED` | test `one rejection ends a case that has an approval` (red at Step 2) |
 | S11 | interaction | Given the data of stage 1, migrated, when read, then an approved case of 2,000,000 is `APPROVED` with `approvalsNeeded` 2 and one approval and can be settled; a waiting one of 2,000,000 needs two approvals from now on | test `cases of stage 1 follow the new rule only while they wait` (red at Step 2) |
 | S12 | interaction | Given cases with 0, 1 and 2 approvals, when listed, then each item has both fields and no `events`, equal to those of the single case | test `the list says who has approved` (red at Step 2) |
@@ -58,7 +58,7 @@ says how many approvals it needs and who gave them. The specification and its ch
   `APPROVED` case with one of two approvals, for which nothing is missing.
 
 - [ ] **Step 2: Run them and see them fail.** `pnpm test:api test/case-actions.e2e-spec.ts test/case-races.e2e-spec.ts
-  test/case-list.e2e-spec.ts test/migration.e2e-spec.ts` and `pnpm check:fast`. Expected: only the new tests fail.
+  test/case-list.e2e-spec.ts test/migration.e2e-spec.ts` and `pnpm check:fast`. Expected: only the new tests fail, except the guard.
 
 - [ ] **Step 3: Implement the rule.** The number of approvals comes from the amount alone (D22). Under the lock of the case an approval
   is refused in this order: `OWN_CASE`, a state other than `PENDING`, `ALREADY_APPROVED`, then consent and desk. The status changes

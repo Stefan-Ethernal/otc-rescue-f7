@@ -41,7 +41,7 @@ amount. What is settled frees the desk's limit. Every case and the exported file
 | S2 | happy | Given an approved case, when settled at once without an amount, with `amount: null`, or with exactly its amount, then `SETTLED` with one settlement of the whole amount | test `a settlement without an amount settles all that is left` (red at Step 2) |
 | S3 | negative | Given 250,000.00 left, when 250,000.01 is settled, then 422 `SETTLEMENT_TOO_LARGE`, the message says what is left, nothing changes; exactly 250,000.00 works | test `settlements never exceed the amount` (red at Step 2) |
 | S4 | negative | Given an amount of `0`, `-1`, `1.001`, `1e3`, an empty string, a number instead of a string, 13 digits, or a missing reference, when sent, then 400 and nothing changes | test `the amount of a settlement is read like every amount` (red at Step 2) |
-| S5 | negative | Given a pending, rejected, cancelled or settled case, when settled with too large an amount, then 409 `INVALID_STATE` (409 before 422) | test `each state allows only its own actions`, extended (a guard: green from the start, seen red at Step 2 by a scratch break) |
+| S5 | negative | Given a pending, rejected, cancelled or settled case, when settled with too large an amount, then 409 `INVALID_STATE` (409 before 422) | test `each state allows only its own actions`, extended (a guard: green from the start, seen red at Step 4 by a scratch break after the implementation: check the sum before the state) |
 | S6 | negative | Given a partly settled case, when its creator or an approver cancels it, or an approver approves or rejects, then 409 `INVALID_STATE`; the message about cancelling says that a part is settled | test `a partly settled case can only be settled` (red at Step 2) |
 | S7 | interaction | Given two settlements of 300,000 and 200,000 of a case of 400,000 that meet, then one gets 200 and the other 409, and the sum is that of the winner; ten rounds of parts that meet never exceed the amount | test `settlements that meet never exceed the amount` (red at Step 2) |
 | S8 | interaction | Given a settlement that meets a cancellation, then one wins | existing test `an approved case ends only once`, extended by a part (red at Step 2) |
@@ -58,7 +58,7 @@ amount. What is settled frees the desk's limit. Every case and the exported file
 - [ ] **Step 1: Write the failing tests** of the table, the races with `meet`. Unit tests: the life of a case with every pair of
   status and action; `amountLeft` with 12 digits and cents, exact.
 
-- [ ] **Step 2: Run them and see them fail.** `pnpm test:api` and `pnpm check:fast`. Expected: only the new and extended tests fail.
+- [ ] **Step 2: Run them and see them fail.** `pnpm test:api` and `pnpm check:fast`. Expected: only the new and extended tests fail, except the guard.
 
 - [ ] **Step 3: Implement settling.** The rule lives in `src/domain/case-life.ts` as a pure function of the amount, what is settled and
   what is asked for. The order under the lock: state, then the sum. The amount that counts is worked out from the locked case, never from

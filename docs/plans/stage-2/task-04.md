@@ -28,7 +28,7 @@ beforehand how many approvals it takes.
 | Id | Kind | Given / When / Then | Proof |
 | --- | --- | --- | --- |
 | S1 | happy | Given a case of 2,000,000 with Nadia's approval, a case of 600,000 without one, and a partly settled one, when Nora opens the list, then the first says that one of two approvals is there and by whom, the second that an approval is missing, the third how much is settled and how much is left with the currency, on a desktop and a phone | test `the list shows approvals and settlements at a glance` in `cases.spec.ts` (red at Step 2) |
-| S2 | negative | Given an approved case above 1,500,000.00 with one approval, as stage 1 left it, when listed, then nothing is said to be missing | test `an older approved case misses nothing` in `cases.test.tsx` (a guard: green from the start, seen red at Step 2 by a scratch break) |
+| S2 | negative | Given an approved case above 1,500,000.00 with one approval, as stage 1 left it, when listed, then nothing is said to be missing | test `an older approved case misses nothing` in `cases.test.tsx` (a guard: green from the start, seen red at Step 4 by a scratch break after the implementation: count what is missing without looking at the status) |
 | S3 | happy | Given the filter, when opened, then "Partly settled" is among the open statuses, narrows the list, stays in the address and in the saved file | test `the partly settled cases can be narrowed` in `cases.spec.ts` (red at Step 2) |
 | S4 | happy | Given a case that Nadia approved first, when she and Noah open Approvals, then it is under Noah's decisions, with who approved and that his is the last approval needed; for Nadia it is in a section of its own, where another approver has to decide | test `a case leaves the decisions of whoever approved it` in `approvals.spec.ts` (red at Step 2) |
 | S5 | interaction | Given S4, when both look at the navigation, then Noah's number counts the case and Nadia's does not | same test as S4 (red at Step 2) |
@@ -44,7 +44,7 @@ beforehand how many approvals it takes.
   the API with `apiAs`.
 
 - [ ] **Step 2: Run them and see them fail.** `pnpm test:unit` and `pnpm build && pnpm test:e2e tests/approvals.spec.ts tests/cases.spec.ts
-  tests/new-request.spec.ts`. Expected: only the new and extended tests fail.
+  tests/new-request.spec.ts`. Expected: only the new and extended tests fail, except the guard.
 
 - [ ] **Step 3: Implement.** Words first, numbers with them: "1 of 2 approvals: Nadia Berg", "250,000.00 of 2,000,000.00 EUR settled, 1,750,000.00 EUR
   left". Colour never says something alone. The status column of the table holds it, so that no column is added. `waitsFor` decides in
