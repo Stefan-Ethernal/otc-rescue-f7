@@ -109,6 +109,7 @@ it.each([nora, adam])('clients are found without accents: $name', async (person)
   await userEvent.clear(field);
   await userEvent.type(field, 'mueller');
   expect(screen.getByText(/^No client has “mueller” in the name/)).toBeVisible();
+  expect(screen.getByText(/Müller or Muller, not Mueller/)).toBeVisible();
 });
 
 it('marks alone find no client', async () => {

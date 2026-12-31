@@ -389,6 +389,17 @@ describe('the list of cases (e2e)', () => {
     expect(await idsOf(nora, { q: '´' })).toEqual([withMark.id]);
   });
 
+  it('letters of other scripts keep their parts', async () => {
+    await importClients({ id: 'client-41', name: 'ガス 각' });
+    const { id } = await createCase(nora, { clientId: 'client-41' });
+    for (const q of ['\u3099', '゛', 'カス', '가']) {
+      expect(await idsOf(nora, { q }), `${JSON.stringify(q)}`).toEqual([]);
+    }
+    for (const q of ['ガス', '각', '각'.normalize('NFD')]) {
+      expect(await idsOf(nora, { q }), `${JSON.stringify(q)}`).toEqual([id]);
+    }
+  });
+
   it('a name as it is stored finds its own cases', async () => {
     const names = ['´´', 'O´Brien Ltd', '\u0958'.repeat(200)];
     expect(Array.from(names[2]!.normalize('NFC'))).toHaveLength(400);

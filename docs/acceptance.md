@@ -136,7 +136,7 @@ command does not exist. It does not run the tests: `pnpm check` does, and `pnpm 
 | A page after the last one is empty. | a page after the last one is empty |
 | `q` is looked for anywhere in the case's id and in the client's name. | the search looks into number and client |
 | `%`, `_` and the like have no special meaning. | wildcards are ordinary characters |
-| In the name, letter case, accents and other marks do not count, neither in `q` nor in the name | the search does not mind accents<br>both ways to write an accent are the same |
+| In the name, letter case and the accents of Latin, Greek and Cyrillic letters do not count, neither in `q` nor in the name | the search does not mind accents<br>letters of other scripts keep their parts<br>both ways to write an accent are the same |
 | `ß` is the same as `ss`, `ø` as `o`, `ł` as `l`, `đ` as `d`, `æ` as `ae` and `œ` as `oe`. | letters without a plain form are found by their usual spelling |
 | Marks alone find only a name that has them as they were typed. | marks alone find nothing<br>a name as it is stored finds its own cases |
 | Of two cases with the same time, the one created later comes first. | the newest case comes first |

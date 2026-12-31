@@ -2,7 +2,7 @@ import type { Client } from '@otc/contract';
 import { type ReactNode, useRef, useState } from 'react';
 import { formatDay } from '../lib/format';
 import { useClients } from '../lib/queries';
-import { searchable } from '../lib/search';
+import { searchable, umlautAdvice } from '../lib/search';
 import { useSession } from '../lib/session';
 import { failureWords, jurisdictionName, teamName } from '../lib/words';
 import { Button, ButtonLink } from '../ui/button';
@@ -128,7 +128,7 @@ function SearchableClients({ clients }: { clients: readonly Client[] }) {
             </Button>
           }
         >
-          Check the spelling, or search for a part of it.
+          {`Check the spelling, or search for a part of it.${umlautAdvice(search)}`}
         </EmptyState>
       )}
     </div>

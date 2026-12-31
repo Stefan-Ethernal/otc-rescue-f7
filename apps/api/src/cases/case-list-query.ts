@@ -67,6 +67,7 @@ export function matchingCases(on: Db | Tx, user: User, { status, deskId, q }: Ca
 
 /**
  * The text as the search compares it (decision D32). `searchable` of the page Clients does the same.
+ * What is left is composed again, so that the parts of a Korean syllable or a Japanese letter stay together.
  * The capital letters are listed too, because `lower` knows only ASCII under some collations.
  */
 function comparable(
@@ -75,7 +76,7 @@ function comparable(
 ) {
   return fns.raw`
     replace(replace(replace(replace(replace(replace(translate(
-      lower(regexp_replace(normalize(${text}::text, NFKD), '[\\u0300-\\u036F]', '', 'g')),
+      lower(normalize(regexp_replace(normalize(${text}::text, NFKD), '[\\u0300-\\u036F]', '', 'g'), NFC)),
       'øØłŁđĐ', 'oolldd'),
       'ß', 'ss'), 'ẞ', 'ss'), 'æ', 'ae'), 'Æ', 'ae'), 'œ', 'oe'), 'Œ', 'oe')`.returns('pg/text@1');
 }

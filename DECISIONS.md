@@ -371,8 +371,10 @@ the saved clients keep commas.
 
 ## D32: What the search takes as the same letter
 
-Letter case, accents and other marks do not count, in what is typed and in the name of the client. `ß` is `ss`, `ø` is `o`,
-`ł` is `l`, `đ` is `d`, `æ` is `ae` and `œ` is `oe`, small and capital. "Mueller" does not find "Müller". The list, its file
+Letter case and the accents of Latin, Greek and Cyrillic letters do not count, in what is typed and in the name of the client;
+the parts of a Korean syllable or a Japanese letter stay together. `ß` is `ss`, `ø` is `o`,
+`ł` is `l`, `đ` is `d`, `æ` is `ae` and `œ` is `oe`, small and capital. "Mueller" does not find "Müller", and
+the pages say so when nothing is found. The list, its file
 and the page Clients follow the same rule; the API applies it in SQL and the page in the browser, because they share no
 code (T2). The number of a case is compared as before.
 

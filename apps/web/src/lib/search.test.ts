@@ -17,6 +17,7 @@ describe('searchable', () => {
     ['ægir œuvre', 'aegir oeuvre'],
     ['Đorđe', 'dorde'],
     ['50％', '50%'],
+    ['ガス 각', 'ガス 각'],
   ])('takes %s as %s', (text, expected) => {
     for (const form of ['NFC', 'NFD']) {
       expect(searchable(text.normalize(form)), `${form}`).toBe(expected);

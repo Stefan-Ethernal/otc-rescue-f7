@@ -8,3 +8,6 @@
 - Decided (class 4): on the page Clients the search by id ignores accents too; the case number in the API is compared as before. Evidence: the page searches names and ids in one expression. Undo: use `searchable` for the name only.
 - Decided (class 4): `％` finds a name with `%`, so that half of S5 was red at Step 2. Evidence: NFKD folds it (facts of the index). Undo: remove `'％'` from the test.
 - Decided (class 4): `spec/product.md` says that clients are searched by name in the same way. Evidence: D32 covers that page. Undo: remove the sentence and its row in `docs/acceptance.md`.
+- Decided (class 4): only the accents of Latin, Greek and Cyrillic letters are dropped, and the rest is composed again. Evidence: code review round 1: `가` found `각`, and a Japanese mark alone found `ガス`. Undo: drop the second `normalize` in `comparable` and `searchable`.
+- `apps/web/src/pages/cases.tsx` and `cases/cases.test.tsx` join Touches: both pages say what to type instead of "Mueller" when nothing is found. Why: UX review, major 1. Approved by: docs/brief-3.md (decide yourself).
+- For task 06: `apps/web/src/pages/cases.tsx` got the advice `umlautAdvice` in its empty state: keep it when the filter "Only my cases" joins that text. Why: changed in task 03. Approved by: main session.
