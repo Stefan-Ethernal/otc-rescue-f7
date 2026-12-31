@@ -42,6 +42,10 @@ fixes the critic was asked about that verdict alone, not for a second pass, and 
 | 10 | minor | 07 S9 | A handover can now turn an open cancel or approve dialog into a 403 | accepted: in S9 and Step 5 |
 | 11 | minor | D36 | Refusing a note of spaces is narrower than the brief | accepted: kept, as deviation 3 |
 
+The code review of the pull request (#25) found seven more, all accepted: browser tests that list the buttons of a case (07, the only
+major), a notice that asks for commas (02), a commit before the final clone check (09), the entries of `DECISIONS.md` to correct (05, 07),
+and two proofs that did not fit their task (05, 06).
+
 ## Execution deviations
 
 Not kept here: each task's deviations live in `deviations/task-NN.md` (heading `# Task NN deviations`, one

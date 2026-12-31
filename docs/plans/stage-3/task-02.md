@@ -49,7 +49,8 @@ named with its reason, in both forms.
 
 - [ ] **Step 4: Read either form on the page.** `readClientFile` of the page does the same for the preview. The page still sends the bytes it was given.
   `FileRules` says that the values are separated by commas or semicolons, that a name with that character stands in quotes, which a
-  spreadsheet does by itself, and "Save the file as “CSV UTF-8”" without "with commas". The template and the saved clients keep commas.
+  spreadsheet does by itself, and "Save the file as “CSV UTF-8”" without "with commas". So does the notice
+  beside a wrong header, which says "with commas between the values" today; the test of S5 in `import.test.tsx` reads it. The template and the saved clients keep commas.
 
 - [ ] **Step 5: Run them and see them pass.** The commands of Step 2. Expected: all pass.
 

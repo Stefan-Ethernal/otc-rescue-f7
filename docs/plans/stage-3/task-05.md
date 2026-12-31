@@ -20,12 +20,11 @@ owned. The list and the file can be narrowed to one's own cases. `spec/` describ
   `apps/api/test/migration.e2e-spec.ts`
 - Modify: `packages/contract/index.d.ts`, `apps/web/src/lib/shapes.ts`, `apps/web/src/lib/case-progress.ts`,
   `apps/web/src/lib/case-progress.test.ts`
-- Modify, only to give the cases made by hand `owner` and `previousOwners`: `apps/web/src/frame.test.tsx`,
+- Modify, only to give the cases made by hand `owner` and `previousOwners` (and S19): `apps/web/src/frame.test.tsx`,
   `apps/web/src/pages/approvals.test.tsx`, `apps/web/src/pages/case/allowed-actions.test.ts`, `apps/web/src/pages/case/case.test.tsx`,
   `apps/web/src/pages/cases/cases.test.tsx`, `apps/web/src/pages/new-request/new-request.test.tsx`, `e2e/tests/cases.spec.ts`,
   `e2e/tests/approvals.spec.ts`
-- Modify: `spec/product.md`, `spec/api.md`, `docs/acceptance.md`, `scripts/contract-check.ts`, `DECISIONS.md` (D34 to D37; D8, D22, D24 where
-  they say "creator"; D15 and D23 name handovers among the acts that meet; D20 says that the contract may grow where the page would else say
+- Modify: `spec/product.md`, `spec/api.md`, `docs/acceptance.md`, `scripts/contract-check.ts`, `DECISIONS.md` (D34 to D37; D15 and D23 name handovers among the acts that meet; D20 says that the contract may grow where the page would else say
   something untrue, with a link to D35), `docs/architecture.md`
 
 **Interfaces:**
@@ -68,6 +67,7 @@ New tests are in `handover.e2e-spec.ts` unless another file is named; all are re
 | S16 | interaction | Given a handover after settlements and approvals, when the list and the case are read, then `approvals` and `settlements` are unchanged, both show the same owners, and the file has the note of the handover as the last one | tests `the owner hands a case over`, `the last event is the one that happened last`, extended |
 | S17 | negative | Given notes with `=1+1`, `<script>` and line breaks, when exported or read, then they are text | test `what people typed stays text in a spreadsheet`, extended |
 | S18 | happy | Given only `spec/api.md`, when the contract check runs, then both routes, both codes, the fields and `mine` are as described, for every role | live: `pnpm check:contract` → `contract: ok` |
+| S19 | interaction | Given a pending case that an approver has owned or owns, when the page counts what waits for them, then the number in the navigation leaves it out | test `the number leaves out what one has owned` in `frame.test.tsx` and `case-progress.test.ts` |
 
 ## Steps
 
@@ -113,11 +113,11 @@ pnpm check:acceptance & pnpm check:contract & wait
 flock /tmp/otc-check-clone.lock pnpm check:clone
 ```
 
-Expected: all green; proves S1 to S18.
+Expected: all green; proves S1 to S19.
 
 ## Done when
 
 - Owners and approvers hand open cases over inside the team, and every refusal has the code of the brief (S1 to S6, S11, S12).
 - Rights follow the owner, and nobody ever decides on a case they owned, at the same moment neither (S7 to S10).
 - The list and the file narrow to the own cases (S13), and older cases, repeated requests, approvals and settlements work as before (S14 to S17).
-- `spec/` describes it, and a program that knows only the contract agrees (S18).
+- `spec/` describes it, and a program that knows only the contract agrees (S18); the page already counts by ownership (S19).

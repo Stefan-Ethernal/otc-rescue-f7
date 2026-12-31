@@ -11,7 +11,7 @@ they may decide on.
 - Modify: `apps/web/src/pages/cases.tsx`, `apps/web/src/pages/cases/case-filters.tsx`, `apps/web/src/pages/cases/list-address.ts`,
   `apps/web/src/pages/cases/list-address.test.ts`, `apps/web/src/pages/cases/case-table.tsx`, `apps/web/src/pages/cases/cases.test.tsx`
 - Modify: `apps/web/src/pages/approvals.tsx`, `apps/web/src/pages/approvals.test.tsx`, `apps/web/src/lib/approval-words.ts` (new functions
-  only), `apps/web/src/frame.test.tsx`
+  only)
 - Modify: `apps/web/src/pages/new-request/same-trades.tsx`, `apps/web/src/pages/new-request/new-request.test.tsx`
 - Modify: `e2e/tests/cases.spec.ts`, `e2e/tests/approvals.spec.ts`, `DECISIONS.md` (D19: the address)
 
@@ -27,11 +27,11 @@ they may decide on.
 | --- | --- | --- | --- |
 | S1 | happy | Given Nora with own, given and received cases, when she chooses "Only my cases", then the list has those she owns, the count says how many, the address has `mine=true`, and Back leads to the list before | test `the list is narrowed to one's own cases` in `cases.spec.ts` (red at Step 2) |
 | S2 | happy | Given that list with a search and a status, when saved as a file, then the file has exactly its cases, all pages | same test (red at Step 2) |
-| S3 | negative | Given `?mine=yes`, `?mine=` or `?mine=true&mine=false` in the address, when opened, then the meaningless is dropped and no error is shown; "Clear the filters" clears it too | test `the address says only what has a meaning`, extended (red at Step 2) |
+| S3 | negative | Given `?mine=yes`, `?mine=` or `?mine=true&mine=false` in the address, when opened, then the meaningless is dropped and no error is shown; "Clear the filters" clears it too | test `wrong values are dropped` in `list-address.test.ts`, extended (red at Step 2) |
 | S4 | negative | Given Adam, when he opens the list or an address with `mine=true`, then he is not offered the choice and sees the cases of both teams: he owns none | test `an administrator is not asked for own cases` in `cases.test.tsx` (red at Step 2) |
 | S5 | happy | Given a case that Nora created and Niels owns, when listed, then the row says who owns it and who created it; for a case never handed over it names the person once | test `the list says whose case it is` in `cases.test.tsx` (red at Step 2) |
 | S6 | negative | Given nobody's case matches `mine`, when shown, then the page says that no case belongs to the person and how to see those of the team, not that there are none | test `no own case is not no case` in `cases.test.tsx` (red at Step 2) |
-| S7 | interaction | Given pending cases that Nadia created and gave away, received and gave away, owns now, or took nothing to do with, when she opens Approvals, then only the last waits for her decision and is counted in the navigation; the others stand under a heading that is true for all three | test `approvals asks nobody who has owned the case` in `approvals.test.tsx`, and `frame.test.tsx` for the number (red at Step 2) |
+| S7 | interaction | Given pending cases that Nadia created and gave away, received and gave away, owns now, or took nothing to do with, when she opens Approvals, then only the last waits for her decision; the others stand under a heading that is true for all three | test `approvals asks nobody who has owned the case` in `approvals.test.tsx` (red at Step 2) |
 | S8 | negative | Given a case that needs two approvals, when Approvals says who may give the second, then it leaves out the owner, everybody who owned it and who approved, by name, without saying that they are approvers | test `the second approver is somebody without a part in it` in `approvals.test.tsx` (red at Step 2) |
 | S9 | interaction | Given the list at 390 and 1280 px in both schemes, when used by keyboard, then the choice is reachable and named, and the accessibility check finds nothing | test `the list is accessible at both widths`, extended (red at Step 2) |
 

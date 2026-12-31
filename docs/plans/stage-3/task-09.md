@@ -31,7 +31,8 @@ written.
 - [ ] **Step 2: Bring the guides up to date.** `CLAUDE.md`: `docs/brief-3.md`, `docs/plans/stage-3/`, `ANSWERS.md`, `stage-2.sql`, at most 150 lines.
   `docs/architecture.md`: ownership, where a new event type has to be added, the module of the team. `README.md`: the update from stage 2.
 
-- [ ] **Step 3: Run the final checks** on a clean checkout of `origin/main` plus these documents: `pnpm check` alone; then `pnpm check:acceptance` and
+- [ ] **Step 3: Run the final checks** on this branch, up to date with `origin/main`: first commit the documents of Steps 1 and 2, because
+  `pnpm check:clone` tests the commit and refuses open changes. Then `pnpm check` alone; then `pnpm check:acceptance` and
   `pnpm check:contract` beside each other; then `pnpm check:clone`. Expected: green. A failure is fixed in a PR of its own before the report.
 
 - [ ] **Step 4: Write `REPORT.md` last.** What changed in stage 3 for traders, approvers, administrators and callers of the API (two routes, `mine`, `owner`,
@@ -40,7 +41,7 @@ written.
   changed them, and the new ones; what was not verified. No statement without output behind it. Its last line is `STATUS: STAGE 3 DONE`.
   Command: `tail -n 1 REPORT.md` and a search for the words of S2. Expected: the line, and no hit.
 
-- [ ] **Step 5: Commit**, open the PR through `core:pr`, merge on green.
+- [ ] **Step 5: Commit** the report as a commit of its own, open the PR through `core:pr`, merge on green.
 
   ```bash
   git add README.md CLAUDE.md docs DECISIONS.md REPORT.md

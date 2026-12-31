@@ -12,7 +12,9 @@ the history who gave it to whom. The page offers each person what they may do no
 - Modify: `apps/web/src/pages/case.tsx`, `apps/web/src/pages/case/action-dialog.tsx`, `apps/web/src/pages/case/allowed-actions.ts`,
   `apps/web/src/pages/case/allowed-actions.test.ts`, `apps/web/src/pages/case/case-facts.tsx`, `apps/web/src/pages/case/case-history.tsx`,
   `apps/web/src/pages/case/case.test.tsx`, `apps/web/src/lib/queries.ts`, `apps/web/src/lib/queries.test.ts`
-- Modify: `e2e/tests/case.spec.ts`, `DECISIONS.md` (D38; D30, whose reasons "no route gives the people of a team" and "changes a contract that is given" are no longer true)
+- Modify: `e2e/tests/case.spec.ts`; `e2e/tests/journey.spec.ts`, `e2e/tests/upgrade.spec.ts` and `e2e/tests/roles.spec.ts`, which list the exact
+  buttons of an open case
+- Modify: `DECISIONS.md` (D38; D28, which says of every other action that sending it again counts once; D30, whose reasons "no route gives the people of a team" and "changes a contract that is given" are no longer true)
 
 **Interfaces:**
 
@@ -42,12 +44,14 @@ the history who gave it to whom. The page offers each person what they may do no
 
 - [ ] **Step 1: Write the failing tests** of the table. In component tests the server of `test-server.ts` answers.
 
-- [ ] **Step 2: Run them and see them fail.** `pnpm test:unit` and `pnpm build && pnpm test:e2e tests/case.spec.ts`. Expected: only the new and extended
-  tests fail.
+- [ ] **Step 2: Run them and see them fail.** `pnpm test:unit` and `pnpm build && pnpm test:e2e tests/case.spec.ts tests/journey.spec.ts
+  tests/upgrade.spec.ts tests/roles.spec.ts`. Expected: only the new and extended tests fail.
 
 - [ ] **Step 3: Rights and words.** `CaseAction` gets `handover`: offered in the three open statuses to the owner and to approvers. `mayReject` asks
   `hasOwned`, `cancelling` asks `isOwner`. Every text that names `createdBy` because of a right or as the person to tell names the owner; facts
   keep the creator and gain the owner. Go through each use of `createdBy` in `pages/case*`.
+  The new button joins the expected lists of `journey.spec.ts`, `upgrade.spec.ts` and `roles.spec.ts`, and the handover its `ACTIONS`; the PR names these
+  tests. Task 08 adds the new cases there.
 
 - [ ] **Step 4: The dialog.** `useTeam` in `queries.ts`. The field is a `select` with names and roles, empty at first; "You" is said of the reader. The
   dialog shows what the handover changes: the new owner may cancel and hand on, the old one no longer (except an approver, by the role), and S5. The
@@ -61,7 +65,7 @@ the history who gave it to whom. The page offers each person what they may do no
 
 - [ ] **Step 7: Run them and see them pass.** The commands of Step 2. Expected: all pass.
 
-- [ ] **Step 8: Write D38 and D30, commit**, then the UX review through `core:pr`: the case before and after as Nora, Niels, Nadia and Adam, the dialog with a
+- [ ] **Step 8: Write D38, D28 and D30, commit**, then the UX review through `core:pr`: the case before and after as Nora, Niels, Nadia and Adam, the dialog with a
   trader and with an approver chosen, at both widths and in both schemes.
 
   ```bash
