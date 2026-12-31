@@ -226,14 +226,18 @@ describe('acting on a case (e2e)', () => {
 
     const more = await settle('400000.01');
     expectError(more, 422, 'SETTLEMENT_TOO_LARGE');
-    expect((more.body as ErrorBody).message).toContain('400,000.00 EUR');
+    expect((more.body as ErrorBody).message).toBe(
+      'Only 400,000.00 EUR of this case is left to settle. Please enter that amount or less.',
+    );
     expect((await read(id)).status).toBe('APPROVED');
 
     const part = expectCase(await settle('150000'), 'PARTIALLY_SETTLED');
     for (const amount of ['250000.01', '400000', '999999999999.99']) {
       const refused = await settle(amount);
       expectError(refused, 422, 'SETTLEMENT_TOO_LARGE', amount);
-      expect((refused.body as ErrorBody).message).toContain('250,000.00 EUR');
+      expect((refused.body as ErrorBody).message).toBe(
+        'Only 250,000.00 EUR of this case is left to settle. Please enter that amount or less.',
+      );
     }
     expect(await read(id)).toEqual(part);
 
@@ -611,6 +615,20 @@ describe('acting on a case (e2e)', () => {
       expect([foreign.status, foreign.body], `${action}`).toEqual([404, unknown.body]);
     }
     expect(await read(before.id)).toEqual(before);
+
+    // An amount that is too large must not give away that there is a case, or what is left of it.
+    const approved = await createApproved();
+    const { id } = await createApproved();
+    const part = { body: { amount: '150000', reference: 'SET-1' } };
+    const partly = expectCase(await act(nora, id, 'settle', part), 'PARTIALLY_SETTLED');
+    const tooMuch = { body: { amount: '999999999999.99', reference: 'SET-2' } };
+    const unknown = await act(sofia, 'case-9999', 'settle', tooMuch);
+    expectError(unknown, 404, 'NOT_FOUND');
+    for (const c of [approved, partly]) {
+      const foreign = await act(sofia, c.id, 'settle', tooMuch);
+      expect([foreign.status, foreign.body], `${c.status}`).toEqual([404, unknown.body]);
+      expect(await read(c.id)).toEqual(c);
+    }
   });
 
   it('an approval is checked at its own moment', async () => {

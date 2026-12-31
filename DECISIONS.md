@@ -267,6 +267,8 @@ else is 400. Missing or `null`, it is all that is left at the moment when the se
 before the sum, so more than is left of a case that cannot be settled is 409 `INVALID_STATE`. That includes a
 settlement that meets another one (D23), even where both would fit. `SETTLEMENT_TOO_LARGE` has no `details`; its message
 says how much is left. The same reference may be used twice, and two equal settlements one after the other are two.
+The number of settlements of a case has no limit. That is an accepted risk: only signed-in people of the team can add
+one, each one is logged, and the brief names no limit.
 
 - **Why:** `spec/api.md` has one form of money and puts 409 before 422. Parts of a trade can be equal, and one payment
   can cover several of them.

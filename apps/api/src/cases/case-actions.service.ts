@@ -40,16 +40,25 @@ const EVENT_OF: Readonly<Record<CaseAction, CaseEventType>> = {
   cancel: 'CANCELLED',
 };
 
-/** What a person does to a case. */
-export interface Act {
-  readonly action: CaseAction;
+interface ActBase {
   readonly user: User;
   readonly now: Date;
   /** The reason or the reference. */
   readonly note: string | null;
-  /** What a settlement settles, in hundredths; `null` for all that is left. */
-  readonly amount?: bigint | null;
 }
+
+interface Settling extends ActBase {
+  readonly action: 'settle';
+  /** What it settles, in hundredths; `null` for all that is left. */
+  readonly amount: bigint | null;
+}
+
+interface OtherAct extends ActBase {
+  readonly action: Exclude<CaseAction, 'settle'>;
+}
+
+/** What a person does to a case. */
+export type Act = Settling | OtherAct;
 
 @Injectable()
 export class CaseActionsService {
@@ -75,11 +84,8 @@ export class CaseActionsService {
     return stored;
   }
 
-  private async actLocked(
-    tx: Tx,
-    seen: StoredCase,
-    { action, user, now, note, amount = null }: Act,
-  ): Promise<StoredCase> {
+  private async actLocked(tx: Tx, seen: StoredCase, act: Act): Promise<StoredCase> {
+    const { action, user, now, note } = act;
     const stored = await this.cases.lock(tx, seen.id, teamSeenBy(user));
     if (!stored) throw await this.cases.notFound(tx, seen.id, user);
 
@@ -102,11 +108,11 @@ export class CaseActionsService {
       await this.trades.requirePossible(tx, trade, now, stored.id);
     }
     const change = { type: EVENT_OF[action], at: now, by: user, note };
-    if (action !== 'settle') {
+    if (act.action !== 'settle') {
       return this.cases.append(tx, stored, { ...change, status, amount: null });
     }
     // From the locked case, because what is left may have changed since it was first read.
-    const settled = settlementOf(stored.amount, stored.settledAmount, amount);
+    const settled = settlementOf(stored.amount, stored.settledAmount, act.amount);
     if (!settled) throw tooLarge(stored);
     return this.cases.append(tx, stored, { ...change, ...settled });
   }
@@ -142,7 +148,7 @@ function tooLarge({ amount, settledAmount, currency }: StoredCase): ApiError {
   const left = formatHundredths(amount - settledAmount).replaceAll(/\B(?=(?:\d{3})+\.)/g, ',');
   return new ApiError(
     'SETTLEMENT_TOO_LARGE',
-    `This is more than what is left to settle of this case: ${left} ${currency}.`,
+    `Only ${left} ${currency} of this case is left to settle. Please enter that amount or less.`,
   );
 }
 
