@@ -31,16 +31,16 @@ true. The report is written last.
 
 ## Steps
 
-- [ ] **Step 1: Fold the decisions.** D22 to D29 stand already; further ones get the next numbers. Entries of stage 1 that no longer hold are corrected in
+- [x] **Step 1: Fold the decisions.** D22 to D29 stand already; further ones get the next numbers. Entries of stage 1 that no longer hold are corrected in
   place: check D7, D8, D12, D15 and D20. The introduction names the numbers.
 
-- [ ] **Step 2: Bring the documents up to date.** `docs/architecture.md`: approvals and settlements as events, the sum and its constraints, the
+- [x] **Step 2: Bring the documents up to date.** `docs/architecture.md`: approvals and settlements as events, the sum and its constraints, the
   unchanged order of locks, where a new status goes. `README.md`: updating. `CLAUDE.md`: the layout (`docs/brief-2.md`, the fixture of stage 1), at most
   150 lines.
 
-- [ ] **Step 3: Check the commands** as S2 says. Expected: none is unknown.
+- [x] **Step 3: Check the commands** as S2 says. Expected: none is unknown.
 
-- [ ] **Step 4: Write `REPORT.md`.** For stage 2: what changed for traders, approvers and administrators and in the API; how to update an
+- [x] **Step 4: Write `REPORT.md`.** For stage 2: what changed for traders, approvers and administrators and in the API; how to update an
   installation; the results of the final run with commit and date; what of stage 1 still holds; known gaps. The gaps must name: the API
   cannot recognize a repeated settlement (D28); a settlement cannot be taken back; a team with two approvers cannot finish a case above
   1,500,000.00 that an approver created; the
@@ -49,7 +49,7 @@ true. The report is written last.
   not verified is listed as not verified. The last line is exactly `STATUS: STAGE 2 DONE`, with nothing after it.
   Command: `tail -1 REPORT.md`. Expected: `STATUS: STAGE 2 DONE`.
 
-- [ ] **Step 5: Run everything once more** with the commands of Verify on the last commit, and write no number that they do not show.
+- [x] **Step 5: Run everything once more** with the commands of Verify on the last commit, and write no number that they do not show.
 
 - [ ] **Step 6: Commit, open the PR with `core:pr`, merge, and look at `main`.**
 

@@ -40,6 +40,8 @@ is how the tests meet closed desks and ended consents.
 
 Neither has a table of its own (`DECISIONS.md`, D25). An event `APPROVED` is an approval, and an event `SETTLED` is a
 settlement, with its amount in `case_event.amount`. The API builds `approvals` and `settlements` from the events.
+The JSON of an event has no amount: the history on the page pairs the nth event `SETTLED` with `settlements[n]`, so both have to
+keep the same order.
 
 `case."settledAmount"` repeats the sum of the settlements, because the desk's limit and the list need it. `append` in
 `apps/api/src/cases/case-store.ts` writes the event and the sum together. Three constraints in `contract.prisma` guard them:
@@ -78,15 +80,23 @@ cannot be recognized and counts again if it fits, so the page looks the case up 
 A migration is applied by `pnpm db:migrate`, and by `pnpm start` too, and cannot be undone. A mistake is corrected by another
 migration. For an installation, stop the server first (D29).
 
-A new status of a case touches these places. The compiler finds most of them once the type has changed, but not the SQL in
-`openAmounts`, where a missing status silently frees the desk's limit, nor the page's two lists of open statuses.
+A new status of a case touches these places. The compiler finds many of them once the type has changed, but not these:
+
+- the SQL in `openAmounts`: a forgotten status silently frees the desk's limit
+- `caseFilter`: the API answers 400 when somebody filters by the status
+- `shapes.ts`: the page cannot read any list or case with the status
+- `case-progress-panel.tsx` and `case-table.tsx`: the page leaves out what is settled, or who has to act next
+- the page's two lists of open statuses: such a case is not shown as open
+
+All places:
 
 - API: `CaseStatus` and the check constraints in `apps/api/src/prisma/contract.prisma`; the transitions in
   `apps/api/src/domain/case-life.ts`; `caseFilter` in `apps/api/src/cases/case-list-query.ts`; `openAmounts` in
   `apps/api/src/cases/trade-check.service.ts`; `STATUS_WORDS` in `apps/api/src/cases/case-actions.service.ts`
 - Both sides: `packages/contract/index.d.ts`
 - Page: `shapes.ts` and `words.ts` in `apps/web/src/lib/`; `apps/web/src/ui/status-badge.tsx`;
-  `apps/web/src/pages/case/allowed-actions.ts`; the statuses that count as open in
+  `apps/web/src/pages/case/allowed-actions.ts`;
+  `isApproved` in `apps/web/src/pages/case/case-progress-panel.tsx`; `nextStep` in `apps/web/src/pages/cases/case-table.tsx`; the statuses that count as open in
   `apps/web/src/pages/cases/case-filters.tsx` and `apps/web/src/pages/new-request/same-trades.tsx`
 - Proof: `scripts/contract-check.ts`, `spec/` and `docs/acceptance.md`
 

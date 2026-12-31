@@ -2,7 +2,7 @@
 
 What `spec/product.md` and `spec/api.md` leave open, and how this project settled it. Each entry has
 the decision, its reason and the option that was turned down. D1 to D30 are about behaviour, T1 to T8
-about technology.
+about technology. "The brief" in D22 to D30 is `docs/brief-2.md`.
 
 ## D1: The test clock takes only real moments
 
@@ -304,7 +304,8 @@ that succeeds, it offers no action. Then it says whether the settlement is there
 same amount and reference, added after the case was loaded for this sending. If it is not there, the page says
 that it may still arrive, and a new settlement starts from the case as loaded. When the answer was unclear, the page leaves
 out the words of the failure, because they end with "try again". A refusal (409 or 422) is a clear answer: the dialog stays
-open with its message, the amount and the reference. The other actions can still be sent again
+open with its message, the amount and the reference, unless the case can no longer be settled; then it closes, and a notice says
+what happened and keeps what was typed. The other actions can still be sent again
 from the dialog, because they count only once.
 
 - **Why:** two equal parts are legitimate and the contract gives a settlement no id (D26), so the API would count a
@@ -329,9 +330,11 @@ transaction, so a failed one changes nothing and can be repeated. `pnpm start` s
 
 ## D30: The page says that a case waits, not who is missing
 
-Where an approval is missing, the page says how many, and that the case waits when the team has too few approvers. It does
-not name the people who may still approve, and it does not say that a team has too few of them. It says that no message is
-sent, so whoever is in a hurry tells the approvers. The list shows the approvals of pending, approved, partly settled and
+Where an approval is missing, everybody who may see the case reads how many. That the case waits when the team has too few
+approvers is said on the new request and after creating when two approvals are needed, on Approvals, and on the case to an
+approver who approved it, or who created one that needs two. That no message is sent is said after creating, on Approvals, and
+on a pending case to everybody of the team who cannot approve it now. The page does not name the people who may still
+approve, and it does not say that a team has too few of them. The list shows the approvals of pending, approved, partly settled and
 settled cases, and none for rejected and cancelled ones; the page of the case shows them always.
 
 - **Why:** no route gives the people of a team, and the brief lists the fields that a case gets. "Approved by" beside
