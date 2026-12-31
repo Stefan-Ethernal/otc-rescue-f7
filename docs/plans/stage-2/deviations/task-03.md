@@ -11,3 +11,11 @@
 - Decided (class 4): the headline of a partly settled case stays as it is. Evidence: it follows from the UX review of task 01. Undo: restore the line of the task file.
 - Decided (class 4): the contract check has a check of its own for settling in parts. Evidence: `action` compares status and event with one value. Undo: restore the line of the task file.
 - Decided (class 4): `order-of-checks.e2e-spec.ts` is not touched. Evidence: it tests probe routes only. Undo: restore the line of the task file.
+- Decided (class 4): the message of `SETTLEMENT_TOO_LARGE` writes the rest as `250,000.00 EUR`. Evidence: `spec/api.md`: the message is for a person. Undo: drop the grouping in `tooLarge`.
+- Decided (class 4): `nextStatus` gives `SETTLED` for a settlement and `settlementOf` decides between a part and the whole. Evidence: the task wants a pure function of amount, settled and asked. Undo: merge the two.
+- Decided (class 4): approvals and settlements are both built from the events, so `toCaseSummary` takes a case with its events. Evidence: D25. Undo: pass two lists.
+- Decided (class 4): the new races use `inOrder` and alternate who comes first. Evidence: every race has to assert which outcome came up. Undo: drop the option.
+- Decided (class 4): the test of S9 exists in `eligibility` and `case-creation` with a shared `fillTidewater` in `test/support/cases.ts`. Evidence: S9 names the search and the creation. Undo: inline the helper.
+- Decided (class 4): `spec/api.md` also says that `status` is one status that a case can have. Evidence: the route table of the brief. Undo: remove the line and its row in `docs/acceptance.md`.
+- Decided (class 4): an administrator reads "A trader or an approver of team North settles the rest.". Evidence: S24. Undo: edit `whyNot`.
+- For task 05: the history says "X settled the case" for a part too, and the news in `case.tsx` and `action-dialog.tsx` has the type of the event as React key, which two parts share. Why: seen in task 03. Approved by: main session.

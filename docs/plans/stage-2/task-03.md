@@ -67,32 +67,32 @@ amount. What is settled frees the desk's limit. Every case and the exported file
 
 ## Steps
 
-- [ ] **Step 1: Write the failing tests** of the table, the races with `meet`. Unit tests: the life of a case with every pair of
+- [x] **Step 1: Write the failing tests** of the table, the races with `meet`. Unit tests: the life of a case with every pair of
   status and action; `amountLeft` with 12 digits and cents, exact.
 
-- [ ] **Step 2: Run them and see them fail.** `pnpm test:api` and `pnpm check:fast`. Expected: the new and extended tests fail,
+- [x] **Step 2: Run them and see them fail.** `pnpm test:api` and `pnpm check:fast`. Expected: the new and extended tests fail,
   except the guards, and the existing ones that compare a whole case or the whole file and now expect the new fields (the PR names them).
 
-- [ ] **Step 3: Implement settling.** The rule lives in `src/domain/case-life.ts` as a pure function of the amount, what is settled and
+- [x] **Step 3: Implement settling.** The rule lives in `src/domain/case-life.ts` as a pure function of the amount, what is settled and
   what is asked for. The order under the lock: events that the sender has not seen (as today), state, then the sum. The amount that counts is worked out from the locked case, never from
   the one that was read first. Two settlements that meet are treated by D23 as every other meeting: the second gets 409. The log
   names the person, the action and the case, never the reference.
 
-- [ ] **Step 4: Implement the limit, the list, the filter and the export.** `openAmounts` sums amount minus settled amount of the three
+- [x] **Step 4: Implement the limit, the list, the filter and the export.** `openAmounts` sums amount minus settled amount of the three
   open statuses (D27). The export gets its last column. Every case gets `settledAmount` and `settlements`.
   Command: `pnpm test:api`. Expected: all pass.
 
-- [ ] **Step 5: Keep the page true.** The shapes get the new fields. On the case page a partly settled case offers only "Settle", which until task 05 settles the rest, and
+- [x] **Step 5: Keep the page true.** The shapes get the new fields. On the case page a partly settled case offers only "Settle", which until task 05 settles the rest, and
   `whyNot` fits it (S24 replaces the test `nobody can act on a partly settled case yet`); its headline and sentence stay as task 01 wrote them. The new screens belong to 04 and 05. Move `amount.ts`.
   Command: `pnpm check:fast`. Expected: green.
 
-- [ ] **Step 6: Bring the specification up to date.** `spec/product.md`: settling in "The life of a case", what a partly settled case allows, the open
+- [x] **Step 6: Bring the specification up to date.** `spec/product.md`: settling in "The life of a case", what a partly settled case allows, the open
   limit in rule 7 of "Finding a desk", older settled cases. `spec/api.md`: the body of `settle`, the code, the status, the two fields with their
   comments, the export's column, `amount?` and what a missing one means. `docs/acceptance.md`: its rows. `scripts/contract-check.ts`: the
   fields, the status, a settlement in parts (a check of its own beside `checkApprovals`, with `settledAmount` as the sum of `settlements`), `SETTLEMENT_TOO_LARGE`, the filter.
   Command: `pnpm check:acceptance && pnpm check:contract`. Expected: `contract: ok`, with `code   422 SETTLEMENT_TOO_LARGE`.
 
-- [ ] **Step 7: Write D26 and D27 and commit.**
+- [x] **Step 7: Write D26 and D27 and commit.**
 
   ```bash
   git add apps packages e2e spec docs scripts DECISIONS.md
