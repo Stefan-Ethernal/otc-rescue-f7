@@ -694,20 +694,21 @@ const names = new Intl.ListFormat('en-GB', { type: 'conjunction' });
 function Typed({ attempt, currency, user }: { attempt: Attempt; currency: string; user: User }) {
   const { action, seen, amount, receiver, text } = attempt;
   const hasText = text.trim() !== '';
-  if (action === 'handover' && receiver) {
+  if (action === 'handover') {
     const nameOf = ({ id, name }: TeamMember) => (id === user.id ? 'yourself' : name);
     const others = new Map(
       attempt.sendings.map((sending) => [sending.receiver.id, nameOf(sending.receiver)]),
     );
-    others.delete(receiver.id);
+    if (receiver) others.delete(receiver.id);
+    if (others.size === 0 && !receiver && !hasText) return null;
     return (
       <p>
         {others.size > 0 &&
           `You had sent it to ${names.format(others.values())}, without a clear answer. `}
-        {`You had chosen ${nameOf(receiver)}`}
+        {receiver && `You had chosen ${nameOf(receiver)}`}
         {hasText && (
           <>
-            {', with the note '}
+            {receiver ? ', with the note ' : 'You had typed: '}
             <TypedText>{text}</TypedText>
           </>
         )}

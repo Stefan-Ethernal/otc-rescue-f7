@@ -2503,19 +2503,53 @@ describe('a lost handover goes by who was sent, not by who is chosen now', () =>
     ).toBeVisible();
   });
 
-  it('when it is left and not certain, it names who was sent', async () => {
+  it.each([
+    ['somebody else is chosen', NOAH, ' You had chosen Noah Vance'],
+    ['nobody is chosen any more', 'Choose a person', ''],
+  ])(
+    'when it is left and not certain, it names who was sent: %s',
+    async (_name, choice, chosen) => {
+      await open(nadia, caseOf(nora));
+      actingApi('handover', caseOf(nora), () => HttpResponse.error());
+      server.use(noCase());
+      await chooseReceiver(NIELS);
+      await pressHandOver();
+      await mayHaveCounted();
+      await userEvent.selectOptions(newOwner(), choice);
+      await userEvent.click(inDialog().getByRole('button', { name: 'Go back' }));
+      const title = await main().findByText('It is not certain whether the case was handed over');
+      expect(title.closest('[role=alert]')).toHaveTextContent(
+        `You had sent it to Niels Aro, without a clear answer.${chosen}`,
+      );
+    },
+  );
+
+  it.each([
+    ['only the first', [niels]],
+    ['only the second', [noah]],
+    ['the first, then the second', [niels, noah]],
+    ['the second, then the first', [noah, niels]],
+  ])('of two without an answer, %s arrives', async (_name, arrived) => {
     await open(nadia, caseOf(nora));
-    actingApi('handover', caseOf(nora), () => HttpResponse.error());
-    server.use(noCase());
+    const { state, posted } = actingApi('handover', caseOf(nora), () => HttpResponse.error());
     await chooseReceiver(NIELS);
     await pressHandOver();
     await mayHaveCounted();
     await userEvent.selectOptions(newOwner(), NOAH);
-    await userEvent.click(inDialog().getByRole('button', { name: 'Go back' }));
-    const title = await main().findByText('It is not certain whether the case was handed over');
-    expect(title.closest('[role=alert]')).toHaveTextContent(
-      'You had sent it to Niels Aro, without a clear answer. You had chosen Noah Vance',
+    await pressHandOver();
+    await mayHaveCounted();
+    expect(posted.mock.calls).toEqual([[{ userId: niels.id }], [{ userId: noah.id }]]);
+
+    state.c = caseOf(nora, ...arrived.map((to, index) => handover(nadia, to, null, 11 + index)));
+    comeBack();
+    const last = arrived.at(-1)!.name;
+    const title = await main().findByText(`You handed the case over to ${last}`);
+    expect(title.closest('[tabindex]')).toHaveTextContent(`${last} owns the case now.`);
+    const before = main().queryAllByText(/before that\.$/);
+    expect(before.map(({ textContent }) => textContent)).toEqual(
+      arrived.slice(0, -1).map(({ name }) => `You yourself handed it over to ${name} before that.`),
     );
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 
   it('starting again looks first, also after another dialog', async () => {
