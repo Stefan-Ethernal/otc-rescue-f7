@@ -26,9 +26,10 @@ and a case follows it until it is settled. `spec/product.md` says what it does a
 - `DECISIONS.md`: what the specification leaves open, and how it was settled
 - `.github/`: GitHub workflows, the ruleset and the PR template
 - `docs/`: `docs/architecture.md`, `docs/acceptance.md` (the proof for each sentence of `spec/`); the briefs `docs/brief.md`
-  (stage 1) and `docs/brief-2.md` (stage 2: two approvals, settling in parts); the plans `docs/plans/stage-1/` and
-  `docs/plans/stage-2/`
-- `apps/api/test/fixtures/stage-1.sql`: a database of stage 1, never edited; the tests of the migration restore it
+  (stage 1), `docs/brief-2.md` (stage 2: two approvals, settling in parts) and `docs/brief-3.md` (stage 3: three reports of
+  users, handing a case over); the plans `docs/plans/stage-1/`, `docs/plans/stage-2/` and `docs/plans/stage-3/`
+- `apps/api/test/fixtures/stage-1.sql` and `apps/api/test/fixtures/stage-2.sql`: databases of the earlier stages, never edited;
+  the tests of the migrations restore them
 - `scripts/`: the three checks from outside, see Commands
 - `REPORT.md`: what was built, how it was verified and what is missing
 - `spec/`: the product and the contract of its API, brought up to date with every change of the behaviour, and

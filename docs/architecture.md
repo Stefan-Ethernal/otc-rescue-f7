@@ -17,7 +17,7 @@ flowchart LR
 | Place | What it holds |
 | --- | --- |
 | `apps/api/src/domain/` | the rules of the product as plain functions: desks, consent, money, the life of a case, the sign-in lock, CSV. No database, no HTTP. |
-| `apps/api/src/session/`, `apps/api/src/team/`, `apps/api/src/clients/`, `apps/api/src/desks/`, `apps/api/src/cases/` | one module per subject: a controller per group of routes, a service with the transactions |
+| `apps/api/src/session/`, `apps/api/src/team/`, `apps/api/src/clients/`, `apps/api/src/desks/`, `apps/api/src/cases/` | one module per subject (`team` answers who can receive a case): a controller per group of routes, a service with the transactions |
 | `apps/api/src/http/` | the clock, the reading of bodies, the errors, the validation |
 | `apps/api/src/db/` | the connection, the seed and the password hashes |
 | `apps/web/src/pages/` | one file per page; a page with several parts has a directory beside it |
@@ -84,7 +84,7 @@ cannot be recognized and counts again if it fits, so the page looks the case up 
 | a query for clients or cases | limited to the reader's team (`DECISIONS.md`, D16) as `teamSeenBy` in `apps/api/src/cases/case-store.ts` and `visibleTo` in `apps/api/src/cases/case-list-query.ts` and `apps/api/src/clients/clients.service.ts` do it; people as in `apps/api/src/team/team.service.ts` |
 | a field of the JSON | the Zod schema or the service, `packages/contract/`, `apps/web/src/lib/shapes.ts`, `scripts/contract-check.ts` |
 | a page | `apps/web/src/pages/`, its address in `apps/web/src/routes.tsx` |
-| a status of a case | see below |
+| a status of a case, a type of event | see below |
 | a column or a table | `apps/api/src/prisma/contract.prisma`, then `pnpm db:plan`; the README has the steps |
 
 A migration is applied by `pnpm db:migrate`, and by `pnpm start` too, and cannot be undone. A mistake is corrected by another
@@ -109,6 +109,16 @@ All places:
   `isApproved` in `apps/web/src/pages/case/case-progress-panel.tsx`; `nextStep` in `apps/web/src/pages/cases/case-table.tsx`; the statuses that count as open in
   `apps/web/src/pages/cases/case-filters.tsx` and `apps/web/src/pages/new-request/same-trades.tsx`
 - Proof: `scripts/contract-check.ts`, `spec/` and `docs/acceptance.md`
+
+A new type of event touches fewer places. Begin with `CaseEventType` in `packages/contract/index.d.ts`: the compiler
+then finds the records of words and dots in `case-history.tsx`, but not these:
+
+- `CaseEventType` and the check constraints of `case_event` in `contract.prisma`: an amount belongs to `SETTLED` only, a receiver
+  to `HANDED_OVER` only
+- the query for the events in `apps/api/src/cases/case-list.service.ts`: it reads only the types that the list needs
+- the list of types in `shapes.ts`: the page cannot read a case with an unknown one
+- `EVENT_OF` in `apps/api/src/cases/case-actions.service.ts`, if an action writes it
+- `scripts/contract-check.ts`, which keeps a list of its own, `spec/api.md` and `docs/acceptance.md`
 
 ## What proves it
 
