@@ -1,0 +1,18 @@
+# Task 07 deviations
+
+- Decided (class 4): Commit all other documents, run, write the numbers, and commit only `REPORT.md`. Name the PR and the `main` commit of the last code change (task 06 squash), and say that later commits change documents only. Evidence: round 0, `REPORT.md:4`. Undo: drop the correction in the task file. [process only]
+- Decided (class 4): Run Step 5 before the results section of Step 4. After the last commit, run `check:clone` and `check:acceptance` again. Evidence: round 0, `scripts/fresh-clone.sh` (`status --porcelain`). Undo: drop the correction in the task file. [process only]
+- Decided (class 4): Run it with plain `\|` replaced by the pipe character. Mark `Overturned` and "For task NN" bullets `[process only]`. Evidence: round 0, `docs/plans/stage-2/task-07.md:24`. Undo: drop the correction in the task file. [process only]
+- Decided (class 4): Name the exception. Evidence: round 0, `REPORT.md:22`. Undo: drop the correction in the task file. [process only]
+- Decided (class 4): Rewrite both paragraphs. Evidence: round 0, `REPORT.md:9`, `REPORT.md:12`. Undo: drop the correction in the task file. [process only]
+- Decided (class 4): Replace all of them from the final run. Evidence: round 0, `REPORT.md:58-61`. Undo: drop the correction in the task file. [process only]
+- Decided (class 4): "No automatic backup, no monitoring". Evidence: round 0, `REPORT.md:84`. Undo: drop the correction in the task file. [process only]
+- Decided (class 4): "pending, approved and partly settled"; three lists. Evidence: round 0, `REPORT.md:95`. Undo: drop the correction in the task file. [process only]
+- Decided (class 4): Limit the row to the other actions and to API clients. Evidence: round 0, `REPORT.md:96`. Undo: drop the correction in the task file. [process only]
+- Decided (class 4): Correct D7: "what is left of the other open cases (D27)". Leave the other four. Evidence: round 0, `DECISIONS.md:78`. Undo: drop the correction in the task file. [process only]
+- Decided (class 4): Say "of a new case" and point to D28. Evidence: round 0, `DECISIONS.md:174`. Undo: drop the correction in the task file. [process only]
+- Decided (class 4): Add it to "Change the database", and briefly at `CLAUDE.md:40`. Evidence: round 0, `README.md:106`. Undo: drop the correction in the task file. [process only]
+- Decided (class 4): Correct both. Settling locks the case only. Evidence: round 0, `docs/architecture.md:46`, `:59`. Undo: drop the correction in the task file. [process only]
+- Decided (class 4): Name `contract.prisma` with its check constraints, `packages/contract`, `case-life.ts`, `caseFilter`, `openAmounts`, `STATUS_WORDS`, the web's `shapes.ts`, `words.ts`, `status-badge.tsx` and `allowed-actions.ts`, and `contract-check.ts`. The compiler does not find the SQL in `openAmounts`. Evidence: round 0, `apps/api/src/domain/case-life.ts`. Undo: drop the correction in the task file. [process only]
+- Decided (class 4): Add `brief-2.md`, `plans/stage-2/` and the fixture. The file has 86 lines, so there is room. Evidence: round 0, `CLAUDE.md:27`. Undo: drop the correction in the task file. [process only]
+- The migration was also run on a large database: 201,624 cases with 386,446 events, copies of the fixture of stage 1, in 8.8 seconds for the whole of `pnpm db:migrate`; every settled case then had its whole amount, every other one 0. Why: round 0 named it as not verified. Approved by: docs/brief-2.md (decide yourself). [process only]
