@@ -7,3 +7,5 @@
 - Decided (class 4): `mine` stays the text `true` or `false` inside the filter. Evidence: the other filters work the same way. Undo: transform it in `caseFilter`.
 - Decided (class 4): D30 says that `GET /api/team` exists, and D12 names the note of a handover. Evidence: the index asks to correct entries that a task makes untrue. Undo: revert those lines.
 - Decided (class 4): settlement and cancellation races have their own test, `a handover and a settlement or a cancellation that meet do not both succeed`. Evidence: the name in S10 speaks only of approvals. Undo: merge the tests.
+- Decided (class 4): `GET /api/team` lists traders and approvers only. Evidence: code review; the handover accepts nobody else. Undo: remove the role condition in `team.service.ts`.
+- Decided (class 4): a handover refused with `HAS_APPROVED` is logged with the ids of sender, case and receiver. Evidence: security review; the other refusals about rights are logged. Undo: remove the warning in `requireNewOwner`.
