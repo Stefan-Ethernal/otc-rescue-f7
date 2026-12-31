@@ -90,7 +90,7 @@ test.describe('a large trade from request to file', () => {
       const id = await requestTrade(page, 'client-03', '2,000,000');
       await expect(main(page)).toContainText('Waiting for approval');
       await expect(main(page)).toContainText('Two approvals are needed');
-      await expect(main(page).getByRole('button')).toHaveText(['Cancel the case']);
+      await expect(main(page).getByRole('button')).toHaveText(['Cancel the case', 'Hand over']);
       await signOut(page);
 
       await signIn(page, 'user-nadia');
@@ -118,7 +118,7 @@ test.describe('a large trade from request to file', () => {
       await dialog(page).getByRole('button', { name: 'Settle 500,000.00 EUR' }).click();
       await expect(main(page)).toContainText('You settled 500,000.00 EUR of this case');
       await expect(main(page)).toContainText('1,500,000.00 EUR is left');
-      await expect(main(page).getByRole('button')).toHaveText(['Settle']);
+      await expect(main(page).getByRole('button')).toHaveText(['Settle', 'Hand over']);
       await signOut(page);
 
       await signIn(page, 'user-niels');

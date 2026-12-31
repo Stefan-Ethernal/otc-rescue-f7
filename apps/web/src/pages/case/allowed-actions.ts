@@ -1,9 +1,15 @@
 import type { Case, User } from '@otc/contract';
 import { urgentWords } from '../../lib/approval-words';
-import { approvalsMissing, hasApproved, waitsFor } from '../../lib/case-progress';
+import {
+  approvalsMissing,
+  hasApproved,
+  hasOwned,
+  isOwner,
+  waitsFor,
+} from '../../lib/case-progress';
 import { teamName } from '../../lib/words';
 
-export type CaseAction = 'approve' | 'reject' | 'settle' | 'cancel';
+export type CaseAction = 'approve' | 'reject' | 'settle' | 'cancel' | 'handover';
 
 /** What the API would let this person do now. The API decides; this only leaves out the impossible. */
 export function allowedActions(user: User, c: Case): CaseAction[] {
@@ -13,12 +19,12 @@ export function allowedActions(user: User, c: Case): CaseAction[] {
       return [
         ...(waitsFor(user, c) ? (['approve'] as const) : []),
         ...(mayReject(user, c) ? (['reject'] as const) : []),
-        ...cancelling(user, c),
+        ...(mayDispose(user, c) ? (['cancel', 'handover'] as const) : []),
       ];
     case 'APPROVED':
-      return ['settle', ...cancelling(user, c)];
+      return ['settle', ...(mayDispose(user, c) ? (['cancel', 'handover'] as const) : [])];
     case 'PARTIALLY_SETTLED':
-      return ['settle'];
+      return ['settle', ...(mayDispose(user, c) ? (['handover'] as const) : [])];
     case 'REJECTED':
     case 'SETTLED':
     case 'CANCELLED':
@@ -33,9 +39,11 @@ export function allowedActions(user: User, c: Case): CaseAction[] {
 export function whyNot(user: User, c: Case): string | null {
   const team = `team ${teamName(c.teamId)}`;
   if (c.status === 'PARTIALLY_SETTLED') {
-    return user.role === 'ADMIN'
-      ? `As an administrator you can only look. A trader or an approver of ${team} settles the rest.`
-      : 'A part is settled, so nobody can cancel this case any more. It can only be settled further.';
+    if (user.role === 'ADMIN') {
+      return `As an administrator you can only look. A trader or an approver of ${team} settles the rest.`;
+    }
+    const settled = 'A part is settled, so nobody can cancel this case any more.';
+    return mayDispose(user, c) ? settled : `${settled} ${onlyOwner(c)} can hand it over.`;
   }
   const isOpen = c.status === 'PENDING' || c.status === 'APPROVED';
   if (!isOpen) return null;
@@ -48,8 +56,8 @@ export function whyNot(user: User, c: Case): string | null {
   if (c.status === 'PENDING' && hasApproved(user, c)) {
     sentences.push(
       `You have approved this case. Another approver of ${team} has to approve it too.`,
-      // Without a name: the API does not say whether the creator could approve otherwise.
-      'The person who created a case cannot approve it.',
+      // Without a name: the API does not say whether an owner could approve otherwise.
+      'Nobody who owns a case or has owned it can approve it.',
       'If the team has no other approver, the case waits until it has one.',
       urgentWords(user),
     );
@@ -61,36 +69,41 @@ export function whyNot(user: User, c: Case): string | null {
         : 'No message is sent, so tell an approver if it is urgent.',
     );
   }
-  if (cancelling(user, c).length === 0) {
-    sentences.push(`Only ${c.createdBy.name}, who created it, or an approver can cancel it.`);
+  if (!mayDispose(user, c)) {
+    sentences.push(`${onlyOwner(c)} can cancel it or hand it over.`);
   }
   return sentences.length === 0 ? null : sentences.join(' ');
 }
 
+const onlyOwner = ({ owner }: Case) => `Only ${owner.name}, who owns it, or an approver`;
+
 /** For somebody who can neither approve nor reject the pending case, and has not approved it. */
 function whoDecides(user: User, c: Case): string {
   const team = `team ${teamName(c.teamId)}`;
-  const isOwn = user.role === 'APPROVER' && user.id === c.createdBy.id;
+  const isOut = user.role === 'APPROVER' && hasOwned(user, c);
+  const owned = isOwner(user, c) ? 'You own' : 'You have owned';
+  const before = isOwner(user, c) ? '' : ' before';
   const [first] = c.approvals;
   if (first) {
     const second = `second approver of ${team} has to approve or reject it.`;
-    return `${first.by.name} has approved this case. ${isOwn ? `You created it, so a ${second} If the team has no other approver, the case waits until it has one.` : `A ${second}`}`;
+    return `${first.by.name} has approved this case. ${isOut ? `${owned} it${before}, so a ${second} If the team has no other approver, the case waits until it has one.` : `A ${second}`}`;
   }
   if (c.approvalsNeeded > 1) {
-    return isOwn
-      ? `You created this case, so two other approvers of ${team} have to approve it, or one of them rejects it. If the team has fewer, the case waits until it has them.`
+    return isOut
+      ? `${owned} this case${before}, so two other approvers of ${team} have to approve it, or one of them rejects it. If the team has fewer, the case waits until it has them.`
       : `Two approvers of ${team} have to approve this case, or one of them rejects it.`;
   }
-  return isOwn
-    ? `You created this case, so another approver of ${team} has to approve or reject it.`
+  return isOut
+    ? `${owned} this case${before}, so another approver of ${team} has to approve or reject it.`
     : `An approver of ${team} has to approve or reject this case.`;
 }
 
 /** Also after one's own approval, as long as the case waits for another one. */
 function mayReject(user: User, c: Case): boolean {
-  return user.role === 'APPROVER' && user.id !== c.createdBy.id;
+  return user.role === 'APPROVER' && !hasOwned(user, c);
 }
 
-function cancelling(user: User, c: Case): readonly 'cancel'[] {
-  return user.role === 'APPROVER' || user.id === c.createdBy.id ? ['cancel'] : [];
+/** Whether the person may cancel the case or hand it over, as far as its status allows that. */
+function mayDispose(user: User, c: Case): boolean {
+  return user.role === 'APPROVER' || isOwner(user, c);
 }

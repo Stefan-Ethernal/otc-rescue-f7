@@ -1,4 +1,4 @@
-import type { Case, CaseEventType, User } from '@otc/contract';
+import type { Case, CaseEventType, HandoverRequest, Person, TeamMember, User } from '@otc/contract';
 import { useQuery, useQueryClient, type UseQueryResult } from '@tanstack/react-query';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate, useParams } from 'react-router';
@@ -6,7 +6,13 @@ import { z } from 'zod';
 import { readAmount } from '../lib/amount';
 import { api, ApiFailure, isRefusal, NetworkFailure } from '../lib/api';
 import { urgentWords } from '../lib/approval-words';
-import { amountLeft, approvalsMissing, hasApproved, waitsFor } from '../lib/case-progress';
+import {
+  amountLeft,
+  approvalsMissing,
+  hasApproved,
+  hasOwned,
+  waitsFor,
+} from '../lib/case-progress';
 import { formatMoney } from '../lib/format';
 import { pendingCasesKey, usePendingCases, useReloadOnFocus } from '../lib/queries';
 import { HOME } from '../lib/return-to';
@@ -23,6 +29,7 @@ import {
   actionTexts,
   type Blocked,
   doneWords,
+  doWords,
   leftWords,
 } from './case/action-dialog';
 import { allowedActions, type CaseAction, whyNot } from './case/allowed-actions';
@@ -30,11 +37,13 @@ import { CaseFacts, tradeWords, useCountingWords } from './case/case-facts';
 import {
   CaseHistory,
   deedWords,
+  handoverAt,
   type RecordedSettlement,
   settlementAt,
   TypedText,
 } from './case/case-history';
 import { CaseProgressPanel, SettlementList } from './case/case-progress-panel';
+import { approvalsStayWords } from './case/handover-fields';
 
 const caseKey = (id: string) => ['case', id];
 const casePath = (id: string) => `/api/cases/${encodeURIComponent(id)}`;
@@ -153,7 +162,10 @@ function CaseView({ c, user, query, isNew }: CaseViewProps) {
     attempt !== null &&
     (attempt.phase === 'sending' ||
       // When the case has moved on under the dialog, the page says what happened instead.
-      (attempt.phase === 'open' && possible.includes(attempt.action)));
+      (attempt.phase === 'open' &&
+        possible.includes(attempt.action) &&
+        // An approver may hand a case over again and again, so only the history says that it is done.
+        (attempt.failure === null || indexOfOwn(attempt, c, user) < 0)));
   const hasOutcome = attempt !== null && !isAsking;
   const isUncertain =
     hasOutcome &&
@@ -162,7 +174,8 @@ function CaseView({ c, user, query, isNew }: CaseViewProps) {
   const hasPanel = actions.length > 0 || reason !== null;
 
   return (
-    <>
+    // Names and typed text may have no place to break; the dialog inherits this too.
+    <div className="contents wrap-anywhere">
       {hasOutcome && (
         <Outcome attempt={attempt} c={c} user={user} query={query} isUnresolved={isUnresolved} />
       )}
@@ -205,7 +218,7 @@ function CaseView({ c, user, query, isNew }: CaseViewProps) {
           onClose={leave}
         />
       )}
-    </>
+    </div>
   );
 }
 
@@ -220,9 +233,10 @@ interface AttemptDialogProps {
 }
 
 function AttemptDialog({ attempt, c, user, isOutdated, onChange, ...on }: AttemptDialogProps) {
-  const { action, seen, amount, text, phase, posted, failure, blocked } = attempt;
-  // The settlement on its way may show in the case before its answer comes; it is no news.
-  const shown = posted?.on ?? c;
+  const { action, seen, amount, receiver, text, phase, posted, sentOn, failure, blocked } = attempt;
+  const isSending = phase === 'sending';
+  // What is on its way may show in the case before its answer comes; it is no news.
+  const shown = posted?.on ?? (isSending && action === 'handover' && sentOn ? sentOn : c);
   return (
     <ActionDialog
       action={action}
@@ -231,9 +245,11 @@ function AttemptDialog({ attempt, c, user, isOutdated, onChange, ...on }: Attemp
       news={newsSince(seen, shown)}
       amount={amount}
       onAmount={(typed) => onChange({ amount: typed })}
+      receiver={receiver}
+      onReceiver={(chosen) => onChange({ receiver: chosen })}
       text={text}
       onText={(typed) => onChange({ text: typed })}
-      isSending={phase === 'sending'}
+      isSending={isSending}
       failure={failure}
       blocked={blocked}
       isOutdated={isOutdated}
@@ -251,9 +267,11 @@ interface ActionButtonProps {
 
 function ActionButton({ action, c, user, onPress }: ActionButtonProps) {
   const { name, purpose, isDestructive } = actionTexts[action];
+  // What moves the trade on stands out.
+  const isAside = isDestructive || action === 'handover';
   return (
     <div className="grid gap-1.5">
-      <Button kind={isDestructive ? 'secondary' : 'primary'} onClick={onPress}>
+      <Button kind={isAside ? 'secondary' : 'primary'} onClick={onPress}>
         {name}
       </Button>
       <p className="text-sm text-quiet">{purpose(c, user)}</p>
@@ -268,15 +286,21 @@ interface Attempt {
   readonly seen: Case;
   /** The amount of a settlement as it was typed; at first all that is left. */
   readonly amount: string;
-  /** The reason or the reference, kept until it has counted. */
+  /** Who was chosen to receive the case, kept like the text. */
+  readonly receiver: TeamMember | null;
+  /** The reason, the reference or the note, kept until it has counted. */
   readonly text: string;
   readonly phase: 'open' | 'sending' | 'closed';
   /** Why the last sending did not succeed, or `null`. */
   readonly failure: unknown;
-  /** Why a settlement was not sent at all, or `null`. */
+  /** Why nothing was sent at all, or `null`. */
   readonly blocked: Blocked | null;
   /** The settlement that was sent and not refused, or `null`. */
   readonly posted: Posted | null;
+  /** The case as it was when a handover was sent last. Only what comes after it can be this handover. */
+  readonly sentOn: Case | null;
+  /** How often the case had been loaded when the answer to a handover was lost, or `null`. */
+  readonly lostAt: number | null;
 }
 
 interface Posted {
@@ -291,8 +315,12 @@ interface Posted {
 
 const prefilled = (c: Case) => formatMoney(amountLeft(c));
 
-function bodyOf({ action, text }: Attempt): Record<string, string> {
+function bodyOf({ action, text, receiver }: Attempt): Record<string, string> | HandoverRequest {
   if (action === 'approve') return {};
+  if (action === 'handover') {
+    if (receiver === null) throw new Error('Nobody was chosen to receive the case');
+    return { userId: receiver.id, ...(text.trim() === '' ? {} : { note: text }) };
+  }
   return text.trim() === '' ? {} : { reason: text };
 }
 
@@ -303,7 +331,10 @@ function useAttempt(c: Case, user: User, query: UseQueryResult<Case>) {
   const change = (part: Partial<Attempt>) => setAttempt((last) => last && { ...last, ...part });
   const loads = client.getQueryState(caseKey(c.id))?.dataUpdateCount ?? 0;
 
-  const post = async (action: CaseAction, json: Record<string, string>): Promise<Case> => {
+  const post = async (
+    action: CaseAction,
+    json: Record<string, string> | HandoverRequest,
+  ): Promise<Case> => {
     const init = { method: 'POST', json };
     const answer = await api(`${casePath(c.id)}/${action}`, caseShape, init);
     // An answer that is still on its way is older than this one.
@@ -312,20 +343,48 @@ function useAttempt(c: Case, user: User, query: UseQueryResult<Case>) {
     return answer;
   };
 
-  /** Repeating it is safe: it counts only once. */
+  const countLoads = () => client.getQueryState(caseKey(c.id))?.dataUpdateCount ?? 0;
+
+  /** Repeating it is safe, because it counts only once; but see `handOver`. */
   const decide = async (decision: Attempt) => {
     try {
       await post(decision.action, bodyOf(decision));
       change({ phase: 'closed' });
     } catch (failure) {
-      const hasMet = isConflict(failure);
-      if (hasMet) await refetch();
-      else if (!isRefusal(failure)) void refetch(); // it may have counted
+      const hasMet = isOvertaken(failure);
+      const isHandover = decision.action === 'handover';
+      const isLost = !isRefusal(failure);
+      if (isHandover && isLost) change({ lostAt: countLoads() });
+      // A refused receiver may have approved the case meanwhile.
+      if (hasMet || (isHandover && !isLost)) await refetch();
+      else if (isLost) void refetch(); // it may have counted
       change({ phase: hasMet ? 'closed' : 'open', failure });
+      if (isHandover) void client.invalidateQueries({ queryKey: ['team'] });
       // The client's consent may be what has changed.
       void client.invalidateQueries({ queryKey: ['clients'] });
     }
     void client.invalidateQueries({ queryKey: pendingCasesKey });
+  };
+
+  /**
+   * After a lost answer the case is looked at first: an approver could otherwise take it back from
+   * somebody to whom the new owner has given it since.
+   */
+  const handOver = async (handover: Attempt) => {
+    const { failure } = handover;
+    if (failure !== null && !isRefusal(failure)) {
+      const look = await refetch();
+      if (look.isError || look.data === undefined) {
+        return change({ phase: 'open', failure, blocked: { why: 'unloaded', error: look.error } });
+      }
+      if (indexOfOwn({ ...handover, sentOn: c }, look.data, user) >= 0) {
+        return change({ phase: 'closed', failure });
+      }
+      if (look.data.events.length > c.events.length) {
+        return change({ phase: 'open', failure, blocked: { why: 'changed' } });
+      }
+    }
+    await decide(handover);
   };
 
   /**
@@ -353,16 +412,17 @@ function useAttempt(c: Case, user: User, query: UseQueryResult<Case>) {
         change({ phase: 'open', failure, posted: null });
         return;
       }
-      const lost = client.getQueryState(caseKey(c.id))?.dataUpdateCount ?? 0;
-      change({ phase: 'closed', failure, posted: { ...posted, loads: lost } });
+      change({ phase: 'closed', failure, posted: { ...posted, loads: countLoads() } });
       void refetch();
     }
   };
 
   const send = async () => {
     if (attempt === null || attempt.phase === 'sending') return;
-    change({ phase: 'sending', failure: null, blocked: null });
-    await (attempt.action === 'settle' ? settle(attempt.amount, attempt.text) : decide(attempt));
+    change({ phase: 'sending', failure: null, blocked: null, sentOn: c });
+    if (attempt.action === 'settle') await settle(attempt.amount, attempt.text);
+    else if (attempt.action === 'handover') await handOver(attempt);
+    else await decide(attempt);
   };
 
   const leave = () => {
@@ -381,17 +441,25 @@ function useAttempt(c: Case, user: User, query: UseQueryResult<Case>) {
       attempt?.phase === 'closed' &&
       attempt.failure !== null &&
       indexOfOwn(attempt, c, user) < 0 &&
-      (attempt.posted ? attempt.posted.loads === loads : query.isError && hasCounted(attempt)),
+      (attempt.posted
+        ? attempt.posted.loads === loads
+        : (query.isError && (hasCounted(attempt) || isForbidden(attempt.failure))) ||
+          (attempt.action === 'handover' &&
+            isUnclear(attempt, -1) &&
+            (query.isError || attempt.lostAt === loads))),
     start: (action: CaseAction) =>
       setAttempt({
         action,
         seen: c,
         amount: prefilled(c),
+        receiver: null,
         text: '',
         phase: 'open',
         failure: null,
         blocked: null,
         posted: null,
+        sentOn: null,
+        lostAt: null,
       }),
     change,
     send,
@@ -404,6 +472,7 @@ const eventOf: Record<CaseAction, CaseEventType> = {
   reject: 'REJECTED',
   settle: 'SETTLED',
   cancel: 'CANCELLED',
+  handover: 'HANDED_OVER',
 };
 
 /** The places in the history of what happened after the case was seen like this. */
@@ -418,7 +487,8 @@ function indexOfAnswered({ events }: Case, user: User): number {
 }
 
 /** Where the person's own action is in the history, or -1. */
-function indexOfOwn({ action, seen, text, posted }: Attempt, c: Case, user: User): number {
+function indexOfOwn(attempt: Attempt, c: Case, user: User): number {
+  const { action, seen, text, posted, receiver, sentOn } = attempt;
   if (action === 'settle') {
     if (posted === null) return -1;
     if (posted.answer) return indexOfAnswered(posted.answer, user);
@@ -434,12 +504,20 @@ function indexOfOwn({ action, seen, text, posted }: Attempt, c: Case, user: User
     return mine ?? -1;
   }
   const isMine = (index: number) =>
-    c.events[index]?.type === eventOf[action] && c.events[index].by.id === user.id;
-  return newsSince(seen, c).find(isMine) ?? -1;
+    c.events[index]?.type === eventOf[action] &&
+    c.events[index].by.id === user.id &&
+    // They may have handed it over to somebody else too.
+    (action !== 'handover' || handoverAt(c, index)?.to.id === receiver?.id);
+  return newsSince(action === 'handover' && sentOn ? sentOn : seen, c).find(isMine) ?? -1;
 }
 
-function isConflict(failure: unknown): boolean {
-  return failure instanceof ApiFailure && failure.status === 409;
+function isForbidden(failure: unknown): boolean {
+  return failure instanceof ApiFailure && failure.status === 403;
+}
+
+/** The case is no longer what the person saw: its state, or whose it is. */
+function isOvertaken(failure: unknown): boolean {
+  return isForbidden(failure) || (failure instanceof ApiFailure && failure.status === 409);
 }
 
 /** The API says that the person's approval is there, from a sending whose answer was lost. */
@@ -448,12 +526,12 @@ function hasCounted({ failure }: Attempt): boolean {
 }
 
 /**
- * Whether only the case, loaded anew, can tell what became of the action. A 409 belongs to it: an
- * earlier sending, whose answer was lost, may have counted. A settlement is never sent twice.
+ * Whether only the case, loaded anew, can tell what became of the action. A 403 and a 409 belong to it:
+ * an earlier sending, whose answer was lost, may have counted. A settlement is never sent twice.
  */
 function isUnclear({ action, failure }: Attempt, mine: number): boolean {
   if (action === 'settle' || failure === null || mine >= 0) return false;
-  return !isRefusal(failure) || isConflict(failure);
+  return !isRefusal(failure) || isOvertaken(failure);
 }
 
 interface OutcomeProps {
@@ -478,8 +556,16 @@ function Outcome({ attempt, c: loaded, user, query, isUnresolved }: OutcomeProps
     return (
       <FocusedNotice
         kind="success"
-        title={successTitle(action, c, mine)}
-        action={(action === 'approve' || action === 'reject') && <NextToDecide after={c} />}
+        title={successTitle(action, c, mine, user)}
+        action={
+          action === 'handover' ? (
+            <ButtonLink to={HOME} kind="secondary">
+              Go to the cases
+            </ButtonLink>
+          ) : (
+            (action === 'approve' || action === 'reject') && <NextToDecide after={c} />
+          )
+        }
       >
         {news
           .filter((index) => index < mine)
@@ -490,7 +576,7 @@ function Outcome({ attempt, c: loaded, user, query, isUnresolved }: OutcomeProps
           <p>{`${hasNoAnswer(failure) ? 'No answer came' : 'No clear answer came'}, but the settlement is recorded.`}</p>
         )}
         <p>
-          <Afterwards action={action} c={c} mine={mine} />
+          <Afterwards action={action} c={c} mine={mine} user={user} />
         </p>
       </FocusedNotice>
     );
@@ -505,7 +591,7 @@ function Outcome({ attempt, c: loaded, user, query, isUnresolved }: OutcomeProps
       </LostSettlement>
     );
   }
-  if (isUnresolved) {
+  if (isUnresolved && hasCounted(attempt)) {
     return (
       <FocusedNotice
         kind="warning"
@@ -519,12 +605,18 @@ function Outcome({ attempt, c: loaded, user, query, isUnresolved }: OutcomeProps
   }
   const done = doneWords[action];
   if (query.isError && isUnclear(attempt, mine)) {
-    const title = isConflict(failure)
+    const title = isOvertaken(failure)
       ? 'The case has changed, but cannot be loaded'
       : `It is not certain whether the case was ${done}`;
     return (
-      <FocusedNotice kind="warning" title={title} action={<LoadAgain query={query} />}>
-        {isConflict(failure) && <p>It is not certain where the case stands now.</p>}
+      <FocusedNotice
+        kind="warning"
+        title={title}
+        action={
+          <LoadAgain query={query} label={isUnresolved ? 'Load the case again' : 'Try again'} />
+        }
+      >
+        {isOvertaken(failure) && <p>It is not certain where the case stands now.</p>}
         <p>{`${failureWords(query.error)} Below is the case as it was loaded last.`}</p>
         {news.length > 0 && <p>{`Known so far: ${newsWords}.`}</p>}
         {typed}
@@ -541,10 +633,10 @@ function Outcome({ attempt, c: loaded, user, query, isUnresolved }: OutcomeProps
   if (news.length > 0) {
     const isByOthers = news.some((index) => c.events[index]?.by.id !== user.id);
     return (
-      <FocusedNotice kind="warning" title={`You did not ${action} the case`}>
+      <FocusedNotice kind="warning" title={`You did not ${doWords(action, 'the case')}`}>
         <p>{`${isByOthers ? 'Somebody was faster' : 'In the meantime'}: ${newsWords}.`}</p>
         {allowedActions(user, c).includes(action) && (
-          <p>{`You can still ${action} it, if that is right now.`}</p>
+          <p>{`You can still ${doWords(action, 'it')}, if that is right now.`}</p>
         )}
         {typed}
       </FocusedNotice>
@@ -552,7 +644,7 @@ function Outcome({ attempt, c: loaded, user, query, isUnresolved }: OutcomeProps
   }
   return (
     <FocusedNotice kind="warning" title={`The case has not been ${done} so far`}>
-      <p>{`${isRefusal(failure) ? `${failureWords(failure)} ` : ''}The case was just loaded again. If you still want to ${action} it, do it once more.`}</p>
+      <p>{`${isRefusal(failure) ? `${failureWords(failure)} ` : ''}The case was just loaded again. If you still want to ${doWords(action, 'it')}, do it once more.`}</p>
       {typed}
     </FocusedNotice>
   );
@@ -560,8 +652,21 @@ function Outcome({ attempt, c: loaded, user, query, isUnresolved }: OutcomeProps
 
 /** What the person had typed, where it did not count. */
 function Typed({ attempt, currency }: { attempt: Attempt; currency: string }) {
-  const { action, seen, amount, text } = attempt;
+  const { action, seen, amount, receiver, text } = attempt;
   const hasText = text.trim() !== '';
+  if (action === 'handover' && receiver) {
+    return (
+      <p>
+        {`You had chosen ${receiver.name}`}
+        {hasText && (
+          <>
+            {', with the note '}
+            <TypedText>{text}</TypedText>
+          </>
+        )}
+      </p>
+    );
+  }
   if (action !== 'settle') {
     return hasText ? (
       <p>
@@ -629,7 +734,13 @@ function LostSettlement({ failure, query, isUnresolved, children }: LostSettleme
   );
 }
 
-function successTitle(action: CaseAction, c: Case, mine: number): string {
+function successTitle(action: CaseAction, c: Case, mine: number, user: User): string {
+  const handover = handoverAt(c, mine);
+  if (handover) {
+    return handover.to.id === user.id
+      ? 'You took the case over'
+      : `You handed the case over to ${handover.to.name}`;
+  }
   const settlement = settlementAt(c, mine);
   if (settlement?.share === 'rest') {
     return `You settled the rest of this case, ${formatMoney(settlement.amount, c.currency)}`;
@@ -654,17 +765,24 @@ function NextToDecide({ after }: { after: Case }) {
   );
 }
 
+interface AfterwardsProps {
+  action: CaseAction;
+  c: Case;
+  mine: number;
+  user: User;
+}
+
 /** What comes after the action has counted, as the case is now. */
-function Afterwards({ action, c, mine }: { action: CaseAction; c: Case; mine: number }): ReactNode {
+function Afterwards({ action, c, mine, user }: AfterwardsProps): ReactNode {
   const counting = useCountingWords(c);
-  const told = `${c.createdBy.name} sees this when opening the case. No message is sent.`;
+  const told = `${c.owner.name} sees this when opening the case. No message is sent.`;
   switch (action) {
     case 'approve':
       if (approvalsMissing(c) > 0) {
         return `One more approval is needed, by another approver of team ${teamName(c.teamId)}. Until then the trade must not go ahead. ${counting} ${told}`;
       }
       return c.status === 'APPROVED'
-        ? `The trade can go ahead at ${c.deskName}. No message is sent. Tell ${c.createdBy.name} that the trade can go ahead. When the trade is done, settle the case with the reference.`
+        ? `The trade can go ahead at ${c.deskName}. No message is sent. Tell ${c.owner.name} that the trade can go ahead. When the trade is done, settle the case with the reference.`
         : `The history shows what has happened since. ${told}`;
     case 'reject':
       return `${told} Nothing more has to be done.`;
@@ -675,7 +793,23 @@ function Afterwards({ action, c, mine }: { action: CaseAction; c: Case; mine: nu
       return <SettledAll settlement={settlementAt(c, mine)} />;
     case 'cancel':
       return 'The trade does not go ahead. Nothing more has to be done.';
+    case 'handover':
+      return afterHandover(c, mine, user);
   }
+}
+
+/** Who owns the case now, which need not be who received it, and whom to tell. */
+function afterHandover(c: Case, mine: number, user: User): string {
+  const handover = handoverAt(c, mine);
+  if (!handover) return '';
+  const { from, to } = handover;
+  const isReader = c.owner.id === user.id;
+  if (c.owner.id !== to.id) {
+    return `By now ${isReader ? 'you own' : `${c.owner.name} owns`} the case. The history shows what has happened since.`;
+  }
+  // Whoever takes a case over tells the one who had it.
+  const whom: Person = to.id === user.id ? from : to;
+  return `${isReader ? 'You own' : `${c.owner.name} owns`} the case now. No message is sent, so tell ${whom.name}. ${approvalsStayWords(c, user)}`.trim();
 }
 
 /** After a settlement of a case that is settled by now. */
@@ -850,8 +984,7 @@ function standingOf(c: Case, user: User, actions: readonly CaseAction[]): Standi
   const limit = formatMoney('500000.00', c.currency);
   switch (c.status) {
     case 'PENDING': {
-      const isOut =
-        user.role === 'APPROVER' && (user.id === c.createdBy.id || hasApproved(user, c));
+      const isOut = user.role === 'APPROVER' && (hasOwned(user, c) || hasApproved(user, c));
       const next =
         approvalsMissing(c) > 1
           ? `two ${isOut ? 'other ' : ''}approvers of ${team} decide`

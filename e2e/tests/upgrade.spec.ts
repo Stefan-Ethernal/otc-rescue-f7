@@ -85,7 +85,7 @@ test.describe('an installation of stage 1 goes on', () => {
     test.slow(); // four people, one after the other
     await signIn(page, 'user-nadia');
     await openCase(page, 'case-0006');
-    await expect(actions(page)).toHaveText(['Settle', 'Cancel the case']);
+    await expect(actions(page)).toHaveText(['Settle', 'Cancel the case', 'Hand over']);
     await signOut(page);
 
     await signIn(page, 'user-nora');
@@ -101,7 +101,7 @@ test.describe('an installation of stage 1 goes on', () => {
 
     await signIn(page, 'user-nadia');
     await openCase(page, 'case-0006');
-    await expect(actions(page)).toHaveText(['Settle']);
+    await expect(actions(page)).toHaveText(['Settle', 'Hand over']);
     await signOut(page);
 
     await signIn(page, 'user-niels');
@@ -152,8 +152,8 @@ test.describe('an installation of stage 1 goes on', () => {
     await openCase(page, 'case-0003');
     await approve(page);
     for (const [again, others] of [
-      ['user-noah', ['Reject', 'Cancel the case']],
-      ['user-nadia', ['Cancel the case']],
+      ['user-noah', ['Reject', 'Cancel the case', 'Hand over']],
+      ['user-nadia', ['Cancel the case', 'Hand over']],
     ] as const) {
       await signOut(page);
       await signIn(page, again);
