@@ -164,6 +164,20 @@ test('an approver is told that another one must agree', async ({ apiAs, page, si
   expect((await casesOf(nadia)).items[0]).toMatchObject({ status: 'PENDING' });
 });
 
+test('a request above 1,500,000.00 says that two must approve', async ({ apiAs, page, signIn }) => {
+  await signIn(page, 'user-nora');
+  await page.goto('/cases/new');
+  await enterTrade(page, { amount: '2,000,000' });
+  await expect(main(page)).toContainText('Two different approvers of your team must approve');
+  await goToConfirmation(page, { amount: '2,000,000' });
+  await expect(main(page)).toContainText('Two different approvers of your team must approve');
+  await expect(main(page)).toContainText('Both approvals must come before 17:00, Berlin time');
+  await button(page, 'Create the case').click();
+  const nora = await apiAs('user-nora');
+  await expectOnlyCase(page, nora);
+  expect((await casesOf(nora)).items[0]).toMatchObject({ status: 'PENDING', approvalsNeeded: 2 });
+});
+
 test.describe('an impatient click creates one case', () => {
   const impatience: Record<string, (create: Locator) => Promise<void>> = {
     'a double click': (create) => create.dblclick(),

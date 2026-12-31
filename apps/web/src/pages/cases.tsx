@@ -199,8 +199,8 @@ function Results({ list, summary, data, total, showsTeams, onClear }: ResultsPro
         {canSave && (
           <div className="flex flex-wrap-reverse items-center gap-x-4 gap-y-2">
             <p id="file-hint" className="text-sm text-quiet">
-              For a spreadsheet (CSV): all pages of this list, with the fee and the last note of
-              each case{showsTeams && ', but without its team'}
+              For a spreadsheet (CSV): all pages of this list, with the fee, the settled amount and
+              the last note of each case{showsTeams && ', but without its team'}
             </p>
             <Button
               kind="secondary"

@@ -316,6 +316,25 @@ describe('the desk says until when it takes trades', () => {
     expect(screen.getByText('before 17:00, Berlin time')).toBeVisible();
     expect(screen.queryByText(new RegExp(deadline))).not.toBeInTheDocument();
   });
+
+  it('both approvals have the deadline of the desk', async () => {
+    server.use(search(() => HttpResponse.json(quarryTakesIt)));
+    await goToConfirmation({ typed: '1,500,000.01' });
+    expect(
+      screen.getByText(
+        /Both approvals must come before 17:00, Berlin time, or wait until the desk is open again\./,
+      ),
+    ).toBeVisible();
+    expect(screen.queryByText(new RegExp(deadline))).not.toBeInTheDocument();
+  });
+});
+
+it('the confirmation says how a case is settled and until when it can be cancelled', async () => {
+  server.use(search(() => HttpResponse.json(quarryTakesIt)));
+  await goToConfirmation();
+  const words = screen.getByText(/you can cancel it/);
+  expect(words).toHaveTextContent('all at once or in parts');
+  expect(words).toHaveTextContent('Until something is settled, you can cancel it.');
 });
 
 describe('a case that is already there is named', () => {
@@ -355,6 +374,19 @@ describe('a case that is already there is named', () => {
     expect(notice).toHaveTextContent('Nadia Berg');
     expect(Object.fromEntries(query)).toEqual({ q: 'Copperfield Assets', pageSize: '100' });
     expect(screen.getByRole('button', { name: 'Create the case' })).toBeEnabled();
+  });
+
+  it('a partly settled case is still open', async () => {
+    server.use(
+      search(() => HttpResponse.json(quarryTakesIt)),
+      http.get('/api/cases', () =>
+        casePage([{ ...sameTrade, status: 'PARTIALLY_SETTLED', settledAmount: '250000.00' }]),
+      ),
+    );
+    await goToConfirmation();
+    const notice = await screen.findByRole('alert');
+    expect(notice).toHaveTextContent('Your team already has an open case for this trade');
+    expect(notice).toHaveTextContent('case-0007: Partly settled');
   });
 
   it('and nothing when there is none', async () => {
