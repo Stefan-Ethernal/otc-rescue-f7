@@ -81,6 +81,7 @@ export class CaseCreationService {
       feeAmount: formatHundredths(fee.feeAmount),
       createdAt: now,
       createdById: user.id,
+      ownerId: user.id,
     });
     await tx.orm.public.CaseEvent.create({ caseSeq: seq, type: 'CREATED', at: now, byId: user.id });
     const stored = await this.cases.find(tx, id, trade.client.teamId);

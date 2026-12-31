@@ -1,5 +1,4 @@
 // use prisma-8
-
 capabilities {
   +postgres18
   +postgresDriver
@@ -12,46 +11,47 @@ types {
 
 enum Role {
   @@type("pg/text@1")
-  TRADER   = "TRADER"
+  TRADER = "TRADER"
   APPROVER = "APPROVER"
-  ADMIN    = "ADMIN"
+  ADMIN = "ADMIN"
 }
 
 enum Side {
   @@type("pg/text@1")
-  BUY  = "BUY"
+  BUY = "BUY"
   SELL = "SELL"
 }
 
 enum Asset {
   @@type("pg/text@1")
-  BTC  = "BTC"
-  ETH  = "ETH"
+  BTC = "BTC"
+  ETH = "ETH"
   USDC = "USDC"
 }
 
 enum CaseStatus {
   @@type("pg/text@1")
-  PENDING           = "PENDING"
-  APPROVED          = "APPROVED"
+  PENDING = "PENDING"
+  APPROVED = "APPROVED"
   PARTIALLY_SETTLED = "PARTIALLY_SETTLED"
-  REJECTED          = "REJECTED"
-  SETTLED           = "SETTLED"
-  CANCELLED         = "CANCELLED"
+  REJECTED = "REJECTED"
+  SETTLED = "SETTLED"
+  CANCELLED = "CANCELLED"
 }
 
 enum CaseEventType {
   @@type("pg/text@1")
-  CREATED   = "CREATED"
-  APPROVED  = "APPROVED"
-  REJECTED  = "REJECTED"
-  SETTLED   = "SETTLED"
+  CREATED = "CREATED"
+  APPROVED = "APPROVED"
+  REJECTED = "REJECTED"
+  SETTLED = "SETTLED"
   CANCELLED = "CANCELLED"
+  HANDED_OVER = "HANDED_OVER"
 }
 
 model Team {
-  id   String @id
-  name String
+  id      String   @id
+  name    String
 
   users   User[]
   clients Client[]
@@ -61,18 +61,20 @@ model Team {
 }
 
 model User {
-  id           String  @id
+  id           String      @id
   name         String
-  email        String  @unique
+  email        String      @unique
   role         Role
   /// Null for an administrator.
   teamId       String?
   passwordHash String
 
-  team     Team?       @relation(fields: [teamId], references: [id])
-  sessions Session[]
-  cases    Case[]
-  events   CaseEvent[]
+  team         Team?       @relation(fields: [teamId], references: [id])
+  sessions     Session[]
+  created      Case[]      @relation(name: "creator")
+  owned        Case[]      @relation(name: "owner")
+  events       CaseEvent[] @relation(name: "actor")
+  received     CaseEvent[] @relation(name: "receiver")
 
   @@check(expression: sql`email = lower(email)`, name: "user_email_lower_case")
   @@map("user")
@@ -84,7 +86,7 @@ model Session {
   userId     String
   signedInAt DateTime
 
-  user User @relation(fields: [userId], references: [id])
+  user       User     @relation(fields: [userId], references: [id])
 
   @@map("session")
 }
@@ -101,7 +103,7 @@ model SignInAttempt {
 }
 
 model Desk {
-  id           String   @id
+  id           String               @id
   name         String
   min          Money
   max          Money
@@ -117,7 +119,7 @@ model Desk {
   cutoff       String
   openLimit    Money
 
-  cases Case[]
+  cases        Case[]
 
   @@map("desk")
 }
@@ -129,16 +131,16 @@ model Client {
   consentExpiresOn Date
   teamId           String
 
-  team  Team   @relation(fields: [teamId], references: [id])
-  cases Case[]
+  team             Team   @relation(fields: [teamId], references: [id])
+  cases            Case[]
 
   @@index([teamId])
   @@map("client")
 }
 
 model Case {
-  seq           Counter    @id @default(autoincrement())
-  id            String     @unique
+  seq           Counter                                     @id @default(autoincrement())
+  id            String                                      @unique
   /// Made by the caller once per confirmation.
   requestId     Uuid
   status        CaseStatus
@@ -155,13 +157,16 @@ model Case {
   feeAmount     Money
   createdAt     DateTime
   createdById   String
+  /// The creator, or who received the case last.
+  ownerId       String
 
   // The indexes and the unique constraint below begin with the columns of three of these references.
-  team      Team        @relation(fields: [teamId], references: [id], index: false)
-  client    Client      @relation(fields: [clientId], references: [id])
-  desk      Desk        @relation(fields: [deskId], references: [id], index: false)
-  createdBy User        @relation(fields: [createdById], references: [id], index: false)
-  events    CaseEvent[]
+  team          Team                                        @relation(fields: [teamId], references: [id], index: false)
+  client        Client                                      @relation(fields: [clientId], references: [id])
+  desk          Desk                                        @relation(fields: [deskId], references: [id], index: false)
+  createdBy     User                                        @relation(name: "creator", fields: [createdById], references: [id], index: false)
+  owner         User                                        @relation(name: "owner", fields: [ownerId], references: [id])
+  events        CaseEvent[]
 
   @@unique([createdById, requestId])
   @@index([deskId, currency, status])
@@ -172,7 +177,7 @@ model Case {
 }
 
 model CaseEvent {
-  seq     Counter       @id @default(autoincrement())
+  seq     Counter            @id @default(autoincrement())
   caseSeq BigInt(as: number)
   type    CaseEventType
   at      DateTime
@@ -181,11 +186,15 @@ model CaseEvent {
   note    String?
   /// What a settlement settles; null for every other event.
   amount  Money?
+  /// Who receives the case with a handover; null for every other event.
+  toId    String?
 
-  case Case @relation(fields: [caseSeq], references: [seq], index: false)
-  by   User @relation(fields: [byId], references: [id])
+  case    Case               @relation(fields: [caseSeq], references: [seq], index: false)
+  by      User               @relation(name: "actor", fields: [byId], references: [id])
+  to      User?              @relation(name: "receiver", fields: [toId], references: [id], index: false)
 
   @@index([caseSeq, seq])
   @@check(expression: sql`(type = 'SETTLED') = (amount IS NOT NULL) AND (amount IS NULL OR amount > 0)`, name: "case_event_amount_of_settlement")
+  @@check(expression: sql`(type = 'HANDED_OVER') = ("toId" IS NOT NULL)`, name: "case_event_receiver_of_handover")
   @@map("case_event")
 }

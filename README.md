@@ -58,9 +58,14 @@ entered; on a database that is up to date it changes nothing.
 
 4. Ask everybody to reload the pages that they had open.
 
-Stop the server before you migrate, not after. On the new database a server of the first version can no longer create
-or settle a case, but it would still approve a case above 1,500,000.00 with a single approval, and nobody could tell
-that case from an older one afterwards.
+Stop the server before you migrate, not after. On the new database, a server of an older version fails with an error
+where it creates a case, but it still does other things, and some of them wrongly:
+
+- A server of the first version, without settling in parts, cannot settle either. It still approves a case above
+  1,500,000.00 with a single approval, and nobody could tell that case from an older one afterwards.
+- A server of the second version, with settling in parts but without owners, still approves, rejects, settles and cancels.
+- Neither knows who owns a case: approvers can approve a case that they own by now, and somebody who gave a case away can
+  still cancel it.
 
 All pending migrations run in one transaction. When `pnpm db:migrate` fails, it says why, exits with an error and has
 changed nothing: the old version still runs on that database. Remove the cause and run it again. Once it has
@@ -115,7 +120,7 @@ pnpm db:plan --name add_desk_phone --backfill Desk.phone
 This prints no SQL. The new `migration.ts` under `apps/api/migrations/app/` has two placeholders instead: `check` finds rows
 without a value, and `run` fills them. Complete the placeholders, then run `migration.ts`, from `apps/api`:
 `node migrations/app/<directory>/migration.ts`. It writes the SQL to `ops.json` beside it. The migration
-`20261231T0656_settle_in_parts` is an example. When you have already planned without `--backfill`, first restore
+`20261231T1141_hand_over` is an example. When you have already planned without `--backfill`, first restore
 `apps/api/migrations` and delete the new directories there; otherwise the second plan is refused.
 
 A plan that would lose data is refused until `--rename` or `--delete` says what is

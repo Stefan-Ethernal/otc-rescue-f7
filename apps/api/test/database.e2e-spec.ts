@@ -6,10 +6,13 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AppModule } from '../src/app.module.js';
+import { CaseStore } from '../src/cases/case-store.js';
 import { createDb, type Db } from '../src/db/db.js';
 import { DbService } from '../src/db/db.service.js';
 import { verifyPassword } from '../src/db/passwords.js';
 import { seedDatabase, seedFrom } from '../src/db/seed.js';
+import { createCase } from './support/cases.js';
+import { startTestApp, type TestApp } from './support/test-app.js';
 import {
   createTestDatabase,
   runScript,
@@ -49,9 +52,12 @@ const caseRow = {
   feeAmount: '2400',
   createdAt: NOW,
   createdById: 'user-nora',
+  ownerId: 'user-nora',
 } as const;
 
 const CHECK_VIOLATION = '23514';
+const FOREIGN_KEY_VIOLATION = '23503';
+const NOT_NULL_VIOLATION = '23502';
 
 function insertCase(client: Client, change: object) {
   const row = Object.entries({ ...caseRow, ...change });
@@ -137,6 +143,12 @@ describe('database (e2e)', () => {
     const db = connect(url);
     await seedDatabase(db);
     return { url, db };
+  }
+
+  async function application(): Promise<TestApp> {
+    const app = await startTestApp();
+    cleanUps.push(() => app.close());
+    return app;
   }
 
   /** What people leave behind: a row in every table that the seed does not fill, and a client. */
@@ -272,7 +284,6 @@ describe('database (e2e)', () => {
 
   it('the database refuses values outside the lists', async () => {
     const { url } = await seeded('lists');
-    const FOREIGN_KEY_VIOLATION = '23503';
 
     await withClient(url, async (client) => {
       for (const change of [{ status: 'OPEN' }, { side: 'HOLD' }, { asset: 'DOGE' }]) {
@@ -369,6 +380,99 @@ describe('database (e2e)', () => {
       await insertEvent('SETTLED', '0.01');
       await insertEvent('APPROVED', null);
     });
+  });
+
+  it('the database refuses owners that cannot be', async () => {
+    const { url } = await seeded('owners');
+
+    await withClient(url, async (client) => {
+      await expect(insertCase(client, { ownerId: null })).rejects.toMatchObject({
+        code: NOT_NULL_VIOLATION,
+        column: 'ownerId',
+      });
+      await expect(insertCase(client, { ownerId: 'user-none' })).rejects.toMatchObject({
+        code: FOREIGN_KEY_VIOLATION,
+        constraint: 'case_ownerId_fkey',
+      });
+      await insertCase(client, { ownerId: 'user-niels' });
+
+      const { rows } = await client.query<{ seq: string }>('SELECT seq FROM "case"');
+      const insertEvent = (type: string, receiver: string | null) =>
+        client.query(
+          `INSERT INTO case_event ("caseSeq", type, at, "byId", "toId") VALUES ($1, $2, $3, $4, $5)`,
+          [rows[0]!.seq, type, NOW, 'user-nora', receiver],
+        );
+      for (const [type, receiver] of [
+        ['HANDED_OVER', null],
+        ['CREATED', 'user-niels'],
+        ['APPROVED', 'user-niels'],
+      ] as const) {
+        await expect(insertEvent(type, receiver), `${type} ${receiver}`).rejects.toMatchObject({
+          code: CHECK_VIOLATION,
+          constraint: expect.stringContaining('case_event_receiver_of_handover') as unknown,
+        });
+      }
+      await expect(insertEvent('HANDED_OVER', 'user-none')).rejects.toMatchObject({
+        code: FOREIGN_KEY_VIOLATION,
+        constraint: 'case_event_toId_fkey',
+      });
+      await insertEvent('HANDED_OVER', 'user-niels');
+      await insertEvent('APPROVED', null);
+    });
+  });
+
+  it('a new case belongs to its creator', async () => {
+    const app = await application();
+    const nora = await app.as('user-nora');
+    const nadia = await app.as('user-nadia');
+    const niels = await app.as('user-niels');
+    const ownersOf = async (id: string) =>
+      app.db.orm.public.Case.first({ id }).then((row) => [row?.createdById, row?.ownerId]);
+
+    const { id } = await createCase(nora);
+    expect(await ownersOf(id)).toEqual(['user-nora', 'user-nora']);
+    for (const [agent, action, body] of [
+      [nadia, 'approve', {}],
+      [niels, 'settle', { amount: '100000', reference: 'SET-1' }],
+      [nadia, 'settle', { reference: 'SET-2' }],
+    ] as const) {
+      expect((await agent.post(`/api/cases/${id}/${action}`).send(body)).status, `${action}`).toBe(
+        200,
+      );
+      expect(await ownersOf(id), `${action}`).toEqual(['user-nora', 'user-nora']);
+    }
+
+    const other = await createCase(niels);
+    expect((await nadia.post(`/api/cases/${other.id}/cancel`).send({})).status).toBe(200);
+    expect(await ownersOf(other.id)).toEqual(['user-niels', 'user-niels']);
+  });
+
+  it('a stored handover changes the owner', async () => {
+    const app = await application();
+    const { id } = await createCase(await app.as('user-nora'));
+    const store = new CaseStore();
+    const nora = { id: 'user-nora', name: 'Nora Lind' };
+    const niels = { id: 'user-niels', name: 'Niels Aro' };
+
+    const before = await store.find(app.db, id, null);
+    expect(before).toMatchObject({ owner: nora, events: [{ type: 'CREATED', to: null }] });
+    const change = { type: 'HANDED_OVER', at: NOW, by: nora, note: 'On holiday' } as const;
+    const handedOver = await app.db.transaction(async (tx) => {
+      const stored = await store.lock(tx, id, null);
+      return store.append(tx, stored!, {
+        ...change,
+        status: stored!.status,
+        amount: null,
+        to: niels,
+      });
+    });
+
+    expect(handedOver).toEqual({
+      ...before,
+      owner: niels,
+      events: [...before!.events, { ...change, amount: null, to: niels }],
+    });
+    expect(await store.find(app.db, id, null)).toEqual(handedOver);
   });
 
   it('a request id is unique per person', async () => {

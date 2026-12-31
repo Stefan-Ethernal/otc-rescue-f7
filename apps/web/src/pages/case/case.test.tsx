@@ -221,6 +221,14 @@ describe('the history is complete', () => {
     expect(complain).not.toHaveBeenCalled();
   });
 
+  it('a handover in the history can be read', async () => {
+    const handover: Deed = { event: event('HANDED_OVER', nora, 'Back on Monday', 10) };
+    await open(nora, caseWith('600000.00', handover));
+    const entry = within(history()).getAllByRole('listitem')[1]!;
+    expect(within(entry).getByText('Nora Lind handed over the case')).toBeVisible();
+    expect(entry).toHaveTextContent('Note: Back on Monday');
+  });
+
   it.each<[string, 0 | 1 | 2, CaseStatus, CaseEvent[], string]>([
     ['one is needed', 1, 'APPROVED', [], 'approved the case'],
     ['the second is missing', 2, 'PENDING', [], 'gave the first of two approvals'],

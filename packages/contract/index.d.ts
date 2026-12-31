@@ -95,7 +95,8 @@ export interface Eligibility {
 
 export type CaseStatus =
   'PENDING' | 'APPROVED' | 'PARTIALLY_SETTLED' | 'REJECTED' | 'SETTLED' | 'CANCELLED';
-export type CaseEventType = 'CREATED' | 'APPROVED' | 'REJECTED' | 'SETTLED' | 'CANCELLED';
+export type CaseEventType =
+  'CREATED' | 'APPROVED' | 'REJECTED' | 'SETTLED' | 'CANCELLED' | 'HANDED_OVER';
 
 export interface Person {
   id: string;
