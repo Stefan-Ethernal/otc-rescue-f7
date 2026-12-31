@@ -591,7 +591,8 @@ interface LostSettlementProps {
 function LostSettlement({ failure, query, isUnresolved, children }: LostSettlementProps) {
   const why = hasNoAnswer(failure)
     ? 'No answer came to your settlement.'
-    : `${failureWords(failure)} It is not known whether your settlement counted.`;
+    : // Not the words of the failure: they end with "try again", which could settle twice.
+      'There was no clear answer to your settlement, so it is not known whether it counted.';
   if (isUnresolved && !query.isError) {
     return (
       <FocusedNotice kind="info" title="Checking whether your settlement is recorded…">

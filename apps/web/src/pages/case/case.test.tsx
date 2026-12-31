@@ -1228,21 +1228,17 @@ describe('a settlement without an answer is looked up first', () => {
   });
 
   it.each([
-    ['a failure', () => refusal(500, 'INTERNAL_ERROR', 'It broke.'), 'It broke.'],
-    [
-      'an answer that cannot be read',
-      () => HttpResponse.text('<h1>Hello</h1>'),
-      'OTC Rescue sent an answer that this page cannot read.',
-    ],
-  ])('%s is not told as no answer', async (_name, answer, message) => {
+    ['a failure', () => refusal(500, 'INTERNAL_ERROR', 'It broke. Please try again.')],
+    ['an answer that cannot be read', () => HttpResponse.text('<h1>Hello</h1>')],
+  ])('%s is not told as no answer', async (_name, answer) => {
     await open(niels, approved);
     const { state } = settlingApi(approved, answer);
     await fillIn('150000', 'REF-1');
     await pressSettle();
     const title = await main().findByText('Your settlement is not in the case so far');
     const notice = title.closest('[role=alert]');
-    expect(notice).toHaveTextContent(message);
-    expect(notice).toHaveTextContent('It is not known whether your settlement counted.');
+    expect(notice).toHaveTextContent('it is not known whether it counted');
+    expect(notice).not.toHaveTextContent('try again');
     expect(main().queryByText(/No answer came/)).not.toBeInTheDocument();
 
     state.c = caseWith(four, settledBy(niels, '150000.00', 'REF-1'));
