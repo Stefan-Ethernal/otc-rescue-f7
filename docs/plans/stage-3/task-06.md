@@ -67,7 +67,7 @@ they may decide on.
 
 - [x] **Step 6: Run them and see them pass.** The commands of Step 2. Expected: all pass.
 
-- [ ] **Step 7: Commit**, then the UX review of the list (own, all, empty) and of Approvals as Nora, Nadia and Adam, through `core:pr`.
+- [x] **Step 7: Commit**, then the UX review of the list (own, all, empty) and of Approvals as Nora, Nadia and Adam, through `core:pr`.
 
   ```bash
   git add apps/web e2e DECISIONS.md
