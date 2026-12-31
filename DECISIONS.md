@@ -1,7 +1,7 @@
 # Decisions
 
 What `spec/product.md` and `spec/api.md` leave open, and how this project settled it. Each entry has
-the decision, its reason and the option that was turned down. D1 to D32 are about behaviour, T1 to T8
+the decision, its reason and the option that was turned down. D1 to D37 are about behaviour, T1 to T8
 about technology. "The brief" in D22 to D30 is `docs/brief-2.md`, from D31 on
 `docs/brief-3.md`.
 
@@ -131,7 +131,8 @@ A known id counts as updated even when nothing changes.
 ## D12: Texts are stored as they were sent
 
 `U+0000` in a body or a query is 400, in a path 404. Lengths count code points. Reasons are stored as sent.
-`reason: null` on a cancellation counts as missing, and so does `amount: null` on a settlement (D26).
+`reason: null` on a cancellation counts as missing, and so do `amount: null` on a settlement (D26)
+and `note: null` on a handover.
 
 - **Why:** PostgreSQL cannot store `U+0000`. A person counts an emoji as one character, not as two.
 - **Turned down:** trimming reasons. The history shows what people wrote.
@@ -152,10 +153,11 @@ Case, then desk, then client. The import locks clients by id.
 
 ## D15: An approval is judged when its request first reads the case
 
-An approval, rejection, settlement or cancellation counts by what is stored when its handler first reads
+An approval, rejection, settlement, cancellation or handover counts by what is stored when its handler first reads
 the case. Of two acts that meet, one wins and the other answers 409; only approvals that a case needs
 may both count (D23). A cancellation from an outdated
-screen succeeds when the approval was already stored, because cancelling an approved case is allowed.
+screen succeeds when the approval was already stored, because cancelling an approved case is allowed. Whose case it is
+goes by the same moment (D36).
 
 - **Why:** `spec/api.md` has no field that says which state the sender saw.
 - **Turned down:** comparing with the arrival of the request. It needs one more stored time for a window of
@@ -204,7 +206,8 @@ which a case needs one approval or two, because `spec/product.md` fixes them. An
 interpreted.
 
 - **Why:** a wrong statement about money or time is worse than none.
-- **Turned down:** further fields in the API, whose contract is given.
+- **Turned down:** further fields in the API, whose contract is given. It may grow only where the page would else say something
+  untrue, as with `previousOwners` (D35).
 
 ## D21: A search that is too long finds nothing
 
@@ -237,7 +240,7 @@ case was still waiting for a second one.
 
 An approval counts although others have arrived since its request first read the case, as long as the case is still
 `PENDING` and nothing but approvals has arrived. Every other meeting stays as D15 says: one wins, and the other
-answers 409 `INVALID_STATE`. That includes a rejection or a cancellation that meets a first approval. When one person sends two
+answers 409 `INVALID_STATE`. That includes a rejection, a cancellation or a handover that meets a first approval, and an approval that meets a handover. When one person sends two
 approvals at the same moment, one counts, and the other answers 409 `ALREADY_APPROVED` while the case is still `PENDING`,
 else 409 `INVALID_STATE`.
 
@@ -345,7 +348,8 @@ on a pending case to everybody of the team who cannot approve it now. The page d
 approve, and it does not say that a team has too few of them. The list shows the approvals of pending, approved, partly settled and
 settled cases, and none for rejected and cancelled ones; the page of the case shows them always.
 
-- **Why:** no route gives the people of a team, and the brief lists the fields that a case gets. "Approved by" beside
+- **Why:** no route gave the people of a team when this was settled, and the brief lists the fields that a case gets. `GET /api/team`
+  exists since stage 3 to choose who receives a case; the sentences here stay as they are. "Approved by" beside
   "Rejected" in a list would read as a contradiction.
 - **Turned down:** a further field with the approvers of the team, or a message to them. The first changes a contract that is
   given, the second needs a way to send messages that this application does not have.
@@ -399,6 +403,59 @@ from it what the other team has there.
   reason 7 asks for, so trying amounts cannot be closed without giving wrong answers.
 - **Turned down:** showing what is left of the limit, which would tell each team what the other has. Raising the limit or
   counting each team by itself: the limit is the desk's, and the desk sees us as one firm.
+
+## D34: The owner is a column, and the events tell who owned the case before
+
+`case."ownerId"` is the present owner, and an event `HANDED_OVER` holds in `case_event."toId"` who received the case. Everybody who
+has ever owned it is its creator and then each receiver. `createdBy` never changes, and neither does whose `requestId` it is: a
+request that its sender repeats still finds the case after it was handed over. The migration made the creator the owner of
+every older case.
+
+- **Why:** the history has to show a handover anyway, so it already knows every owner. The column is what the list is
+  narrowed by.
+- **Turned down:** a table of owners. It would say the same as the events, and the two could disagree.
+
+## D35: A case also names its previous owners
+
+Every case, in the list too, has one field more than the brief names: `previousOwners`, everybody before the present owner, in
+order, the creator first, and empty without a handover. Somebody who owned the case twice is there twice. The nth event
+`HANDED_OVER` leads from the nth to the next of `[...previousOwners, owner]`.
+
+- **Why:** without it the history could not say to whom a case went. And the page could not know that somebody has owned a case,
+  so it would ask them for an approval that the API refuses for ever.
+- **Turned down:** the receiver in the event, which the list does not carry. The list and the number in the navigation
+  need it.
+
+## D36: The rules of a handover
+
+The checks run in this order: the body (400), the case and then the person (404), whose case it is (403), a final case (409
+`INVALID_STATE`), `ALREADY_OWNER` (409), `HAS_APPROVED` (422). An unknown person, one of another team and an administrator get
+the same 404. The consent and the desk are not checked.
+
+An approver may take a case themselves, and a case may go back to somebody who owned it. Every approval ever given counts for
+`HAS_APPROVED`, also when the case is approved or partly settled by now. An approval from before a handover still counts. An
+approver who gave a case away can still cancel it, because of the role. The note may be missing or `null`; one of spaces only
+is 400, like a reason.
+
+A handover that meets another act on the case follows D15: one wins, and the other answers 409. An approval does not count after
+a handover that it has not seen (D23). Whose case it is goes by the case as the request first read it, for every action.
+So whoever meets a handover is told that somebody has just acted, and not that the case is not theirs or that it is their own.
+
+- **Why:** the order is that of `spec/api.md`. Judging by the first look lets nothing through: whatever was missed is refused right after,
+  except approvals, and those change no owner.
+- **Turned down:** checking consent and desk at a handover. It changes nothing about the trade, and the case of somebody on
+  holiday has to be handed over in the evening too. Also turned down: dropping the approvals at a handover, which would ask
+  people again who have seen the same trade.
+
+## D37: The filter for the own cases, and the file
+
+`mine` is `true` or `false`. `false` or an empty value narrows nothing, and anything else is 400. It goes by who owns a case now, and
+together with every other filter. An administrator owns nothing, so the list is empty. The exported file keeps its columns
+and has none for the owner; the note of a handover stands in `note` while it is the last event.
+
+- **Why:** a mistyped value must not look like a complete list. Programs read the file by its columns.
+- **Turned down:** a column `owner` in the file, which the brief does not ask for. Also turned down: 403 for an administrator, whose
+  list is simply empty.
 
 ## T1: Prisma 8, although it is new
 

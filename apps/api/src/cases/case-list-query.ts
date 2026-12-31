@@ -27,6 +27,8 @@ export const caseFilter = z.object({
   ),
   deskId: queryValue(z.string()),
   q: queryValue(z.string()),
+  /** `true`: only the cases that the person owns now (decision D37). */
+  mine: queryValue(z.enum(['true', 'false'])),
 });
 
 export type CaseFilter = z.infer<typeof caseFilter>;
@@ -41,10 +43,11 @@ export const casePageQuery = caseFilter.extend({
 export type CasePageQuery = z.infer<typeof casePageQuery>;
 
 /** The cases that the person may see and that meet every filter, in no order. */
-export function matchingCases(on: Db | Tx, user: User, { status, deskId, q }: CaseFilter) {
+export function matchingCases(on: Db | Tx, user: User, { status, deskId, q, mine }: CaseFilter) {
   return visibleTo(on, user)
     .with((cases) => status !== undefined && cases.where({ status }))
     .with((cases) => deskId !== undefined && cases.where({ deskId }))
+    .with((cases) => mine === 'true' && cases.where({ ownerId: user.id }))
     .with((cases) => {
       if (q === undefined) return undefined;
       const pattern = containing(q);

@@ -1,6 +1,6 @@
 import type { CaseSummary, Role, User } from '@otc/contract';
 import { describe, expect, it } from 'vitest';
-import { amountLeft, approvalsMissing, waitsFor } from './case-progress';
+import { amountLeft, approvalsMissing, hasOwned, isOwner, waitsFor } from './case-progress';
 
 function person(id: string, role: Role = 'APPROVER'): User {
   const teamId = role === 'ADMIN' ? null : 'team-north';
@@ -29,8 +29,31 @@ function caseWith(status: CaseSummary['status'], ...approvers: string[]): CaseSu
     feeAmount: '8000.00',
     createdAt: '2027-03-10T09:00:00.000Z',
     createdBy: { id: 'nora', name: 'Nora Lind' },
+    owner: { id: 'nora', name: 'Nora Lind' },
+    previousOwners: [],
   };
 }
+
+/** The same case after it went from Nora to each of these people. */
+function handedTo(...receivers: string[]): CaseSummary {
+  const owners = ['nora', ...receivers].map((id) => ({ id, name: id }));
+  return { ...caseWith('PENDING'), owner: owners.at(-1)!, previousOwners: owners.slice(0, -1) };
+}
+
+describe('who owns a case', () => {
+  it('is the last to receive it, and everybody before has owned it', () => {
+    const c = handedTo('nadia', 'niels');
+    const asked = ['nora', 'nadia', 'niels', 'noah'].map((id) => person(id));
+    expect(asked.map((user) => isOwner(user, c))).toEqual([false, false, true, false]);
+    expect(asked.map((user) => hasOwned(user, c))).toEqual([true, true, true, false]);
+  });
+
+  it('is its creator before any handover', () => {
+    const c = caseWith('PENDING');
+    expect([isOwner(person('nora'), c), hasOwned(person('nora'), c)]).toEqual([true, true]);
+    expect([isOwner(person('nadia'), c), hasOwned(person('nadia'), c)]).toEqual([false, false]);
+  });
+});
 
 describe('waitsFor', () => {
   it('a pending case waits for every approver who has not approved it', () => {
@@ -43,6 +66,12 @@ describe('waitsFor', () => {
     expect(waitsFor(person('nora'), caseWith('PENDING'))).toBe(false);
     expect(waitsFor(person('niels', 'TRADER'), caseWith('PENDING'))).toBe(false);
     expect(waitsFor(person('adam', 'ADMIN'), caseWith('PENDING'))).toBe(false);
+  });
+
+  it('the number leaves out what one has owned', () => {
+    expect(waitsFor(person('nadia'), handedTo('nadia'))).toBe(false);
+    expect(waitsFor(person('nadia'), handedTo('nadia', 'niels'))).toBe(false);
+    expect(waitsFor(person('noah'), handedTo('nadia', 'niels'))).toBe(true);
   });
 
   it.each(['APPROVED', 'PARTIALLY_SETTLED', 'REJECTED', 'SETTLED', 'CANCELLED'] as const)(

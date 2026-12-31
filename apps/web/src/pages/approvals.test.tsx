@@ -48,6 +48,8 @@ function pending(number: number, creator: User = nora): CaseSummary {
     feeAmount: '2400.00',
     createdAt: '2027-03-10T09:00:00.000Z',
     createdBy: { id: creator.id, name: creator.name },
+    owner: { id: creator.id, name: creator.name },
+    previousOwners: [],
   };
 }
 

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { z } from 'zod';
-import { createCaseRequest, settlement, tradeRequest } from './case-schemas.js';
+import { createCaseRequest, handover, settlement, tradeRequest } from './case-schemas.js';
 
 const trade = {
   clientId: 'client-03',
@@ -46,6 +46,20 @@ describe('case schemas', () => {
       expect(wrongFields(settlement, { amount, reference }), `${amount}`).toEqual(['amount']);
     }
     expect(wrongFields(settlement, { amount: '1' })).toEqual(['reference']);
+  });
+
+  it('a handover names a person and may have a note', () => {
+    const userId = 'user-niels';
+    for (const note of ['On holiday', null, '😀'.repeat(500)]) {
+      expect(handover.parse({ userId, note })).toEqual({ userId, note });
+    }
+    expect(handover.parse({ userId })).toEqual({ userId });
+    for (const note of ['', ' \n', 'x'.repeat(501), 'a\u0000', 5]) {
+      expect(wrongFields(handover, { userId, note }), `${note}`).toEqual(['note']);
+    }
+    for (const wrong of [undefined, null, 5, '', 'user\u0000', 'x'.repeat(101)]) {
+      expect(wrongFields(handover, { userId: wrong }), `${wrong}`).toEqual(['userId']);
+    }
   });
 
   it('unknown fields are ignored', () => {

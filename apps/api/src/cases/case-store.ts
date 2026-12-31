@@ -195,6 +195,14 @@ export function approvalsOf({ events }: Pick<StoredCase, 'events'>): StoredCaseE
   return events.filter(({ type }) => type === 'APPROVED');
 }
 
+/** Everybody who has ever owned the case, in order: its creator, then who received it. */
+export function ownersOf({
+  createdBy,
+  events,
+}: Pick<StoredCase, 'createdBy' | 'events'>): Readonly<Person>[] {
+  return [createdBy, ...events.flatMap(({ to }) => to ?? [])];
+}
+
 export function toCase(stored: StoredCase): Case {
   return {
     ...toCaseSummary(stored),
@@ -202,7 +210,7 @@ export function toCase(stored: StoredCase): Case {
   };
 }
 
-/** Of the events, at least the approvals and the settlements have to be there. */
+/** Of the events, at least the approvals, the settlements and the handovers have to be there. */
 export function toCaseSummary(stored: StoredCase): CaseSummary {
   return {
     id: stored.id,
@@ -223,12 +231,18 @@ export function toCaseSummary(stored: StoredCase): CaseSummary {
     feePct: formatHundredths(stored.feePct),
     feeAmount: formatHundredths(stored.feeAmount),
     createdAt: stored.createdAt.toISOString(),
-    createdBy: { id: stored.createdBy.id, name: stored.createdBy.name },
+    createdBy: toPerson(stored.createdBy),
+    owner: toPerson(stored.owner),
+    previousOwners: ownersOf(stored).slice(0, -1).map(toPerson),
   };
 }
 
+function toPerson({ id, name }: Readonly<Person>): Person {
+  return { id, name };
+}
+
 function toApproval({ at, by }: StoredCaseEvent): Approval {
-  return { by: { id: by.id, name: by.name }, at: at.toISOString() };
+  return { by: toPerson(by), at: at.toISOString() };
 }
 
 /** The settlement that the event is, if it is one: the database allows an amount only there. */
@@ -239,11 +253,11 @@ function toSettlements({ at, by, note, amount }: StoredCaseEvent): Settlement[] 
       amount: formatHundredths(amount),
       reference: note ?? '',
       at: at.toISOString(),
-      by: { id: by.id, name: by.name },
+      by: toPerson(by),
     },
   ];
 }
 
 function toEvent({ type, at, by, note }: StoredCaseEvent): CaseEvent {
-  return { type, at: at.toISOString(), by: { id: by.id, name: by.name }, note };
+  return { type, at: at.toISOString(), by: toPerson(by), note };
 }

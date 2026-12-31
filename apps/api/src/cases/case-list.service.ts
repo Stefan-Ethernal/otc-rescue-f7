@@ -55,7 +55,7 @@ export class CaseListService {
         const offset = offsetOf(query, total);
         if (offset === null) return { items: [], total, page, pageSize };
 
-        // Names, approvals and settlements only for the rows of the page: else they are looked up for
+        // Names, approvals, settlements and owners only for the rows of the page: else they are looked up for
         // all rows before it too.
         const onPage = await matchingCases(tx, user, query)
           .with(newestFirst(tx))
@@ -70,7 +70,7 @@ export class CaseListService {
           .with(withNames(tx))
           .include('events', (events) =>
             events
-              .where((event) => event.type.in(['APPROVED', 'SETTLED']))
+              .where((event) => event.type.in(['APPROVED', 'SETTLED', 'HANDED_OVER']))
               .select('type', 'at', 'note', 'amount')
               .orderBy((event) => event.seq.asc())
               .include('by', (person) => person.select('id', 'name'))

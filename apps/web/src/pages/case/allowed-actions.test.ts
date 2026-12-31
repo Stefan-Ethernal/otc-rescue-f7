@@ -28,6 +28,8 @@ function caseOf(creator: string, status: CaseStatus): Case {
     feeAmount: '2400.00',
     createdAt: '2027-03-10T09:00:00.000Z',
     createdBy: { id: creator, name: creator },
+    owner: { id: creator, name: creator },
+    previousOwners: [],
     events: [],
   };
 }

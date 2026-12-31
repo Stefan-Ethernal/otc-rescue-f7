@@ -17,8 +17,8 @@ command does not exist. It does not run the tests: `pnpm check` does, and `pnpm 
 | The people work under time pressure and with large amounts, at a desk and on a phone. | a rescued trade from request to file<br>a new request works by keyboard at both widths<br>a wrong amount is explained in view on a phone |
 | The application must look finished and be clear to someone who sees it for the first time. | sign-in and frame are accessible at both widths<br>the list is accessible at both widths<br>clients and import are accessible at both widths<br>case and approvals are accessible at both widths: ${colorScheme}<br>a new request works by keyboard at both widths |
 | Everybody signs in with an e-mail address and a password. | signing in answers the user and sets the cookie<br>everybody sees what the product gives them |
-| see the clients and cases of the own team, create cases, settle them, cancel the ones they created | everybody sees what the product gives them<br>a trader cancels only their own cases<br>a trader settles a case of a colleague |
-| everything a trader may; also approve, reject and cancel any case of the own team, but never approve or reject a case they created | everybody sees what the product gives them<br>an approver creates cases under the same rule<br>nobody decides on a case they created |
+| see the clients and cases of the own team, create cases, settle them, cancel and hand over the ones they own | everybody sees what the product gives them<br>a trader cancels only their own cases<br>a trader hands over only what they own<br>a trader settles a case of a colleague |
+| everything a trader may; also approve, reject, cancel and hand over any case of the own team, but never approve or reject a case they own or have ever owned | everybody sees what the product gives them<br>an approver creates cases under the same rule<br>an approver hands over any case of the team<br>nobody decides on a case they created<br>nobody decides on a case they have ever owned |
 | see all clients and cases of both teams and import clients; nothing else | everybody sees what the product gives them<br>an administrator requests nothing<br>an administrator only looks |
 | A session ends 8 hours after signing in, or when the person signs out.<br>After that it is of no use to anyone. | a session ends eight hours after signing in<br>a signed-out session is of no use |
 | After 5 wrong passwords in a row for one address | five wrong passwords lock the address<br>five failures in a row lock for fifteen minutes<br>parallel guesses do not pass the limit |
@@ -49,7 +49,7 @@ command does not exist. It does not run the tests: `pnpm check` does, and `pnpm 
 | The trader picks a desk and confirms. | a request above 500,000.00 becomes a pending case<br>a rescued trade from request to file |
 | Everything is checked again at that moment. | everything is checked again when the case is created<br>a desk that became impossible is explained |
 | An amount above 500,000.00 needs an approval, and one above 1,500,000.00 needs two, by two different approvers. | the amount says how many approvals are needed<br>the amount alone decides about the approvals: %s<br>a case above 1,500,000.00 needs two approvals<br>nobody approves a case twice |
-| None of them may have created the case. | nobody decides on a case they created<br>a case waits until its team has enough approvers |
+| None of them may own the case or have ever owned it. | nobody decides on a case they created<br>nobody decides on a case they have ever owned<br>the number leaves out what one has owned<br>a case waits until its team has enough approvers |
 | A case that needs an approval starts as `PENDING`.<br>Any other starts as `APPROVED`. | more than 500,000.00 needs an approval<br>the amount says how many approvals are needed<br>a request up to 500,000.00 is approved at once |
 | After the first of two approvals the case is still `PENDING`.<br>It becomes `APPROVED` with the last approval that it needs. | a case above 1,500,000.00 needs two approvals<br>only the last approval that is missing changes the status<br>a large trade from request to file |
 | When a team has too few approvers for a case, the case waits until it has them. | a case waits until its team has enough approvers |
@@ -63,9 +63,16 @@ command does not exist. It does not run the tests: `pnpm check` does, and `pnpm 
 | A pending or an approved case can be cancelled, with a reason if there is one. | a cancellation may have a reason<br>a case is cancelled with or without a reason |
 | A partially settled case can no longer be cancelled; it can only be settled further. | a partly settled case can only be settled<br>an approved case ends only once |
 | A case that was settled before settlements had amounts has one settlement: its whole amount, with the reference, the time and the person it had. | a case settled in stage 1 shows its one settlement<br>a settled case of stage 1 has one settlement<br>an installation of stage 1 goes on |
-| `REJECTED`, `SETTLED` and `CANCELLED` are final. | each state allows only its own actions<br>%s is final for everybody |
+| `REJECTED`, `SETTLED` and `CANCELLED` are final. | each state allows only its own actions<br>%s is final for everybody<br>a finished case stays where it is |
+| Every case has an owner.<br>At first that is the person who created it, also for cases from before there were owners. | more than 500,000.00 needs an approval<br>every older case belongs to its creator, %s<br>cases of stage 1 are read as before<br>cases of stage 2 are read as before<br>an older case is handed over: %s |
+| The owner, or an approver of the team, can hand a case that is not final over to another trader or approver of the same team, with a note if they like. | the owner hands a case over<br>an approver hands over any case of the team<br>a trader hands over only what they own<br>only people of the team receive a case<br>a finished case stays where it is |
+| An approver can also take a case over themselves, and a case can go back to somebody who owned it before. | an approver hands over any case of the team<br>a case can come back to a former owner |
+| The new owner may do with the case what its creator could, and the old one no longer may | the new owner may what the creator may |
+| Nobody approves or rejects a case that they own or have ever owned. | nobody decides on a case they have ever owned<br>a handover and an approval that meet do not both succeed<br>a handover and a rejection that meet do not both succeed |
+| Whoever has approved a case cannot become its owner. | who cannot become the owner<br>a handover and an approval that meet do not both succeed |
+| A handover changes nothing else: the status, the approvals and the settlements stay | the owner hands a case over<br>an approval from before a handover still counts<br>a handover does not check the trade |
 | Nobody can create a case twice by accident, whatever happens to the network or the button. | a request creates one case, however often it is sent<br>${way} before the new case has loaded leads to an empty request<br>a server error does not create a second case<br>an ended session does not create a second case<br>a double click on a desk does not confirm<br>an open question is settled before a new request |
-| Two people who act on one case at the same moment cannot both succeed | only one of two people succeeds<br>an approval and a cancellation that meet do not both succeed<br>an approval and a rejection that meet do not both succeed<br>settlements that meet never exceed the amount<br>two approvals and a rejection that meet leave one outcome<br>approvals and new cases share the limit<br>the limit holds when trades arrive together |
+| Two people who act on one case at the same moment cannot both succeed | only one of two people succeeds<br>an approval and a cancellation that meet do not both succeed<br>an approval and a rejection that meet do not both succeed<br>settlements that meet never exceed the amount<br>two approvals and a rejection that meet leave one outcome<br>a handover and an approval that meet do not both succeed<br>a handover and a settlement or a cancellation that meet do not both succeed<br>two handovers that meet leave one owner<br>approvals and new cases share the limit<br>the limit holds when trades arrive together |
 | Only two approvers who approve at the same moment may both count, when the case needs both. | two approvals that meet both count<br>no approval too many counts |
 | Every case shows its whole history: what happened, when, who did it, and what they wrote. | the history is complete<br>a case is approved and settled on the screen |
 
@@ -77,9 +84,9 @@ command does not exist. It does not run the tests: `pnpm check` does, and `pnpm 
 | `/cases`, `/cases/new` and `/cases/{id}` are fixed | everybody sees what the product gives them<br>the page is served at every address of the application |
 | Someone who opens a link before signing in gets to that place after it. | a link opened before signing in is reached after it |
 | The list of cases comes newest first. | the newest case comes first<br>the newest cases are shown first |
-| It can be narrowed by status and by desk and searched by case number and client name, in upper or lower case, with or without accents. | filters narrow together<br>the search looks into number and client<br>letter case does not matter beyond ASCII<br>the search does not mind accents<br>the export finds the same cases<br>a case is found without accents<br>a narrowed list can be sent as a link |
+| It can be narrowed by status, by desk and to the cases that one owns, and searched by case number and client name, in upper or lower case, with or without accents. | filters narrow together<br>the list can be narrowed to the own cases<br>the search looks into number and client<br>letter case does not matter beyond ASCII<br>the search does not mind accents<br>the export finds the same cases<br>a case is found without accents<br>a narrowed list can be sent as a link |
 | The clients are searched by name in the same way. | clients are found without accents<br>marks alone find no client |
-| The list, as it is narrowed at that moment, can be downloaded as a CSV file, all pages of it. | the export has every page of the narrowed list<br>the file has the narrowed list, all pages |
+| The list, as it is narrowed at that moment, can be downloaded as a CSV file, all pages of it. | the export has every page of the narrowed list<br>the file has the own cases<br>the file has the narrowed list, all pages |
 | The file is opened in a spreadsheet.<br>What people typed is text there, never a formula. | what people typed stays text in a spreadsheet<br>every typed column stays text<br>the file starts with a byte order mark and has the name of the server, with the time |
 | People see at a glance who has approved a case, what is still missing, how much is settled and how much is left. | the list shows approvals and settlements at a glance<br>a large case is approved by two people on the screen<br>a case is settled in parts on the screen |
 | The administrator uploads a CSV file (UTF-8, quoted where needed) with a header line:<br>`id,name,jurisdiction,consentExpiresOn,teamId`. | gives the clients of a right file<br>the header is checked first: %s<br>a file is imported<br>text that is not UTF-8 is refused<br>text that is not UTF-8 is refused with the way out |
@@ -106,7 +113,7 @@ command does not exist. It does not run the tests: `pnpm check` does, and `pnpm 
 | Requests may carry times in any order. | the lock counts one address in every spelling and by time<br>the lock follows the time of the request |
 | A value that is not such a time answers 400. | a value that is not a time is refused |
 | Without `TEST_CLOCK=1` the header is ignored. | without the test clock the header is ignored<br>`pnpm check:clone` |
-| 400 `VALIDATION_ERROR`<br>401 `NOT_SIGNED_IN`<br>401 `WRONG_CREDENTIALS`<br>403 `FORBIDDEN` the role<br>403 `OWN_CASE`<br>404 `NOT_FOUND`<br>409 `INVALID_STATE`<br>409 `ALREADY_APPROVED`<br>422 `CONSENT_EXPIRED` the client's consent is not valid<br>422 `DESK_INELIGIBLE`<br>422 `SETTLEMENT_TOO_LARGE`<br>422 `IMPORT_INVALID`<br>429 `TOO_MANY_ATTEMPTS` | `pnpm check:contract` |
+| 400 `VALIDATION_ERROR`<br>401 `NOT_SIGNED_IN`<br>401 `WRONG_CREDENTIALS`<br>403 `FORBIDDEN` the role<br>403 `OWN_CASE`<br>404 `NOT_FOUND`<br>409 `INVALID_STATE`<br>409 `ALREADY_APPROVED`<br>409 `ALREADY_OWNER`<br>422 `CONSENT_EXPIRED` the client's consent is not valid<br>422 `DESK_INELIGIBLE`<br>422 `SETTLEMENT_TOO_LARGE`<br>422 `HAS_APPROVED`<br>422 `IMPORT_INVALID`<br>429 `TOO_MANY_ATTEMPTS` | `pnpm check:contract` |
 
 ## The API: routes
 
@@ -114,24 +121,28 @@ command does not exist. It does not run the tests: `pnpm check` does, and `pnpm 
 | --- | --- |
 | `POST /api/session` | `pnpm check:contract`<br>signing in answers the user and sets the cookie |
 | `GET /api/session`<br>`DELETE /api/session` | `pnpm check:contract`<br>a signed-out session is of no use |
+| `GET /api/team` trader, approver | `pnpm check:contract`<br>the team is listed by name<br>each team sees only its own people<br>a person without a team sees no team |
 | `GET /api/desks` | `pnpm check:contract`<br>the desks are those of the seed |
 | `GET /api/clients` | `pnpm check:contract`<br>everybody sees the clients they may see |
 | `POST /api/clients/import` | `pnpm check:contract`<br>only an administrator imports |
 | `POST /api/eligibility` | `pnpm check:contract`<br>without consent nothing can be requested |
 | `POST /api/cases` `Request` with `deskId` and `requestId` | `pnpm check:contract`<br>the amount says how many approvals are needed |
-| `GET /api/cases?status=&deskId=&q=&page=&pageSize=` | `pnpm check:contract`<br>filters narrow together |
-| `GET /api/cases/export?status=&deskId=&q=` | `pnpm check:contract`<br>the export has every page of the narrowed list |
+| `GET /api/cases?status=&deskId=&q=&mine=&page=&pageSize=` | `pnpm check:contract`<br>filters narrow together |
+| `GET /api/cases/export?status=&deskId=&q=&mine=` | `pnpm check:contract`<br>the export has every page of the narrowed list |
 | `GET /api/cases/{id}` | `pnpm check:contract`<br>a colleague reads the case with the current name and the kept fee |
 | `POST /api/cases/{id}/approve` | `pnpm check:contract`<br>a case above 1,500,000.00 needs two approvals |
 | `POST /api/cases/{id}/settle` | `pnpm check:contract`<br>a case is approved and settled<br>a case is settled in parts |
 | `POST /api/cases/{id}/reject` | `pnpm check:contract`<br>a rejection keeps its reason |
 | `POST /api/cases/{id}/cancel` | `pnpm check:contract`<br>a trader cancels only their own cases |
+| `POST /api/cases/{id}/handover` | `pnpm check:contract`<br>the owner hands a case over<br>a trader hands over only what they own |
 | `requestId` is a UUID that the caller makes once per confirmation. | a request id is a UUID of any version in any letter case<br>a requestId is a new UUID each time, also without randomUUID |
-| When the same person sends it again, nothing is created; the answer is 200 with the case that exists already.<br>It says nothing about the requests of other people. | a repeated request id answers the first case, for its sender only<br>a repeated request shows the approvals so far<br>`pnpm check:contract` |
+| When the same person sends it again, nothing is created; the answer is 200 with the case that exists already.<br>It says nothing about the requests of other people. | a repeated request id answers the first case, for its sender only<br>a repeated request shows the approvals so far<br>a repeated request finds a case that was handed over<br>`pnpm check:contract` |
 | `reason` and `reference` have 1 to 500 characters, not only spaces. | reasons and references have one to 500 characters |
+| `userId` is the id of a person of `GET /api/team`.<br>`note` has 1 to 500 characters, not only spaces; it may be missing or `null`. | a handover is checked before it is looked up<br>only people of the team receive a case<br>the owner hands a case over<br>a handover names a person and may have a note |
 | `amount` of a settlement is money like that of a request. | the amount of a settlement is read like every amount |
 | When it is missing or `null`, all that is left is settled. | a settlement without an amount settles all that is left |
 | `status` is one status that a case can have. | takes one status that a case can have<br>the partly settled cases can be listed and exported |
+| `mine` is `true` or `false`.<br>With `true` there are only the cases that the person owns now; an administrator owns none. | takes true or false for the own cases<br>the list can be narrowed to the own cases<br>the file has the own cases |
 | `page` starts at 1.<br>`pageSize` is 1 to 100, 20 when it is missing. | takes pages as plain digits within their limits<br>`pnpm check:contract` |
 | A page after the last one is empty. | a page after the last one is empty |
 | `q` is looked for anywhere in the case's id and in the client's name. | the search looks into number and client |
@@ -145,5 +156,5 @@ command does not exist. It does not run the tests: `pnpm check` does, and `pnpm 
 
 | Specification | Proof |
 | --- | --- |
-| // user<br>// client<br>// Request;<br>// Eligibility<br>// Case | `pnpm check:contract`<br>the list says who has approved<br>the list says what is settled<br>cases of stage 1 follow the new rule only while they wait |
+| // user<br>// client<br>// Request;<br>// Eligibility<br>// Case<br>// one person of the team;<br>// what hands a case over | `pnpm check:contract`<br>the owner hands a case over<br>a case can come back to a former owner<br>the list says who has approved<br>the list says what is settled<br>cases of stage 1 follow the new rule only while they wait |
 | The CSV file of the export has the columns<br>`client`, `desk` and `createdBy` are names; `note` is the note of the last event, or empty. | `pnpm check:contract`<br>the export has every page of the narrowed list<br>the last event is the one that happened last |

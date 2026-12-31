@@ -72,6 +72,8 @@ function pendingCase(number: number, { id, name }: User): CaseSummary {
     feeAmount: '2400.00',
     createdAt: '2027-03-10T09:00:00.000Z',
     createdBy: { id, name },
+    owner: { id, name },
+    previousOwners: [],
   };
 }
 
@@ -87,6 +89,24 @@ describe('the navigation counts what waits', () => {
     render(<App />);
     expect(
       await screen.findByRole('link', { name: 'Approvals 2 waiting for your decision' }),
+    ).toBeVisible();
+  });
+
+  it('the number leaves out what one has owned', async () => {
+    const received = pendingCase(1, nora);
+    const passedOn = pendingCase(2, nora);
+    const person = ({ id, name }: User) => ({ id, name });
+    server.use(
+      sessionOf(nadia),
+      listOf([
+        { ...received, owner: person(nadia), previousOwners: [person(nora)] },
+        { ...passedOn, owner: person(sami), previousOwners: [person(nora), person(nadia)] },
+        pendingCase(3, nora),
+      ]),
+    );
+    render(<App />);
+    expect(
+      await screen.findByRole('link', { name: 'Approvals 1 waiting for your decision' }),
     ).toBeVisible();
   });
 

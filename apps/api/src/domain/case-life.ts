@@ -1,13 +1,37 @@
 import type { CaseStatus } from '@otc/contract';
 
-export type CaseAction = 'approve' | 'reject' | 'settle' | 'cancel';
+export type CaseAction = 'approve' | 'reject' | 'settle' | 'cancel' | 'handover';
 
-const NOTHING = { approve: null, reject: null, settle: null, cancel: null } as const;
+const NOTHING = {
+  approve: null,
+  reject: null,
+  settle: null,
+  cancel: null,
+  handover: null,
+} as const;
 
 const NEXT: Readonly<Record<CaseStatus, Readonly<Record<CaseAction, CaseStatus | null>>>> = {
-  PENDING: { approve: 'APPROVED', reject: 'REJECTED', settle: null, cancel: 'CANCELLED' },
-  APPROVED: { approve: null, reject: null, settle: 'SETTLED', cancel: 'CANCELLED' },
-  PARTIALLY_SETTLED: { approve: null, reject: null, settle: 'SETTLED', cancel: null },
+  PENDING: {
+    approve: 'APPROVED',
+    reject: 'REJECTED',
+    settle: null,
+    cancel: 'CANCELLED',
+    handover: 'PENDING',
+  },
+  APPROVED: {
+    approve: null,
+    reject: null,
+    settle: 'SETTLED',
+    cancel: 'CANCELLED',
+    handover: 'APPROVED',
+  },
+  PARTIALLY_SETTLED: {
+    approve: null,
+    reject: null,
+    settle: 'SETTLED',
+    cancel: null,
+    handover: 'PARTIALLY_SETTLED',
+  },
   REJECTED: NOTHING,
   SETTLED: NOTHING,
   CANCELLED: NOTHING,

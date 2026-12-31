@@ -3,7 +3,7 @@ import type { Case, User } from '@otc/contract';
 import { z } from 'zod';
 import { AsOf, CurrentUser, Roles, ValidBody } from '../http/decorators.js';
 import { CaseActionsService } from './case-actions.service.js';
-import { note, settlement } from './case-schemas.js';
+import { handover, note, settlement } from './case-schemas.js';
 import { toCase } from './case-store.js';
 
 const rejection = z.object({ reason: note });
@@ -62,5 +62,25 @@ export class CaseActionsController {
   ): Promise<Case> {
     const reason = body?.reason ?? null;
     return toCase(await this.actions.act(id, { action: 'cancel', user, now, note: reason }));
+  }
+
+  @Roles('TRADER', 'APPROVER')
+  @Post('handover')
+  @HttpCode(200)
+  async handOver(
+    @Param('id') id: string,
+    @ValidBody(handover) { userId, note: words = null }: z.infer<typeof handover>,
+    @CurrentUser() user: User,
+    @AsOf() now: Date,
+  ): Promise<Case> {
+    return toCase(
+      await this.actions.act(id, {
+        action: 'handover',
+        user,
+        now,
+        note: words,
+        receiverId: userId,
+      }),
+    );
   }
 }

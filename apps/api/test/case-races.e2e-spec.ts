@@ -195,6 +195,121 @@ describe('acting at the same moment (e2e)', () => {
     }
   });
 
+  const handOver =
+    (agent: Agent, id: string, userId: string): (() => Promise<Response>) =>
+    () =>
+      act(agent, id, 'handover', { userId });
+
+  /**
+   * The handover of a new case meets another act, first as the first one, then as the second. Gives for
+   * each the events that were added and the owner. One counts, and the other is told to look again.
+   */
+  async function meetHandover(
+    create: () => Promise<Case>,
+    { by, to }: { readonly by: Agent; readonly to: string },
+    other: (id: string) => Promise<Response>,
+  ): Promise<[events: string[], owner: string][]> {
+    const results: [string[], string][] = [];
+    for (const isHandoverFirst of [true, false]) {
+      const created = await create();
+      const { id } = created;
+      const requests = [handOver(by, id, to), () => other(id)];
+
+      const met = await meet(holdCase(id), isHandoverFirst ? requests : requests.toReversed(), {
+        inOrder: true,
+      });
+
+      expect(outcomes(met)).toEqual([200, '409 INVALID_STATE']);
+      expect(met[1]!.body).toMatchObject({
+        message: expect.stringContaining('just acted on this case') as unknown,
+      });
+      const c = await stored(id);
+      expect(c).toEqual(met[0]!.body);
+      expect(approversOf(c)).not.toContain(c.owner.id);
+      results.push([c.events.slice(created.events.length).map(({ type }) => type), c.owner.id]);
+    }
+    return results;
+  }
+
+  it('a handover and an approval that meet do not both succeed', async () => {
+    const toNadia = { by: nora, to: 'user-nadia' };
+    for (let round = 0; round < ROUNDS / 2; round += 1) {
+      for (const overrides of [LARGE, {}]) {
+        // By the receiver, and by another approver
+        for (const approver of [nadia, noah]) {
+          expect(
+            await meetHandover(
+              () => createCase(nora, overrides),
+              toNadia,
+              (id) => act(approver, id, 'approve'),
+            ),
+          ).toEqual([
+            [['HANDED_OVER'], 'user-nadia'],
+            [['APPROVED'], 'user-nora'],
+          ]);
+        }
+      }
+    }
+  });
+
+  it('a handover and a rejection that meet do not both succeed', async () => {
+    for (const by of [nora, noah]) {
+      expect(
+        await meetHandover(
+          () => createCase(nora),
+          { by, to: 'user-nadia' },
+          (id) => act(nadia, id, 'reject', { reason: 'Too large' }),
+        ),
+      ).toEqual([
+        [['HANDED_OVER'], 'user-nadia'],
+        [['REJECTED'], 'user-nora'],
+      ]);
+    }
+  });
+
+  it('a handover and a settlement or a cancellation that meet do not both succeed', async () => {
+    const approved = () => createCase(nora, { amount: '400000' });
+    expect(
+      await meetHandover(approved, { by: nora, to: 'user-niels' }, (id) =>
+        settlePart(noah, id, '100000')(),
+      ),
+    ).toEqual([
+      [['HANDED_OVER'], 'user-niels'],
+      [['SETTLED'], 'user-nora'],
+    ]);
+    // Nora cancels before she can see that the case is no longer hers, whoever gave it away.
+    for (const by of [nora, nadia]) {
+      expect(
+        await meetHandover(approved, { by, to: 'user-niels' }, (id) => act(nora, id, 'cancel')),
+      ).toEqual([
+        [['HANDED_OVER'], 'user-niels'],
+        [['CANCELLED'], 'user-nora'],
+      ]);
+    }
+  });
+
+  it('two handovers that meet leave one owner', async () => {
+    const pairs = [
+      [nora, 'user-niels', nora, 'user-nadia'],
+      [nora, 'user-niels', nora, 'user-niels'],
+      [nora, 'user-niels', noah, 'user-noah'],
+      [noah, 'user-noah', nora, 'user-niels'],
+    ] as const;
+    for (const [first, to, second, next] of pairs) {
+      const { id } = await createCase(nora);
+
+      const met = await meet(holdCase(id), [handOver(first, id, to), handOver(second, id, next)], {
+        inOrder: true,
+      });
+
+      expect(outcomes(met)).toEqual([200, '409 INVALID_STATE']);
+      const c = await stored(id);
+      expect(c).toEqual(met[0]!.body);
+      expect([c.owner.id, c.previousOwners.map((owner) => owner.id)]).toEqual([to, ['user-nora']]);
+      expect(c.events).toHaveLength(2);
+    }
+  });
+
   it('two approvals and a rejection that meet leave one outcome', async () => {
     for (let round = 0; round < ROUNDS; round += 1) {
       const niels = await app.as('user-niels');
