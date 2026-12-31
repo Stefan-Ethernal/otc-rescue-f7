@@ -220,7 +220,8 @@ settled, and nothing is asked for again. An approval is missing only while a cas
 the person who gave it changes the role or the team later.
 
 - **Why:** the brief says that older cases show the number too, that waiting ones follow the new rule and that approved
-  ones stay approved. Who may approve is judged at the moment of the approval.
+  ones stay approved. Who may approve is judged by the role and the team at the start of the request, as for every
+  action.
 - **Turned down:** storing the number in the case. It would say the same as the amount, and the two could disagree.
 
 ## D23: Approvals that meet both count

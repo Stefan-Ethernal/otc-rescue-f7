@@ -50,20 +50,26 @@ describe('acting at the same moment (e2e)', () => {
 
   /**
    * Sends the requests while a transaction holds the rows that `hold` locks, and lets go when all of
-   * them wait: so they meet, however fast the machine is.
+   * them wait: so they meet, however fast the machine is. With `inOrder` each is sent once those before
+   * it wait, so the first of them is the first to act.
    */
   async function meet(
     hold: (tx: Tx) => Promise<unknown>,
     requests: readonly (() => Promise<Response>)[],
+    { inOrder = false } = {},
   ): Promise<Response[]> {
+    const queued = (count: number) =>
+      vi.waitFor(async () => expect(await waiting()).toBe(count), { timeout: 5_000 });
     const { answers } = await app.db.transaction(
       async (tx) => {
         await hold(tx);
-        const sent = Promise.all(requests.map((send) => send()));
-        await vi.waitFor(async () => expect(await waiting()).toBe(requests.length), {
-          timeout: 5_000,
-        });
-        return { answers: sent }; // in an object, or the transaction would wait for it
+        const sent: Promise<Response>[] = [];
+        for (const send of requests) {
+          sent.push(send());
+          if (inOrder) await queued(sent.length);
+        }
+        await queued(requests.length);
+        return { answers: Promise.all(sent) }; // in an object, or the transaction would wait for it
       },
       { timeout: 10_000 },
     );
@@ -176,19 +182,15 @@ describe('acting at the same moment (e2e)', () => {
         const requests = [() => act(noah, id, 'approve'), () => act(agent, id, action, body)];
         const isApprovalFirst = round % 2 === 0;
 
-        const met = await meet(holdCase(id), isApprovalFirst ? requests : requests.toReversed());
+        const met = await meet(holdCase(id), isApprovalFirst ? requests : requests.toReversed(), {
+          inOrder: true,
+        });
 
-        const [approval, end] = isApprovalFirst ? met : met.toReversed();
-        const hasEnded = end!.status === 200;
-        expect(outcomes([approval!, end!])).toEqual(
-          hasEnded ? ['409 INVALID_STATE', 200] : [200, '409 INVALID_STATE'],
+        expect(outcomes(met)).toEqual([200, '409 INVALID_STATE']);
+        const c = await stored(id);
+        expect([c.status, c.events.map(({ type }) => type)]).toEqual(
+          isApprovalFirst ? ['PENDING', ['CREATED', 'APPROVED']] : [ended, ['CREATED', ended]],
         );
-        const c = (await nora.get(`/api/cases/${id}`)).body as Case;
-        expect(c.status === ended).toBe(hasEnded);
-        expect(c.events.map(({ type }) => type)).toEqual([
-          'CREATED',
-          hasEnded ? ended : 'APPROVED',
-        ]);
       }
     }
   });
@@ -200,12 +202,14 @@ describe('acting at the same moment (e2e)', () => {
       const { id } = await createCase(nora, LARGE);
       const reject = () => act(niels, id, 'reject', { reason: 'Too large' });
       const requests = [() => act(nadia, id, 'approve'), () => act(noah, id, 'approve')];
-      // Each round starts the rejection at another place, so that both outcomes come up.
+      // The rejection wins only where it is the first: after an approval it has missed something.
       const place = round % 3;
 
-      const met = await meet(holdCase(id), requests.toSpliced(place, 0, reject));
+      const met = await meet(holdCase(id), requests.toSpliced(place, 0, reject), {
+        inOrder: true,
+      });
 
-      const isRejected = met[place]!.status === 200;
+      const isRejected = place === 0;
       expect(outcomes(met.toSpliced(place, 1))).toEqual(
         isRejected ? ['409 INVALID_STATE', '409 INVALID_STATE'] : [200, 200],
       );

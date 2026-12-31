@@ -130,5 +130,5 @@ command does not exist. It does not run the tests: `pnpm check` does, and `pnpm 
 
 | Specification | Proof |
 | --- | --- |
-| // user<br>// client<br>// Request;<br>// Eligibility<br>// Case | `pnpm check:contract`<br>the list says who has approved |
+| // user<br>// client<br>// Request;<br>// Eligibility<br>// Case | `pnpm check:contract`<br>the list says who has approved<br>cases of stage 1 follow the new rule only while they wait |
 | The CSV file of the export has the columns<br>`client`, `desk` and `createdBy` are names; `note` is the note of the last event, or empty. | `pnpm check:contract`<br>the export has every page of the narrowed list<br>the last event is the one that happened last |

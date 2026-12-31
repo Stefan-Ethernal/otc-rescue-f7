@@ -179,6 +179,7 @@ function caseWith(fields: Record<string, Shape>): Shape {
     same(`${where}.approvalsNeeded`, needed, approvalsFor(get(value, 'amount')));
     const given = listOf(get(value, 'approvals')).length;
     const status = get(value, 'status');
+    // Only because the database of this check has no older cases: those may be approved with one of two.
     if (status === 'APPROVED') same(`${where}: approvals`, given, needed);
     if (status === 'PENDING' && given >= Number(needed)) report(where, 'waits for no approval');
   };

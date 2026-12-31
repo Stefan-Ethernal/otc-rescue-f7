@@ -166,6 +166,9 @@ describe('acting on a case (e2e)', () => {
     });
     expect(await read(created.id)).toEqual(once);
 
+    expectError(await act(nora, created.id, 'settle'), 409, 'INVALID_STATE');
+    expect(await read(created.id)).toEqual(once);
+
     const twice = expectCase(await act(noah, created.id, 'approve', { at: second }), 'APPROVED');
     expect(twice).toEqual({
       ...created,
