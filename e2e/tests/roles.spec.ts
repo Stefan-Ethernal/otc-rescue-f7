@@ -110,6 +110,7 @@ test.describe('everybody sees what the product gives them', () => {
     { button: 'Reject', path: 'reject', data: { reason: 'Too large.' } },
     { button: 'Settle', path: 'settle', data: { reference: 'S-1' } },
     { button: 'Cancel the case', path: 'cancel', data: {} },
+    { button: 'Hand over', path: 'handover', data: { userId: 'user-niels' } },
   ];
 
   interface State {
@@ -163,16 +164,19 @@ test.describe('everybody sees what the product gives them', () => {
   type StateName = keyof typeof STATES;
 
   const CANCEL = 'Cancel the case';
+  const HAND_OVER = 'Hand over';
+  /** The same action for an approver who may also take the case. */
+  const OR_TAKE_OVER = 'Hand over or take over';
   const FINISHED = { settled: [], rejected: [], cancelled: [] } as const;
   /** For each person and creator, what `spec/product.md` allows in each state that can occur. */
   const ALLOWED: Record<string, Record<string, Partial<Record<StateName, readonly string[]>>>> = {
     'user-nora': {
       'user-nora': {
-        [PENDING]: [CANCEL],
-        [PENDING_FOR_TWO]: [CANCEL],
-        [APPROVED_BY_NOAH]: [CANCEL],
-        [APPROVED]: ['Settle', CANCEL],
-        [PARTLY_SETTLED]: ['Settle'],
+        [PENDING]: [CANCEL, HAND_OVER],
+        [PENDING_FOR_TWO]: [CANCEL, HAND_OVER],
+        [APPROVED_BY_NOAH]: [CANCEL, HAND_OVER],
+        [APPROVED]: ['Settle', CANCEL, HAND_OVER],
+        [PARTLY_SETTLED]: ['Settle', HAND_OVER],
         ...FINISHED,
       },
       'user-niels': {
@@ -186,20 +190,20 @@ test.describe('everybody sees what the product gives them', () => {
     },
     'user-nadia': {
       'user-nadia': {
-        [PENDING]: [CANCEL],
-        [PENDING_FOR_TWO]: [CANCEL],
-        [APPROVED_BY_NOAH]: [CANCEL],
-        [APPROVED]: ['Settle', CANCEL],
-        [PARTLY_SETTLED]: ['Settle'],
+        [PENDING]: [CANCEL, HAND_OVER],
+        [PENDING_FOR_TWO]: [CANCEL, HAND_OVER],
+        [APPROVED_BY_NOAH]: [CANCEL, HAND_OVER],
+        [APPROVED]: ['Settle', CANCEL, HAND_OVER],
+        [PARTLY_SETTLED]: ['Settle', HAND_OVER],
         ...FINISHED,
       },
       'user-nora': {
-        [PENDING]: ['Approve', 'Reject', CANCEL],
-        [PENDING_FOR_TWO]: ['Approve', 'Reject', CANCEL],
-        [APPROVED_BY_NADIA]: ['Reject', CANCEL],
-        [APPROVED_BY_NOAH]: ['Approve', 'Reject', CANCEL],
-        [APPROVED]: ['Settle', CANCEL],
-        [PARTLY_SETTLED]: ['Settle'],
+        [PENDING]: ['Approve', 'Reject', CANCEL, OR_TAKE_OVER],
+        [PENDING_FOR_TWO]: ['Approve', 'Reject', CANCEL, OR_TAKE_OVER],
+        [APPROVED_BY_NADIA]: ['Reject', CANCEL, HAND_OVER],
+        [APPROVED_BY_NOAH]: ['Approve', 'Reject', CANCEL, OR_TAKE_OVER],
+        [APPROVED]: ['Settle', CANCEL, OR_TAKE_OVER],
+        [PARTLY_SETTLED]: ['Settle', OR_TAKE_OVER],
         ...FINISHED,
       },
     },
@@ -222,7 +226,7 @@ test.describe('everybody sees what the product gives them', () => {
       page,
       signIn,
     }) => {
-      test.slow(); // up to seventeen pages, and five cases for each
+      test.slow(); // up to seventeen pages, and six cases for each
       const people = new Map<string, APIRequestContext>();
       for (const id of new Set([userId, ...Object.keys(creators), 'user-nadia', 'user-noah']))
         people.set(id, await apiAs(id));
@@ -252,7 +256,8 @@ test.describe('everybody sees what the product gives them', () => {
           await page.goto(`/cases/${await newCase(creatorId, state)}`);
           await expect(page.getByRole('list', { name: 'History' }), where).toBeVisible();
           const offered = await main(page).getByRole('button').allInnerTexts();
-          expect(accepted.toSorted(), `accepted: ${where}`).toEqual(allowed.toSorted());
+          const wanted = allowed.map((action) => (action === OR_TAKE_OVER ? HAND_OVER : action));
+          expect(accepted.toSorted(), `accepted: ${where}`).toEqual(wanted.toSorted());
           expect(offered.toSorted(), `offered: ${where}`).toEqual(allowed.toSorted());
         }
       }

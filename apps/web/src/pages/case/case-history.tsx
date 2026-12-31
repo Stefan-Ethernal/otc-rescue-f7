@@ -1,4 +1,4 @@
-import type { Case, CaseEvent, CaseEventType, Settlement, User } from '@otc/contract';
+import type { Case, CaseEvent, CaseEventType, Person, Settlement, User } from '@otc/contract';
 import { formatMoment, formatMoney } from '../../lib/format';
 import { Section } from '../../ui/page';
 
@@ -51,11 +51,25 @@ export function settlementAt(c: Case, index: number): RecordedSettlement | undef
   return { ...settlement, share: !isLast ? 'part' : place === 0 ? 'whole' : 'rest' };
 }
 
+/** From whom to whom the handover at this place led. The owners stand in the order of the handovers. */
+export function handoverAt(c: Case, index: number): { from: Person; to: Person } | undefined {
+  if (c.events[index]?.type !== 'HANDED_OVER') return undefined;
+  const place = c.events.slice(0, index).filter(({ type }) => type === 'HANDED_OVER').length;
+  const [from, to] = [...c.previousOwners, c.owner].slice(place);
+  return from && to && { from, to };
+}
+
 /** What the event did to the case, for the person who reads it: `Nora Lind approved it`. */
 export function deedWords(c: Case, index: number, reader: User): string {
   const event = c.events[index];
   if (event === undefined) return '';
   const who = event.by.id === reader.id ? 'You yourself' : event.by.name;
+  const handover = handoverAt(c, index);
+  if (handover) {
+    const { to } = handover;
+    if (to.id === event.by.id) return `${who} took it over`;
+    return `${who} handed it over to ${to.id === reader.id ? 'you' : to.name}`;
+  }
   const settlement = settlementAt(c, index);
   if (settlement === undefined || settlement.share === 'whole') {
     return `${who} ${eventWords[event.type]} it`;
@@ -67,8 +81,16 @@ export function deedWords(c: Case, index: number, reader: User): string {
 }
 
 /** With the amount of a settlement, and which of two approvals it is, where the case needs two. */
-function historyWords(c: Case, { type }: CaseEvent, index: number): string {
+function historyWords(c: Case, { type, by }: CaseEvent, index: number): string {
   const whole = `${eventWords[type]} the case`;
+  const handover = handoverAt(c, index);
+  if (handover) {
+    const { from, to } = handover;
+    if (to.id === by.id) return `took the case over from ${from.name}`;
+    // An approver can hand over the case of somebody else.
+    const origin = from.id === by.id ? '' : ` from ${from.name}`;
+    return `handed the case over${origin} to ${to.name}`;
+  }
   const settlement = settlementAt(c, index);
   if (settlement) {
     const amount = formatMoney(settlement.amount, c.currency);

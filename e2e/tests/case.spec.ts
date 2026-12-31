@@ -1,5 +1,5 @@
 import type { APIRequestContext, Page } from '@playwright/test';
-import type { Case, CreateCaseRequest } from '@otc/contract';
+import type { Case, CreateCaseRequest, TeamMember } from '@otc/contract';
 import { randomUUID } from 'node:crypto';
 import { expectAccessible } from '../support/accessibility.js';
 import { expect, test } from '../support/app.js';
@@ -118,7 +118,7 @@ test('a large case is approved by two people on the screen', async ({ apiAs, pag
   await expect(main.getByText('One more approval is needed.', { exact: true })).toBeVisible();
   await expect(approvals.getByRole('listitem')).toHaveText([/^Nadia Berg.*10 Mar 2027, /]);
   await expect(main).not.toContainText('can go ahead');
-  await expect(main.getByRole('button')).toHaveText(['Reject', 'Cancel the case']);
+  await expect(main.getByRole('button')).toHaveText(['Reject', 'Cancel the case', 'Hand over']);
 
   await signOut(page);
   await signIn(page, 'user-noah');
@@ -304,6 +304,99 @@ test('whoever is second learns what happened', async ({ apiAs, browser, page, si
   await expect(button(page, 'Approve')).toHaveCount(0);
 });
 
+const newOwner = (page: Page) => dialog(page).getByLabel('New owner');
+const NIELS = 'Niels Aro (Trader)';
+
+/** Opens the dialog, chooses the person and writes a note. */
+async function chooseReceiver(page: Page, option: string, note: string): Promise<void> {
+  await button(page, 'Hand over').click();
+  await newOwner(page).selectOption(option);
+  await dialog(page).getByLabel('Note').fill(note);
+}
+
+test('a case is handed over on the screen', async ({ apiAs, page, signIn }) => {
+  const { id } = await createCase(await apiAs('user-nora'));
+  const main = page.getByRole('main');
+  await signIn(page, 'user-nora');
+  await openCase(page, id);
+  await chooseReceiver(page, NIELS, 'On holiday until Monday');
+  await dialog(page).getByRole('button', { name: 'Hand over to Niels Aro' }).click();
+  await expect(main.getByText('You handed the case over to Niels Aro')).toBeVisible();
+  await expect(main.getByText('Owner: Niels Aro')).toBeVisible();
+  await expect(main).toContainText(
+    'Niels Aro owns the case now. No message is sent, so tell Niels Aro.',
+  );
+  await expect(main.getByRole('definition').filter({ hasText: /^Niels Aro$/ })).toHaveCount(1);
+  await expect(main.getByRole('definition').filter({ hasText: /^Nora Lind$/ })).toHaveCount(1);
+  await expect(history(page).getByRole('listitem').last()).toContainText(
+    /Nora Lind handed the case over to Niels Aro.*Note: On holiday until Monday/,
+  );
+  await expect(main.getByRole('button')).toHaveCount(0);
+  await main.getByRole('link', { name: 'Go to the cases' }).click();
+  await expect(heading(page, 'Cases')).toBeVisible();
+
+  await signOut(page);
+  await signIn(page, 'user-niels');
+  await openCase(page, id);
+  await expect(main.getByText('Owner: you')).toBeVisible();
+  await expect(main.getByText('Nora Lind handed it over.')).toBeVisible();
+  await expect(main.getByRole('button')).toHaveText(['Cancel the case', 'Hand over']);
+});
+
+test('an approver takes a case over', async ({ apiAs, page, signIn }) => {
+  const { id } = await createCase(await apiAs('user-nora'));
+  const main = page.getByRole('main');
+  await signIn(page, 'user-nadia');
+  await openCase(page, id);
+  await button(page, 'Hand over or take over').click();
+  await expect(newOwner(page).getByRole('option')).toHaveText([
+    'Choose a person',
+    'You (Approver)',
+    NIELS,
+    'Noah Vance (Approver)',
+  ]);
+  await newOwner(page).selectOption('You (Approver)');
+  await expect(dialog(page)).toContainText(
+    'You can then never approve or reject this case. After this, only Noah Vance can approve or reject it.',
+  );
+  await dialog(page).getByRole('button', { name: 'Take the case over' }).click();
+  await expect(main.getByText('You took the case over')).toBeVisible();
+  await expect(history(page)).toContainText('Nadia Berg took the case over from Nora Lind');
+  await expect(main.getByRole('button')).toHaveText(['Cancel the case', 'Hand over']);
+});
+
+test('a case that moved on is not handed over', async ({ apiAs, page, signIn }) => {
+  const nora = await apiAs('user-nora');
+  const nadia = await apiAs('user-nadia');
+  const main = page.getByRole('main');
+  await signIn(page, 'user-nora');
+  for (const [path, data, words] of [
+    ['handover', { userId: 'user-niels' }, 'Nadia Berg handed it over to Niels Aro'],
+    ['cancel', {}, 'Nadia Berg cancelled it'],
+  ] as const) {
+    const created = await createCase(nora);
+    await openCase(page, created.id);
+    await chooseReceiver(page, 'Noah Vance (Approver)', 'On holiday');
+    await act(nadia, created, path, data);
+    await dialog(page).getByRole('button', { name: 'Hand over to Noah Vance' }).click();
+    const alert = main.getByRole('alert');
+    await expect(alert).toContainText('You did not hand the case over');
+    await expect(alert).toContainText(words);
+    await expect(alert).toContainText('You had chosen Noah Vance, with the note On holiday');
+    await expect(alert).toBeFocused();
+    await expect(main.getByRole('button')).toHaveCount(0);
+  }
+
+  const large = await createCase(nora, { amount: '2000000' });
+  await openCase(page, large.id);
+  await chooseReceiver(page, NIELS, 'On holiday');
+  await act(nadia, large, 'approve');
+  await dialog(page).getByRole('button', { name: 'Hand over to Niels Aro' }).click();
+  await expect(main.getByText('You handed the case over to Niels Aro')).toBeVisible();
+  await expect(main.getByText('Nadia Berg approved it before that.')).toBeVisible();
+  await expect(main.getByText('1 of 2')).toBeVisible();
+});
+
 test('a case of the other team is not found', async ({ apiAs, page, signIn }) => {
   const { id } = await createCase(await apiAs('user-nora'));
   await signIn(page, 'user-sami');
@@ -365,12 +458,113 @@ test('typed text is only text', async ({ apiAs, page, signIn }) => {
   }
 });
 
+test('typed text is only text: a note, and long names', async ({ apiAs, page, signIn }) => {
+  const nora = await apiAs('user-nora');
+  const note = `<script>document.title = 'gone'</script>`.padEnd(500, 'x');
+  const created = await createCase(nora);
+  await act(nora, created, 'handover', { userId: 'user-niels', note });
+  const longName = (name: string) => name.replace(' ', '').padEnd(200, 'w');
+  await page.route(`**/api/cases/${created.id}`, async (route) => {
+    const response = await route.fetch();
+    const c = (await response.json()) as Case;
+    const rename = <T extends { id: string; name: string }>(person: T): T => ({
+      ...person,
+      name: longName(person.name),
+    });
+    await route.fulfill({
+      response,
+      json: {
+        ...c,
+        createdBy: rename(c.createdBy),
+        owner: rename(c.owner),
+        previousOwners: c.previousOwners.map(rename),
+        events: c.events.map((event) => ({ ...event, by: rename(event.by) })),
+      },
+    });
+  });
+  await page.route('**/api/team', async (route) => {
+    const response = await route.fetch();
+    const team = (await response.json()) as { id: string; name: string }[];
+    await route.fulfill({
+      response,
+      json: team.map((person) => ({ ...person, name: longName(person.name) })),
+    });
+  });
+  await signIn(page, 'user-nadia');
+  for (const width of [320, 390, 1280]) {
+    await page.setViewportSize({ width, height: 844 });
+    await openCase(page, created.id);
+    await expect(history(page)).toContainText(note);
+    await expect(page).toHaveTitle(`${created.id} · OTC Rescue`);
+    await expectNothingCutOff(page, `A handover at ${width} px`);
+    await expectAccessible(page, `A handover at ${width} px`);
+    await button(page, 'Hand over').click();
+    await newOwner(page).selectOption(`${longName('Noah Vance')} (Approver)`);
+    await expect(dialog(page)).toContainText('can then never approve');
+    await dialog(page).getByLabel('Note').fill(note);
+    await expectNothingCutOff(page, `The dialog at ${width} px`);
+    await expectAccessible(page, `The dialog at ${width} px`);
+    await dialog(page).getByRole('button', { name: 'Go back' }).click();
+  }
+
+  // The same person takes it over meanwhile, so that the notice names everybody.
+  await act(await apiAs('user-noah'), created, 'handover', { userId: 'user-noah' });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await button(page, 'Cancel the case').click();
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await expect(dialog(page)).toContainText('took it over in the meantime');
+  await expectNothingCutOff(page, 'The news of a handover');
+});
+
 const PHONES = [
   { width: 390, height: 844 },
   { width: 320, height: 568 },
 ] as const;
 
 for (const size of PHONES) {
+  test(`the dialog of a handover is compact at ${size.width} x ${size.height}`, async ({
+    apiAs,
+    page,
+    signIn,
+  }) => {
+    const name = 'Maximiliane Friederike Wolkenstein-Trostburg';
+    const { id } = await createCase(await apiAs('user-nora'), { amount: '2000000' });
+    await page.route('**/api/team', async (route) => {
+      const response = await route.fetch();
+      const team = (await response.json()) as TeamMember[];
+      await route.fulfill({
+        response,
+        json: team.map((person) => (person.id === 'user-noah' ? { ...person, name } : person)),
+      });
+    });
+    await signIn(page, 'user-nora');
+    await page.setViewportSize(size);
+    await openCase(page, id);
+    await button(page, 'Hand over').click();
+    await newOwner(page).selectOption(`${name} (Approver)`);
+    await expect(dialog(page).getByRole('alert')).toContainText('only Nadia Berg can approve');
+    await expectFramed(page);
+    await expectNothingCutOff(page, 'A long name on the button');
+    // Its facts stand beside each other, so they take less of the small screen.
+    const [trade, client] = await Promise.all(
+      ['Trade', 'Client'].map((label) =>
+        dialog(page).getByText(label, { exact: true }).boundingBox(),
+      ),
+    );
+    expect(client?.y).toBe(trade?.y);
+    const note = dialog(page).getByLabel('Note');
+    // The buttons are framed, and what is above them scrolls in this order.
+    const places = await Promise.all(
+      [newOwner(page), dialog(page).getByRole('alert'), note].map(
+        async (part) => (await part.boundingBox())!.y,
+      ),
+    );
+    expect(places).toEqual(places.toSorted((a, b) => a - b));
+    await page.keyboard.press('Tab');
+    await expect(note).toBeFocused();
+    await expectUncovered(page);
+  });
+
   test(`a dialog keeps its title and its buttons in view at ${size.width} x ${size.height}`, async ({
     apiAs,
     page,
@@ -487,7 +681,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
     page,
     signIn,
   }) => {
-    test.slow(); // over twenty screens, each with a whole axe run
+    test.setTimeout(150_000); // over thirty screens, each with a whole axe run
     const nora = await apiAs('user-nora');
     const nadia = await apiAs('user-nadia');
     const pending = await createCase(nora);
@@ -500,6 +694,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await act(await apiAs('user-noah'), large, 'approve');
     const partly = await createCase(nora, { amount: '400000' });
     await act(nora, partly, 'settle', { amount: '150000', reference: 'REF-2' });
+    await act(nora, partly, 'handover', { userId: 'user-niels', note: 'On holiday' });
 
     await signIn(page, 'user-nadia');
     await page.emulateMedia({ colorScheme });
@@ -514,13 +709,13 @@ for (const colorScheme of ['light', 'dark'] as const) {
       }
       await tryDialog(page, 'Settle', width);
       await openCase(page, pending.id);
-      for (const name of ['Approve', 'Reject', 'Cancel the case']) {
+      for (const name of ['Approve', 'Reject', 'Cancel the case', 'Hand over']) {
         await tryDialog(page, name, width);
       }
       await openCase(page, large.id);
-      for (const name of ['Approve', 'Reject']) await tryDialog(page, name, width);
+      for (const name of ['Approve', 'Reject', 'Hand over']) await tryDialog(page, name, width);
       await openCase(page, partly.id);
-      await tryDialog(page, 'Settle', width);
+      for (const name of ['Settle', 'Hand over']) await tryDialog(page, name, width);
     }
   });
 }
@@ -542,6 +737,17 @@ async function tryDialog(page: Page, name: string, width: number): Promise<void>
     await page.keyboard.press('Enter');
     await expect(dialog(page).locator('[aria-invalid]')).toBeFocused();
     await expect(note).toBeFocused();
+  } else if (name === 'Hand over') {
+    await expect(newOwner(page)).toBeFocused();
+    await expect(newOwner(page).getByRole('option', { name: 'You' })).toHaveCount(1);
+    // Past the note and the way out, to the button that does it.
+    for (let stop = 0; stop < 3; stop += 1) await page.keyboard.press('Tab');
+    await page.keyboard.press('Enter');
+    await expect(newOwner(page)).toBeFocused();
+    await expect(newOwner(page)).toHaveAttribute('aria-invalid', 'true');
+    await expectAccessible(page, `${name}, nobody chosen, at ${width} px`);
+    await page.keyboard.type('You');
+    await expect(newOwner(page)).toHaveValue('user-nadia');
   } else if (name === 'Approve') {
     await expect(dialog(page).getByRole('button', { name: 'Go back' })).toBeFocused();
   }

@@ -97,6 +97,7 @@ export function CaseFacts({ c }: { c: Case }) {
       <Group
         title="Request"
         items={[
+          { label: 'Owner', value: c.owner.name },
           { label: 'Created by', value: c.createdBy.name },
           { label: 'Created', value: formatMoment(c.createdAt) },
           { label: 'Team', value: teamName(c.teamId) },

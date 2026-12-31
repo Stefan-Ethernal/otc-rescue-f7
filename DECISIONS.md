@@ -314,8 +314,8 @@ same amount and reference, added after the case was loaded for this sending. If 
 that it may still arrive, and a new settlement starts from the case as loaded. When the answer was unclear, the page leaves
 out the words of the failure, because they end with "try again". A refusal (409 or 422) is a clear answer: the dialog stays
 open with its message, the amount and the reference, unless the case can no longer be settled; then it closes, and a notice says
-what happened and keeps what was typed. The other actions can still be sent again
-from the dialog, because they count only once.
+what happened and keeps what was typed. Approving, rejecting and cancelling can still be sent again
+from the dialog, because they count only once. A handover is looked up before it is sent again (D38).
 
 - **Why:** two equal parts are legitimate and the contract gives a settlement no id (D26), so the API would count a
   repeated one twice. An outdated "all that is left" would settle a sum that nobody saw.
@@ -344,17 +344,20 @@ transaction, so a failed one changes nothing and can be repeated. `pnpm start` s
 
 Where an approval is missing, everybody who may see the case reads how many. That the case waits when the team has too few
 approvers is said on the new request and after creating when two approvals are needed, on Approvals, and on the case to an
-approver who approved it, or who created one that needs two. That no message is sent is said after creating, on Approvals, and
-on a pending case to everybody of the team who cannot approve it now. The page does not name the people who may still
-approve, and it does not say that a team has too few of them. The list shows the approvals of pending, approved, partly settled and
+approver who approved it, or who owns or has owned one that needs two. That no message is sent is said after creating, on Approvals, and
+on a pending case to everybody of the team who cannot approve it now. The page of the case names who cannot approve because of
+owning it now or before. It does not name the people who may still approve, nor say that a team has too few of them, except
+before a handover that takes an approver away (D38). The list shows the approvals of pending, approved, partly settled and
 settled cases, and none for rejected and cancelled ones; the page of the case shows them always.
 
 - **Why:** no route gave the people of a team when this was settled, and the brief lists the fields that a case gets. `GET /api/team`
-  exists since stage 3 to choose who receives a case; the sentences here stay as they are. "Approved by" beside
+  exists since stage 3 to choose who receives a case, and only the dialog of a handover loads it. The case does not say who of its
+  owners is an approver, so the sentence about them holds for traders too. "Approved by" beside
   "Rejected" in a list would read as a contradiction.
-- **Turned down:** a further field with the approvers of the team, or a message to them. The first changes a contract that is
-  given, the second needs a way to send messages that this application does not have.
-- **What stays open:** in a team with two approvers, a case above 1,500,000.00 that one of them created waits until a third
+- **Turned down:** naming the approvers who are left everywhere, now that `GET /api/team` would allow it, or a message to them. The
+  first would load the team on every page, for a sentence that already says what to do. The second
+  needs a way to send messages that this application does not have.
+- **What stays open:** in a team with two approvers, a case above 1,500,000.00 that one of them owns or has owned waits until a third
   one joins or somebody ends it. Nothing points this team out.
 
 ## D31: The header line says what separates the values of a file
@@ -457,6 +460,35 @@ and has none for the owner; the note of a handover stands in `note` while it is 
 - **Why:** a mistyped value must not look like a complete list. Programs read the file by its columns.
 - **Turned down:** a column `owner` in the file, which the brief does not ask for. Also turned down: 403 for an administrator, whose
   list is simply empty.
+
+## D38: The page and the handover
+
+The dialog offers only people who can receive the case. It shows the present owner, and it names those who have approved the case
+and says why they are not in the list. An approver can choose themselves. It says what the present owner can no longer do, and that
+approvals stay. A trader who owns the case reads that they cannot take it back themselves. When an approver is chosen for a case
+that waits, it says that this person can then never approve or reject it, who still can, and whether they are too few. An approver
+who chooses themselves also reads that they can cancel it or hand it over without owning it. Whoever has owned the case before
+loses nothing new, and the dialog says that instead. A handover to oneself is called taking over, from the button to what became
+of it. No message is sent, and the page says whom to tell: the new owner, and the former one if somebody else gave the case away.
+
+The top of the page names the owner to everybody. While the case is open, it also says who handed it over last, with the note. The
+headline names an owner who took the case over as somebody who does not decide: only an approver can do that, so it is known
+there.
+
+After a lost answer, the history decides what is said: the handover is there when the same person has given the case to
+the one it was sent to since then, whoever is chosen by now. Every handover without a clear answer is remembered until the page is
+left, also when the dialog was closed, because the first can arrive after a second one to somebody else. While one is missing,
+no other is sent before the case was loaded, and right after a lost answer none is offered while that fails. After any 403,
+as after a 409, the case is loaded again, and the page says who did what, keeps what was typed and offers what is still
+allowed. A dialog that went away in this way does not come back, even if the case does. When it cannot be
+loaded, the page says that it is not certain where the case stands, and offers only to load it.
+
+- **Why:** an owner loses the case with the handover, so a second one is refused. An approver keeps the right to it: sent
+  again blindly, it would take the case back from somebody to whom the new owner has given it since. Who is left to approve is said
+  here, because this is the moment in which the choice can still be another one.
+- **Turned down:** showing people who cannot be chosen as disabled choices, which do not say why.
+- **What stays open:** somebody else may hand the case on between the look and the second sending. Then an approver's second
+  handover still counts, and the notice names the handovers before it.
 
 ## T1: Prisma 8, although it is new
 

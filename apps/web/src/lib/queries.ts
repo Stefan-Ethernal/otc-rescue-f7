@@ -1,8 +1,8 @@
-import type { CasePage, CaseSummary, Client, Desk } from '@otc/contract';
+import type { CasePage, CaseSummary, Client, Desk, TeamMember } from '@otc/contract';
 import { QueryClient, useQuery, type UseQueryResult } from '@tanstack/react-query';
 import { useEffect } from 'react';
 import { api, NetworkFailure } from './api';
-import { casePageShape, clientsShape, desksShape } from './shapes';
+import { casePageShape, clientsShape, desksShape, teamShape } from './shapes';
 
 const MAX_REPEATS = 2;
 
@@ -30,6 +30,15 @@ export function useDesks(): UseQueryResult<Desk[]> {
 
 export function useClients(): UseQueryResult<Client[]> {
   return useQuery({ queryKey: ['clients'], queryFn: () => api('/api/clients', clientsShape) });
+}
+
+/** Everybody in the own team, by name. An administrator has none, so it is asked for only where needed. */
+export function useTeam(isNeeded: boolean): UseQueryResult<TeamMember[]> {
+  return useQuery({
+    queryKey: ['team'],
+    queryFn: () => api('/api/team', teamShape),
+    enabled: isNeeded,
+  });
 }
 
 /**
