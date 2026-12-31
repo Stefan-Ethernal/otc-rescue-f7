@@ -68,37 +68,46 @@ New tests are in `handover.e2e-spec.ts` unless another file is named; all are re
 | S17 | negative | Given notes with `=1+1`, `<script>` and line breaks, when exported or read, then they are text | test `what people typed stays text in a spreadsheet`, extended |
 | S18 | happy | Given only `spec/api.md`, when the contract check runs, then both routes, both codes, the fields and `mine` are as described, for every role | live: `pnpm check:contract` → `contract: ok` |
 | S19 | interaction | Given a pending case that an approver has owned or owns, when the page counts what waits for them, then the number in the navigation leaves it out | test `the number leaves out what one has owned` in `frame.test.tsx` and `case-progress.test.ts` |
+| S20 (round 0) | negative | Given an open case of North, when Sofia or Sami of South hands it to somebody of North, of South or to themselves, then 404 with the same body as for `case-9999`, nothing changes, and the log names who asked | tests `cases of the other team cannot be acted on` and `a refused look at the other team is logged`, extended, in `case-actions.e2e-spec.ts` |
+| S21 (round 0) | interaction | Given a handover to Nadia stored first, when her rejection, sent before she could see it, meets it, then 409 `INVALID_STATE` and not 403; with the rejection first, the handover gets 409 and the owner stays | test `a handover and a rejection that meet do not both succeed` in `case-races.e2e-spec.ts` |
+| S22 (round 0) | interaction | Given Nora's case handed to Niels and back, when read alone and in the list, then the owner is Nora and `previousOwners` is Nora, Niels in both; Nora can cancel it or hand it over again, Niels gets 403, `mine=true` lists it for Nora only | test `a case can come back to a former owner` |
+| S23 (round 0) | interaction | Given a case of 2,000,000 that Nadia approved, when Nora hands it to Niels and Noah approves, then it is `APPROVED` with both approvals; handed to Noah instead, it stays `PENDING` with Nadia's approval, and Noah gets 403 `OWN_CASE` | test `an approval from before a handover still counts` |
+| S24 (round 0) | interaction | Given a pending case whose desk is past its cutoff and full, and whose client's consent has expired, when handed over, then 200; the approval that follows is still refused with 422 | test `a handover does not check the trade` |
+| S25 (round 0) | negative | Given Sofia, when she reads `GET /api/team`, then the four people of South only; given a trader whose `teamId` is `null`, then 500 `INTERNAL_ERROR` and no names, for the team and for a handover; a receiver without a team is 404 | tests `each team sees only its own people` and `a person without a team sees no team` in `team.e2e-spec.ts`; `only people of the team receive a case` |
+| S26 (round 0) | negative | Given a handover with a note, and one refused for an unknown `userId` with a line break, when the log is read, then it has the ids of giver, receiver and case for the first, never the note, and no line that the sender could forge | test `what people typed never reaches the log`, extended, in `case-actions.e2e-spec.ts` |
 
 ## Steps
 
-- [ ] **Step 1: Write the failing tests** of the table. In S10 the acts meet with `meet`, not by luck.
+- [x] **Step 1: Write the failing tests** of the table. In S10 the acts meet with `meet`, not by luck.
 
-- [ ] **Step 2: Run them and see them fail.** `pnpm test:api` and `pnpm test:unit`. Expected: only the new and extended tests fail.
+- [x] **Step 2: Run them and see them fail.** `pnpm test:api` and `pnpm test:unit`. Expected: only the new and extended tests fail.
 
-- [ ] **Step 3: Write the contract**: the types in `packages/contract`, `shapes.ts`, both codes in `api-error.ts`. `hasOwned` and `isOwner` in
+- [x] **Step 3: Write the contract**: the types in `packages/contract`, `shapes.ts`, both codes in `api-error.ts`. `hasOwned` and `isOwner` in
   `case-progress.ts`; `waitsFor` asks `hasOwned` instead of the creator. The rest of the page changes in 06 and 07: until then it must only
-  keep working, and the tests that make a case by hand get the two fields.
+  keep working, and the tests that make a case by hand get the two fields; where one overrides only `createdBy`, it overrides
+  `owner` too, because `waitsFor` goes by ownership.
 
-- [ ] **Step 4: Hand over.** The route in `case-actions.controller.ts`; the act goes the way of the others through `actLocked`, with the case
+- [x] **Step 4: Hand over.** The route in `case-actions.controller.ts`; the act goes the way of the others through `actLocked`, with the case
   locked. Whose case it is (403) is judged on the case as the request first read it (`seen`), then what was missed is refused with 409 (D15), and
   only then the locked case decides about the state, `ALREADY_OWNER` and `HAS_APPROVED`. That is safe: only approvals may be missed (D23), and
   they change no owner. `owners` of a stored case are the creator and the receivers of its events. `OWN_CASE` asks for
   any of them, cancelling for the last. The receiver is read by id, team and role in the transaction. The messages name people and say what
   to do; that of `OWN_CASE` is true for present and past owners. The log says who handed what to whom, by id.
 
-- [ ] **Step 5: List.** `GET /api/team` in a module of its own, limited to the team as D16 asks. `mine` in `caseFilter`, applied by `matchingCases`, so
+- [x] **Step 5: List.** `GET /api/team` in a module of its own, limited to the team as D16 asks. `mine` in `caseFilter`, applied by `matchingCases`, so
   the total, the page and the file agree. The list also loads the events `HANDED_OVER`.
 
-- [ ] **Step 6: Run them and see them pass.** `pnpm test:api && pnpm test:unit`. Expected: all pass. Then break three guards for a moment, one at a
+- [x] **Step 6: Run them and see them pass.** `pnpm test:api && pnpm test:unit`. Expected: all pass. Then break three guards for a moment, one at a
   time (`OWN_CASE` for past owners, `HAS_APPROVED`, the team of the receiver): each time a test has to fail.
 
-- [ ] **Step 7: Bring `spec/` up to date.** `product.md`: the owner in "People" and "The life of a case", the filter in "Screens", all rules of the
+- [x] **Step 7: Bring `spec/` up to date.** `product.md`: the owner in "People" and "The life of a case", the filter in "Screens", all rules of the
   brief as sentences; "created" stays only where creation is meant. `api.md`: the routes, the codes (also `OWN_CASE`, `FORBIDDEN`, `NOT_FOUND`), `mine`, `note` (1 to 500 characters, not only spaces), the example
-  with `owner` and `previousOwners`, the event. Then the rows of `docs/acceptance.md`, `contract-check.ts` (it writes the rules down once more by itself), the decisions, and in
+  with `owner` and `previousOwners` (a new case of Nora: owner Nora, `[]`, because the check compares it with the first case of a new database), the event. `contract-check.ts` reads the
+  examples by their place, so new shapes stand after `Case`; its helper `action` takes the event for the new status, which a handover does not have. Then the rows of `docs/acceptance.md`, `contract-check.ts` (it writes the rules down once more by itself), the decisions, and in
   `architecture.md` ownership beside approvals and settlements.
   Command: `pnpm check:acceptance & pnpm check:contract & wait`. Expected: both `ok`.
 
-- [ ] **Step 8: Commit.** The PR asks for the security review.
+- [x] **Step 8: Commit.** The PR asks for the security review.
 
   ```bash
   git add apps packages e2e scripts spec docs/acceptance.md docs/architecture.md DECISIONS.md
@@ -113,11 +122,11 @@ pnpm check:acceptance & pnpm check:contract & wait
 flock /tmp/otc-check-clone.lock pnpm check:clone
 ```
 
-Expected: all green; proves S1 to S19.
+Expected: all green; proves S1 to S26.
 
 ## Done when
 
-- Owners and approvers hand open cases over inside the team, and every refusal has the code of the brief (S1 to S6, S11, S12).
-- Rights follow the owner, and nobody ever decides on a case they owned, at the same moment neither (S7 to S10).
+- Owners and approvers hand open cases over inside the team, and every refusal has the code of the brief (S1 to S6, S11, S12, S20, S24 to S26).
+- Rights follow the owner, and nobody ever decides on a case they owned, at the same moment neither (S7 to S10, S21 to S23).
 - The list and the file narrow to the own cases (S13), and older cases, repeated requests, approvals and settlements work as before (S14 to S17).
 - `spec/` describes it, and a program that knows only the contract agrees (S18); the page already counts by ownership (S19).
