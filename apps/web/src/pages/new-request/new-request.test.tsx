@@ -230,6 +230,18 @@ describe('no desk at all is explained', () => {
     expect(screen.queryByRole('button', { name: /^Choose/ })).not.toBeInTheDocument();
   });
 
+  it('a desk that the page does not know yet asks for a reload', async () => {
+    const reasons = ['PAST_CUTOFF'] as const;
+    const ineligible = [{ deskId: 'desk-new', deskName: 'New Desk', reasons: [...reasons] }];
+    server.use(search(() => HttpResponse.json({ ...nobodyTakesIt, ineligible })));
+    await openPage();
+    await enterTrade();
+    await press('Find a desk');
+    expect(
+      await screen.findByText('New Desk: reload the page to see what would help.'),
+    ).toBeVisible();
+  });
+
   it('says so when nothing would help', async () => {
     server.use(search(() => HttpResponse.json({ ...quarryTakesIt, eligible: [] })));
     await openPage();

@@ -74,31 +74,43 @@ const remedies: Record<Exclude<IneligibilityReason, 'OPEN_LIMIT_REACHED'>, strin
   PAST_CUTOFF: 'searching again while the desk is open',
 };
 
-/** Each way out of a full desk. Beside another reason about the amount, only the one that fits both. */
-function fullDeskWords(all: readonly IneligibilityReason[], desk: Desk, currency: string): string {
-  if (all.includes('AMOUNT_ABOVE_MAX')) return 'a smaller amount';
-  const waiting = `waiting until enough of the open cases in ${currency} at the desk is settled, cancelled or rejected, and then searching again`;
-  if (all.includes('AMOUNT_BELOW_MIN')) return waiting;
+type Entered = Pick<TradeRequest, 'amount' | 'currency'>;
+
+function waitingWords(currency: string): string {
+  return `waiting until enough of the open cases in ${currency} at the desk is settled, cancelled or rejected, and then searching again`;
+}
+
+/** The ways out of a desk that is full and would take the amount and the currency otherwise. */
+function fullDeskWords(desk: Desk, { amount, currency }: Entered): string {
   const others = desk.currencies.filter((each) => each !== currency);
-  return [
-    `a smaller amount, but at least ${formatMoney(desk.min, currency)}`,
-    ...(others.length === 0 || all.includes('CURRENCY_NOT_SUPPORTED')
-      ? []
-      : [`another currency (${either.format(others)}), which the desk counts separately`]),
-    `or ${waiting}`,
-  ].join('; ');
+  const ways = [
+    ...(Number(amount) > Number(desk.min)
+      ? [`a smaller amount, but at least ${formatMoney(desk.min, currency)}`]
+      : []),
+    ...(others.length > 0
+      ? [`another currency (${either.format(others)}), which the desk counts separately`]
+      : []),
+  ];
+  return [...ways, `${ways.length > 0 ? 'or ' : ''}${waitingWords(currency)}`].join('; ');
 }
 
 /** `a larger amount and another currency`, or `null` when the desk is out of reach. */
 export function remedyWords(
   reasons: readonly IneligibilityReason[],
   desk: Desk,
-  currency: string,
+  entered: Entered,
 ): string | null {
-  const helps = reasons
-    .map((reason) =>
-      reason === 'OPEN_LIMIT_REACHED' ? fullDeskWords(reasons, desk, currency) : remedies[reason],
-    )
-    .filter((each) => each !== null);
-  return helps.length === reasons.length ? list.format(new Set(helps)) : null;
+  const others = reasons.filter((reason) => reason !== 'OPEN_LIMIT_REACHED');
+  const helps = others.map((reason) => remedies[reason]).filter((each) => each !== null);
+  if (helps.length < others.length) return null;
+  if (others.length === reasons.length) return list.format(helps);
+  // Another currency or a smaller amount is needed anyway, and is a way out of the limit too.
+  if (others.includes('CURRENCY_NOT_SUPPORTED') || others.includes('AMOUNT_ABOVE_MAX')) {
+    return list.format(helps);
+  }
+  if (others.includes('AMOUNT_BELOW_MIN')) {
+    return list.format([...helps, waitingWords(entered.currency)]);
+  }
+  const ways = fullDeskWords(desk, entered);
+  return helps.length === 0 ? ways : `${list.format(helps)}, and also one of these: ${ways}`;
 }

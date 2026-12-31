@@ -25,20 +25,23 @@ it.each<[IneligibilityReason[], string | null]>([
     `${SMALLER}; another currency (EUR or USD), which the desk counts separately; or ${WAITING}`,
   ],
   [
-    ['CURRENCY_NOT_SUPPORTED', 'OPEN_LIMIT_REACHED'],
-    `another currency and ${SMALLER}; or ${WAITING}`,
+    ['PAST_CUTOFF', 'OPEN_LIMIT_REACHED'],
+    `searching again while the desk is open, and also one of these: ${SMALLER}; another currency (EUR or USD), which the desk counts separately; or ${WAITING}`,
   ],
+  [['CURRENCY_NOT_SUPPORTED', 'OPEN_LIMIT_REACHED'], 'another currency'],
   [['AMOUNT_ABOVE_MAX', 'OPEN_LIMIT_REACHED'], 'a smaller amount'],
   [['AMOUNT_BELOW_MIN', 'OPEN_LIMIT_REACHED'], `a larger amount and ${WAITING}`],
   [['AMOUNT_BELOW_MIN', 'NO_AGREEMENT'], null],
 ])('what would help never contradicts or repeats itself: %j', (reasons, words) => {
-  expect(remedyWords(reasons, desk, 'GBP')).toBe(words);
+  expect(remedyWords(reasons, desk, { amount: '400000.00', currency: 'GBP' })).toBe(words);
 });
 
-it('a full desk with one currency offers no other', () => {
-  expect(remedyWords(['OPEN_LIMIT_REACHED'], { ...desk, currencies: ['GBP'] }, 'GBP')).toBe(
-    `${SMALLER}; or ${WAITING}`,
-  );
+it.each([
+  ['400000.00', `${SMALLER}; or ${WAITING}`],
+  ['50000.00', WAITING],
+])('a full desk offers no way that it does not have: %s in its only currency', (amount, words) => {
+  const oneCurrency = { ...desk, currencies: ['GBP'] };
+  expect(remedyWords(['OPEN_LIMIT_REACHED'], oneCurrency, { amount, currency: 'GBP' })).toBe(words);
 });
 
 it('the page says how many approvals an amount needs', () => {
