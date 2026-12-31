@@ -63,7 +63,7 @@ named with its reason, in both forms.
   shows. The rows of `docs/acceptance.md`, D31, and what D11 says about the header. `spec/api.md` needs no change: `text/csv` stays.
   Command: `pnpm check:acceptance`. Expected: `acceptance: ok`.
 
-- [ ] **Step 7: UX review** of the import page: rules, preview of the file of report 1, and the list of wrong lines, through `core:pr`.
+- [x] **Step 7: UX review** of the import page: rules, preview of the file of report 1, and the list of wrong lines, through `core:pr`.
 
 - [x] **Step 8: Commit.**
 
