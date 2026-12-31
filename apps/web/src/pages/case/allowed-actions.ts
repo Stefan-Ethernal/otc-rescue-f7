@@ -1,4 +1,5 @@
 import type { Case, User } from '@otc/contract';
+import { hasApproved, waitsFor } from '../../lib/case-progress';
 import { teamName } from '../../lib/words';
 
 export type CaseAction = 'approve' | 'reject' | 'settle' | 'cancel';
@@ -8,7 +9,11 @@ export function allowedActions(user: User, c: Case): CaseAction[] {
   if (user.role === 'ADMIN') return [];
   switch (c.status) {
     case 'PENDING':
-      return [...(mayDecide(user, c) ? DECISIONS : []), ...cancelling(user, c)];
+      return [
+        ...(waitsFor(user, c) ? (['approve'] as const) : []),
+        ...(mayReject(user, c) ? (['reject'] as const) : []),
+        ...cancelling(user, c),
+      ];
     case 'APPROVED':
       return ['settle', ...cancelling(user, c)];
     case 'PARTIALLY_SETTLED':
@@ -30,7 +35,11 @@ export function whyNot(user: User, c: Case): string | null {
       : `As an administrator you can only look. A trader or an approver of ${team} settles this case.`;
   }
   const sentences: string[] = [];
-  if (c.status === 'PENDING' && !mayDecide(user, c)) {
+  if (c.status === 'PENDING' && hasApproved(user, c)) {
+    sentences.push(
+      `You have approved this case. Another approver of ${team} has to approve it too before the trade can go ahead.`,
+    );
+  } else if (c.status === 'PENDING' && !waitsFor(user, c)) {
     sentences.push(
       user.role === 'APPROVER'
         ? `You created this case, so another approver of ${team} has to approve or reject it.`
@@ -43,9 +52,8 @@ export function whyNot(user: User, c: Case): string | null {
   return sentences.length === 0 ? null : sentences.join(' ');
 }
 
-const DECISIONS = ['approve', 'reject'] as const;
-
-function mayDecide(user: User, c: Case): boolean {
+/** Also after one's own approval, as long as the case waits for another one. */
+function mayReject(user: User, c: Case): boolean {
   return user.role === 'APPROVER' && user.id !== c.createdBy.id;
 }
 

@@ -3,9 +3,9 @@ import type { Desk } from '@otc/contract';
 import { describe, expect, it } from 'vitest';
 import {
   type Assessment,
+  approvalsNeeded,
   assessDesk,
   type DeskRules,
-  needsApproval,
   type TradeFacts,
 } from './desk-rules.js';
 import { toHundredths } from './money.js';
@@ -139,9 +139,15 @@ describe('assessDesk', () => {
   });
 });
 
-describe('needsApproval', () => {
-  it('only an amount above 500,000.00 needs an approval', () => {
-    expect(needsApproval(toHundredths('500000.00'))).toBe(false);
-    expect(needsApproval(toHundredths('500000.01'))).toBe(true);
+describe('approvalsNeeded', () => {
+  it.each([
+    ['0.01', 0],
+    ['500000.00', 0],
+    ['500000.01', 1],
+    ['1500000.00', 1],
+    ['1500000.01', 2],
+    ['999999999999.99', 2],
+  ])('the amount alone decides about the approvals: %s', (amount, needed) => {
+    expect(approvalsNeeded(toHundredths(amount))).toBe(needed);
   });
 });

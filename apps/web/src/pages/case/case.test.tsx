@@ -52,6 +52,8 @@ function caseOf(creator: User, ...since: CaseEvent[]): Case {
     asset: 'BTC',
     currency: 'EUR',
     amount: '600000.00',
+    approvalsNeeded: 1,
+    approvals: since.filter(({ type }) => type === 'APPROVED').map(({ by, at }) => ({ by, at })),
     deskId: 'desk-quarry',
     deskName: 'Quarry Lane Markets',
     feePct: '0.40',
@@ -130,6 +132,22 @@ describe('the history is complete', () => {
       expect(entry.textContent).toMatch(/10 Mar 2027/);
     });
     expect(main().queryByRole('button')).not.toBeInTheDocument();
+  });
+
+  it('with both approvals, each once', async () => {
+    const complain = vi.spyOn(console, 'error');
+    const approvals = [event('APPROVED', nadia, null, 10), event('APPROVED', noah, null, 11)];
+    await open(nora, { ...caseOf(nora, ...approvals), approvalsNeeded: 2 });
+    expect(
+      within(history())
+        .getAllByRole('listitem')
+        .map((entry) => /^.* the case/.exec(entry.textContent)?.[0]),
+    ).toEqual([
+      'Nora Lind created the case',
+      'Nadia Berg approved the case',
+      'Noah Vance approved the case',
+    ]);
+    expect(complain).not.toHaveBeenCalled(); // React complains about two entries with one key
   });
 });
 

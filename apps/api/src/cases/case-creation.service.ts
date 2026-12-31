@@ -3,7 +3,7 @@ import type { User } from '@otc/contract';
 import { SqlQueryError } from '@prisma/orm-family-sql/errors';
 import type { Db, Tx } from '../db/db.js';
 import { DbService } from '../db/db.service.js';
-import { needsApproval } from '../domain/desk-rules.js';
+import { approvalsNeeded } from '../domain/desk-rules.js';
 import { formatHundredths } from '../domain/money.js';
 import type { ValidCreateCaseRequest } from './case-schemas.js';
 import { CaseStore, type StoredCase, teamSeenBy } from './case-store.js';
@@ -68,7 +68,7 @@ export class CaseCreationService {
       seq,
       id,
       requestId: request.requestId,
-      status: needsApproval(request.amount) ? 'PENDING' : 'APPROVED',
+      status: approvalsNeeded(request.amount) === 0 ? 'APPROVED' : 'PENDING',
       teamId: trade.client.teamId,
       clientId: request.clientId,
       deskId: request.deskId,

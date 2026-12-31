@@ -1,0 +1,66 @@
+import type { CaseSummary, Role, User } from '@otc/contract';
+import { describe, expect, it } from 'vitest';
+import { approvalsMissing, waitsFor } from './case-progress';
+
+function person(id: string, role: Role = 'APPROVER'): User {
+  const teamId = role === 'ADMIN' ? null : 'team-north';
+  return { id, name: id, email: `${id}@otc.example`, role, teamId };
+}
+
+/** A case of Nora's that needs two approvals and has those of the approvers. */
+function caseWith(status: CaseSummary['status'], ...approvers: string[]): CaseSummary {
+  return {
+    id: 'case-0001',
+    status,
+    teamId: 'team-north',
+    clientId: 'client-03',
+    clientName: 'Copperfield Assets',
+    side: 'BUY',
+    asset: 'BTC',
+    currency: 'EUR',
+    amount: '2000000.00',
+    approvalsNeeded: 2,
+    approvals: approvers.map((id) => ({ by: { id, name: id }, at: '2027-03-10T10:00:00.000Z' })),
+    deskId: 'desk-quarry',
+    deskName: 'Quarry Lane Markets',
+    feePct: '0.40',
+    feeAmount: '8000.00',
+    createdAt: '2027-03-10T09:00:00.000Z',
+    createdBy: { id: 'nora', name: 'Nora Lind' },
+  };
+}
+
+describe('waitsFor', () => {
+  it('a pending case waits for every approver who has not approved it', () => {
+    expect(waitsFor(person('nadia'), caseWith('PENDING'))).toBe(true);
+    expect(waitsFor(person('noah'), caseWith('PENDING', 'nadia'))).toBe(true);
+    expect(waitsFor(person('nadia'), caseWith('PENDING', 'nadia'))).toBe(false);
+  });
+
+  it('no case waits for its creator, a trader or an administrator', () => {
+    expect(waitsFor(person('nora'), caseWith('PENDING'))).toBe(false);
+    expect(waitsFor(person('niels', 'TRADER'), caseWith('PENDING'))).toBe(false);
+    expect(waitsFor(person('adam', 'ADMIN'), caseWith('PENDING'))).toBe(false);
+  });
+
+  it.each(['APPROVED', 'REJECTED', 'SETTLED', 'CANCELLED'] as const)(
+    '%s waits for nobody',
+    (status) => {
+      expect(waitsFor(person('noah'), caseWith(status, 'nadia'))).toBe(false);
+    },
+  );
+});
+
+describe('approvalsMissing', () => {
+  it('counts what a pending case still needs', () => {
+    expect(approvalsMissing(caseWith('PENDING'))).toBe(2);
+    expect(approvalsMissing(caseWith('PENDING', 'nadia'))).toBe(1);
+  });
+
+  it.each(['APPROVED', 'REJECTED', 'SETTLED', 'CANCELLED'] as const)(
+    'nothing is missing with one of two approvals: %s',
+    (status) => {
+      expect(approvalsMissing(caseWith(status, 'nadia'))).toBe(0);
+    },
+  );
+});

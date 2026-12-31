@@ -18,6 +18,8 @@ function caseOf(creator: string, status: CaseStatus): Case {
     asset: 'BTC',
     currency: 'EUR',
     amount: '600000.00',
+    approvalsNeeded: 1,
+    approvals: [],
     deskId: 'desk-quarry',
     deskName: 'Quarry Lane Markets',
     feePct: '0.40',
@@ -56,6 +58,24 @@ describe('only possible actions are offered', () => {
     const c = caseOf(creator, status);
     expect(allowedActions(user, c)).toEqual(actions);
     expect(whyNot(user, c) ?? 'nobody else').toMatch(sentence);
+  });
+
+  it('an approver who has approved may still reject or cancel, and learns what is missing', () => {
+    const at = '2027-03-10T10:00:00.000Z';
+    const c: Case = {
+      ...caseOf(other, 'PENDING'),
+      amount: '2000000.00',
+      approvalsNeeded: 2,
+      approvals: [{ by: { id: own, name: own }, at }],
+    };
+    expect(allowedActions(person(own, 'APPROVER'), c)).toEqual(['reject', 'cancel']);
+    expect(whyNot(person(own, 'APPROVER'), c)).toMatch(
+      /^You have approved this case\. Another approver of team North has to approve it too/,
+    );
+
+    const colleague = person('Noah', 'APPROVER');
+    expect(allowedActions(colleague, c)).toEqual(['approve', 'reject', 'cancel']);
+    expect(whyNot(colleague, c)).toBeNull();
   });
 
   it.each<CaseStatus>(['REJECTED', 'SETTLED', 'CANCELLED'])(

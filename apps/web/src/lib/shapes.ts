@@ -102,6 +102,8 @@ const caseSummaryShape = z.object({
   asset: z.enum(['BTC', 'ETH', 'USDC']),
   currency: z.string(),
   amount: z.string(),
+  approvalsNeeded: z.literal([0, 1, 2]),
+  approvals: z.array(z.object({ by: person, at: z.string() })),
   deskId: z.string(),
   deskName: z.string(),
   feePct: z.string(),

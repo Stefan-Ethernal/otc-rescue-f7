@@ -1,9 +1,9 @@
 import { Injectable, Logger } from '@nestjs/common';
-import type { CasePage, CaseSummary, User } from '@otc/contract';
+import type { CasePage, User } from '@otc/contract';
 import type { Db, Tx } from '../db/db.js';
 import { DbService } from '../db/db.service.js';
 import { asSpreadsheetText, toCsv } from '../domain/csv.js';
-import { toHundredths } from '../domain/money.js';
+import { formatHundredths, toHundredths } from '../domain/money.js';
 import {
   type CaseFilter,
   type CasePageQuery,
@@ -11,7 +11,12 @@ import {
   matchingCases,
   offsetOf,
 } from './case-list-query.js';
-import { type StoredCase, toCaseSummary } from './case-store.js';
+import {
+  type StoredApproval,
+  type StoredCase,
+  type StoredSummary,
+  toCaseSummary,
+} from './case-store.js';
 
 const COLUMNS = [
   'id',
@@ -49,7 +54,8 @@ export class CaseListService {
         const offset = offsetOf(query, total);
         if (offset === null) return { items: [], total, page, pageSize };
 
-        // The names only for the rows of the page: else they are looked up for all rows before it too.
+        // Names and approvals only for the rows of the page: else they are looked up for all rows before
+        // it too.
         const onPage = await matchingCases(tx, user, query)
           .with(newestFirst(tx))
           .select('seq')
@@ -61,8 +67,16 @@ export class CaseListService {
         )
           .with(newestFirst(tx))
           .with(withNames(tx))
+          .include('events', (events) =>
+            events
+              .where({ type: 'APPROVED' })
+              .select('at')
+              .orderBy((event) => event.seq.asc())
+              .include('by', (person) => person.select('id', 'name')),
+          )
           .all();
-        return { items: rows.map(toSummary), total, page, pageSize };
+        const items = rows.map((row) => toCaseSummary(toStored(row), row.events.map(toApproval)));
+        return { items, total, page, pageSize };
       },
       { isolationLevel: 'RepeatableRead' },
     );
@@ -87,7 +101,7 @@ export class CaseListService {
           .limit(1),
       )
       .all();
-    return rows.map((row) => toLine(toSummary(row), row.events[0]?.note ?? ''));
+    return rows.map((row) => toLine(toStored(row), row.events[0]?.note ?? ''));
   }
 }
 
@@ -110,15 +124,8 @@ type Named = { readonly name: string };
 
 /** A row of `withNames`. */
 interface CaseRow extends Omit<
-  StoredCase,
-  | 'events'
-  | 'clientName'
-  | 'deskName'
-  | 'createdBy'
-  | 'amount'
-  | 'settledAmount'
-  | 'feePct'
-  | 'feeAmount'
+  StoredSummary,
+  'clientName' | 'deskName' | 'createdBy' | 'amount' | 'settledAmount' | 'feePct' | 'feeAmount'
 > {
   readonly client: Named | null;
   readonly desk: Named | null;
@@ -129,8 +136,8 @@ interface CaseRow extends Omit<
   readonly feeAmount: string;
 }
 
-function toSummary(row: CaseRow): CaseSummary {
-  return toCaseSummary({
+function toStored(row: CaseRow): StoredSummary {
+  return {
     ...row,
     clientName: related(row.client).name,
     deskName: related(row.desk).name,
@@ -139,7 +146,14 @@ function toSummary(row: CaseRow): CaseSummary {
     settledAmount: toHundredths(row.settledAmount),
     feePct: toHundredths(row.feePct),
     feeAmount: toHundredths(row.feeAmount),
-  });
+  };
+}
+
+function toApproval(row: {
+  readonly at: Date;
+  readonly by: StoredApproval['by'] | null;
+}): StoredApproval {
+  return { at: row.at, by: related(row.by) };
 }
 
 /** A foreign key makes sure of the row; the ORM's type of a narrowed relation does not know that. */
@@ -149,20 +163,20 @@ function related<T>(row: T | null): T {
 }
 
 /** The fields in the order of `COLUMNS`. Names and notes are what people typed. */
-function toLine(summary: CaseSummary, note: string): string[] {
+function toLine(stored: StoredSummary, note: string): string[] {
   return [
-    summary.id,
-    summary.createdAt,
-    summary.status,
-    asSpreadsheetText(summary.clientName),
-    summary.side,
-    summary.asset,
-    summary.currency,
-    summary.amount,
-    asSpreadsheetText(summary.deskName),
-    summary.feePct,
-    summary.feeAmount,
-    asSpreadsheetText(summary.createdBy.name),
+    stored.id,
+    stored.createdAt.toISOString(),
+    stored.status,
+    asSpreadsheetText(stored.clientName),
+    stored.side,
+    stored.asset,
+    stored.currency,
+    formatHundredths(stored.amount),
+    asSpreadsheetText(stored.deskName),
+    formatHundredths(stored.feePct),
+    formatHundredths(stored.feeAmount),
+    asSpreadsheetText(stored.createdBy.name),
     asSpreadsheetText(note),
   ];
 }

@@ -27,7 +27,8 @@ and a case follows it until it is settled. `spec/product.md` says what it does a
 - `docs/`: `docs/architecture.md`, `docs/acceptance.md` (the proof for each sentence of `spec/`), the brief and the plan
 - `scripts/`: the three checks from outside, see Commands
 - `REPORT.md`: what was built, how it was verified and what is missing
-- `spec/`: the product, the contract of its API and the seed data; never edited
+- `spec/`: the product and the contract of its API, brought up to date with every change of the behaviour, and
+  the seed data, `seed.json`, which is never edited
 - `.claude/`: Claude Code settings, the core plugin's `.claude/ethernal.json`, `rules/`
 
 ## Commands

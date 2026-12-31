@@ -111,6 +111,13 @@ export interface CaseEvent {
   note: string | null;
 }
 
+/** The event `APPROVED` of the history, as the list shows it too. */
+export interface Approval {
+  by: Person;
+  /** ISO 8601 in UTC. */
+  at: string;
+}
+
 export interface Case {
   id: string;
   status: CaseStatus;
@@ -122,6 +129,10 @@ export interface Case {
   currency: string;
   /** Money and percentages have exactly two decimals. */
   amount: string;
+  /** By the amount alone, whatever the case went through. */
+  approvalsNeeded: 0 | 1 | 2;
+  /** In the order in which they were given. */
+  approvals: Approval[];
   deskId: string;
   deskName: string;
   feePct: string;
@@ -161,6 +172,7 @@ export type ErrorCode =
   | 'OWN_CASE'
   | 'NOT_FOUND'
   | 'INVALID_STATE'
+  | 'ALREADY_APPROVED'
   | 'CONSENT_EXPIRED'
   | 'DESK_INELIGIBLE'
   | 'IMPORT_INVALID'

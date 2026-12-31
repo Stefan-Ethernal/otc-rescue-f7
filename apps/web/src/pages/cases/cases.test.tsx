@@ -38,6 +38,8 @@ function caseNumber(n: number): CaseSummary {
     asset: 'BTC',
     currency: 'EUR',
     amount: '600000.00',
+    approvalsNeeded: 1,
+    approvals: [],
     deskId: isEven ? quarry.id : tidewater.id,
     deskName: isEven ? quarry.name : tidewater.name,
     feePct: '0.40',

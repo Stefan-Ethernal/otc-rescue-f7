@@ -86,6 +86,8 @@ const sameTrade: CaseSummary = {
   asset: 'BTC',
   currency: 'EUR',
   amount: '600000.00',
+  approvalsNeeded: 1,
+  approvals: [],
   deskId: 'desk-larkspur',
   deskName: 'Larkspur Trading House',
   feePct: '0.40',

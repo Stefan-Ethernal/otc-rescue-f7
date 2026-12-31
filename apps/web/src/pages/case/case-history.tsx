@@ -28,8 +28,9 @@ export function CaseHistory({ events }: { events: readonly CaseEvent[] }) {
   return (
     <Section title="History">
       <ol aria-label="History" className="grid gap-5">
-        {events.map(({ type, at, by, note }) => (
-          <li key={type} className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3">
+        {events.map(({ type, at, by, note }, index) => (
+          // Events are only ever added at the end, so the place of one never changes.
+          <li key={index} className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3">
             <span aria-hidden="true" className={`mt-1.5 size-3 rounded-full ${dots[type]}`} />
             <div>
               <p className="font-medium">{`${by.name} ${eventWords[type]} the case`}</p>

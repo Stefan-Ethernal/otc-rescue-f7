@@ -1,4 +1,4 @@
-import type { Case } from '@otc/contract';
+import type { Case, ErrorCode } from '@otc/contract';
 import type { Response } from 'supertest';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Tx } from '../src/db/db.js';
@@ -9,6 +9,9 @@ import { startTestApp, type TestApp } from './support/test-app.js';
 const ROUNDS = 10;
 /** The most that Tidewater takes in one trade: three of them reach its limit. */
 const THIRD_OF_LIMIT = { deskId: 'desk-tidewater', amount: '1000000' };
+
+/** What needs two approvals. */
+const LARGE = { amount: '2000000' };
 
 describe('acting at the same moment (e2e)', () => {
   let app: TestApp;
@@ -85,6 +88,134 @@ describe('acting at the same moment (e2e)', () => {
   }
 
   const holdCase = (id: string) => (tx: Tx) => tx.orm.public.Case.where({ id }).forUpdate().first();
+
+  /** The status of each answer, with the code of a refusal. */
+  const outcomes = (responses: readonly Response[]) =>
+    responses.map(({ status, body }) =>
+      status === 200 ? 200 : `${status} ${(body as { code: ErrorCode }).code}`,
+    );
+
+  const winnersFirst = (a: string | number, b: string | number) =>
+    String(a).localeCompare(String(b));
+
+  /** The case as it is stored, whose approvals are its events `APPROVED`. */
+  async function stored(id: string): Promise<Case> {
+    const c = (await nora.get(`/api/cases/${id}`)).body as Case;
+    expect(c.approvals).toEqual(
+      c.events.filter(({ type }) => type === 'APPROVED').map(({ by, at }) => ({ by, at })),
+    );
+    return c;
+  }
+
+  const approversOf = (c: Case) => c.approvals.map(({ by }) => by.id).toSorted();
+
+  it('two approvals that meet both count', async () => {
+    for (let round = 0; round < ROUNDS; round += 1) {
+      const { id } = await createCase(nora, LARGE);
+
+      const responses = await meet(holdCase(id), [
+        () => act(nadia, id, 'approve'),
+        () => act(noah, id, 'approve'),
+      ]);
+
+      expect(outcomes(responses)).toEqual([200, 200]);
+      const c = await stored(id);
+      expect(c).toMatchObject({ status: 'APPROVED', approvalsNeeded: 2 });
+      expect(approversOf(c)).toEqual(['user-nadia', 'user-noah']);
+      expect(c.events).toHaveLength(3);
+    }
+  });
+
+  it('no approval too many counts', async () => {
+    const niels = await app.as('user-niels');
+    await app.db.orm.public.User.where({ id: 'user-niels' }).updateFirst({ role: 'APPROVER' });
+    const approve = (agent: Agent, id: string) => () => act(agent, id, 'approve');
+
+    const large = await createCase(nora, LARGE);
+    const three = await meet(
+      holdCase(large.id),
+      [nadia, noah, niels].map((agent) => approve(agent, large.id)),
+    );
+    expect(outcomes(three).toSorted(winnersFirst)).toEqual([200, 200, '409 INVALID_STATE']);
+    expect(await stored(large.id)).toMatchObject({ status: 'APPROVED' });
+    expect((await stored(large.id)).approvals).toHaveLength(2);
+
+    const small = await createCase(nora);
+    const two = await meet(holdCase(small.id), [approve(nadia, small.id), approve(noah, small.id)]);
+    expect(outcomes(two).toSorted(winnersFirst)).toEqual([200, '409 INVALID_STATE']);
+    expect((await stored(small.id)).approvals).toHaveLength(1);
+
+    const twice = await createCase(nora, LARGE);
+    const same = await meet(holdCase(twice.id), [
+      approve(nadia, twice.id),
+      approve(nadia, twice.id),
+    ]);
+    expect(outcomes(same).toSorted(winnersFirst)).toEqual([200, '409 ALREADY_APPROVED']);
+    const waiting = await stored(twice.id);
+    expect([waiting.status, approversOf(waiting)]).toEqual(['PENDING', ['user-nadia']]);
+
+    // One approval was enough, so the second try of the same person finds an approved case.
+    const smallTwice = await createCase(nora);
+    const met = await meet(holdCase(smallTwice.id), [
+      approve(nadia, smallTwice.id),
+      approve(nadia, smallTwice.id),
+    ]);
+    expect(outcomes(met).toSorted(winnersFirst)).toEqual([200, '409 INVALID_STATE']);
+    expect(outcomes([await act(nadia, smallTwice.id, 'approve')])).toEqual(['409 INVALID_STATE']);
+    const approved = await stored(smallTwice.id);
+    expect([approved.status, approversOf(approved)]).toEqual(['APPROVED', ['user-nadia']]);
+  });
+
+  it('an approval and a rejection that meet do not both succeed', async () => {
+    for (let round = 0; round < ROUNDS; round += 1) {
+      for (const [agent, action, body, ended] of [
+        [nadia, 'reject', { reason: 'Too large' }, 'REJECTED'],
+        [nora, 'cancel', {}, 'CANCELLED'],
+      ] as const) {
+        const { id } = await createCase(nora, LARGE);
+        const requests = [() => act(noah, id, 'approve'), () => act(agent, id, action, body)];
+        const isApprovalFirst = round % 2 === 0;
+
+        const met = await meet(holdCase(id), isApprovalFirst ? requests : requests.toReversed());
+
+        const [approval, end] = isApprovalFirst ? met : met.toReversed();
+        const hasEnded = end!.status === 200;
+        expect(outcomes([approval!, end!])).toEqual(
+          hasEnded ? ['409 INVALID_STATE', 200] : [200, '409 INVALID_STATE'],
+        );
+        const c = (await nora.get(`/api/cases/${id}`)).body as Case;
+        expect(c.status === ended).toBe(hasEnded);
+        expect(c.events.map(({ type }) => type)).toEqual([
+          'CREATED',
+          hasEnded ? ended : 'APPROVED',
+        ]);
+      }
+    }
+  });
+
+  it('two approvals and a rejection that meet leave one outcome', async () => {
+    for (let round = 0; round < ROUNDS; round += 1) {
+      const niels = await app.as('user-niels');
+      await app.db.orm.public.User.where({ id: 'user-niels' }).updateFirst({ role: 'APPROVER' });
+      const { id } = await createCase(nora, LARGE);
+      const reject = () => act(niels, id, 'reject', { reason: 'Too large' });
+      const requests = [() => act(nadia, id, 'approve'), () => act(noah, id, 'approve')];
+      // Each round starts the rejection at another place, so that both outcomes come up.
+      const place = round % 3;
+
+      const met = await meet(holdCase(id), requests.toSpliced(place, 0, reject));
+
+      const isRejected = met[place]!.status === 200;
+      expect(outcomes(met.toSpliced(place, 1))).toEqual(
+        isRejected ? ['409 INVALID_STATE', '409 INVALID_STATE'] : [200, 200],
+      );
+      expect(outcomes([met[place]!])).toEqual([isRejected ? 200 : '409 INVALID_STATE']);
+      const c = await stored(id);
+      expect([c.status, approversOf(c)]).toEqual(
+        isRejected ? ['REJECTED', []] : ['APPROVED', ['user-nadia', 'user-noah']],
+      );
+    }
+  });
 
   it('only one of two people succeeds', async () => {
     for (let round = 0; round < ROUNDS; round += 1) {
