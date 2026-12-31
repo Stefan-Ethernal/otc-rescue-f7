@@ -47,7 +47,7 @@ export function SameTrades({ trade, clientName }: { trade: TradeRequest; clientN
 }
 
 function isOpen({ status }: CaseSummary): boolean {
-  return status === 'PENDING' || status === 'APPROVED';
+  return status === 'PENDING' || status === 'APPROVED' || status === 'PARTIALLY_SETTLED';
 }
 
 function isSameTrade(one: TradeRequest, other: TradeRequest): boolean {

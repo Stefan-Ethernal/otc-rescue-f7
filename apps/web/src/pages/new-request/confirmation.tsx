@@ -10,7 +10,7 @@ import { Button, ButtonLink } from '../../ui/button';
 import { Dialog } from '../../ui/dialog';
 import { Facts } from '../../ui/facts';
 import { Notice } from '../../ui/notice';
-import { needsApproval } from '../../lib/amount';
+import { approvalsNeeded } from '../../lib/amount';
 import type { Confirmation } from './draft';
 import { SameTrades } from './same-trades';
 import { Step } from './step';
@@ -126,18 +126,21 @@ function RequestFacts({
 
 function Consequence({ trade, desk }: { trade: TradeRequest; desk: Desk | undefined }) {
   const { user } = useSession();
+  const needed = approvalsNeeded(trade.amount);
+  const approvals = needed === 2 ? 'Both approvals' : 'The approval';
   return (
     <div className="border-t border-line pt-4">
       <h3 className="font-semibold">What happens when you confirm</h3>
       <p className="mt-1 max-w-prose">
         {`The case is created. ${approvalWords(trade.amount, trade.currency, user.role)}`}
         {desk &&
-          needsApproval(trade.amount) &&
-          ` The approval must come before ${cutoffWords(desk)}, or wait until the desk is open again.`}
+          needed > 0 &&
+          ` ${approvals} must come before ${cutoffWords(desk)}, or wait until the desk is open again.`}
       </p>
       <p className="mt-2 max-w-prose">
-        Your team sees the case. Once it is approved, somebody settles it with the reference of the
-        settlement, and that ends it. Until then you can cancel it.
+        Your team sees the case. Once it is approved, somebody settles it, all at once or in parts,
+        each with the reference of the settlement. The case ends when all of it is settled. Until
+        something is settled, you can cancel it.
       </p>
     </div>
   );

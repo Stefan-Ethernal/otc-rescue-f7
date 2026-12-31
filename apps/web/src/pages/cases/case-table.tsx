@@ -1,15 +1,17 @@
 import type { Asset, CaseStatus, CaseSummary, Side } from '@otc/contract';
 import type { ReactNode } from 'react';
 import { Link } from 'react-router';
+import { amountLeft, approvalsMissing } from '../../lib/case-progress';
 import { formatMoment, formatMoney } from '../../lib/format';
 import { teamName } from '../../lib/words';
 import { StatusBadge } from '../../ui/status-badge';
 
 const sideWords: Record<Side, string> = { BUY: 'Buy', SELL: 'Sell' };
 
-/** Who has to act on an open case. */
+const names = new Intl.ListFormat('en-GB', { type: 'conjunction' });
+
+/** Who has to act on an approved case. For a pending one, the missing approvals say it. */
 const nextSteps: Partial<Record<CaseStatus, string>> = {
-  PENDING: 'By an approver of the team',
   APPROVED: 'Waiting for the team to settle it',
   PARTIALLY_SETTLED: 'Waiting for the team to settle the rest',
 };
@@ -59,7 +61,7 @@ export function CaseTable({ cases, showTeam, isOld }: CaseTableProps) {
 function CaseRow({ one, showTeam }: { one: CaseSummary; showTeam: boolean }) {
   return (
     <tr className="relative hover:bg-accent-soft max-lg:grid max-lg:grid-cols-2 max-lg:gap-x-4 max-lg:gap-y-3 max-lg:rounded-xl max-lg:border max-lg:border-line max-lg:bg-surface max-lg:p-4 lg:border-t lg:border-line">
-      <Cell className="max-lg:order-1">
+      <Cell className="max-lg:order-1 max-lg:col-start-1 max-lg:row-start-1">
         {/* The link covers its whole row, which is then easy to hit with one stop for the keyboard. */}
         <Link
           to={`/cases/${encodeURIComponent(one.id)}`}
@@ -83,8 +85,12 @@ function CaseRow({ one, showTeam }: { one: CaseSummary; showTeam: boolean }) {
       <Cell className="max-lg:order-6" label="Desk">
         {one.deskName}
       </Cell>
-      <Cell className="max-lg:order-2 max-lg:text-right">
-        <StatusBadge status={one.status} />
+      {/* On a card it begins beside the number, and its words have the whole width below. */}
+      <Cell className="max-lg:order-2 max-lg:col-span-2 max-lg:col-start-1 max-lg:row-start-1">
+        <div className="max-lg:text-right">
+          <StatusBadge status={one.status} />
+        </div>
+        <Progress one={one} />
         {nextSteps[one.status] && <Quiet>{nextSteps[one.status]}</Quiet>}
       </Cell>
       <Cell className="max-lg:order-7" label="Created">
@@ -93,6 +99,46 @@ function CaseRow({ one, showTeam }: { one: CaseSummary; showTeam: boolean }) {
       </Cell>
     </tr>
   );
+}
+
+/** Who has approved, what is missing, and how much is settled and left. */
+function Progress({ one }: { one: CaseSummary }) {
+  const missing = approvalsMissing(one);
+  return (
+    <>
+      {approvalWords(one) && <Line>{approvalWords(one)}</Line>}
+      {missing > 0 && (
+        <Line>{missing === 1 ? '1 approval is missing' : `${missing} approvals are missing`}</Line>
+      )}
+      {one.status === 'PARTIALLY_SETTLED' && (
+        <Line>
+          <Money>{formatMoney(one.settledAmount)}</Money>
+          {' of '}
+          <Money>{formatMoney(one.amount, one.currency)}</Money>
+          {' settled, '}
+          <Money>{formatMoney(amountLeft(one), one.currency)}</Money>
+          {' left'}
+        </Line>
+      )}
+    </>
+  );
+}
+
+/** `null` without an approval, and where the case ended without the trade. */
+function approvalWords(one: CaseSummary): string | null {
+  if (one.approvals.length === 0) return null;
+  if (one.status === 'PENDING') return givenWords(one);
+  if (one.status === 'REJECTED' || one.status === 'CANCELLED') return null;
+  return `Approved by ${approverNames(one)}`;
+}
+
+/** `1 of 2 approvals: Nadia Berg`, for a pending case that has one. */
+export function givenWords(one: CaseSummary): string {
+  return `${one.approvals.length} of ${one.approvalsNeeded} approvals: ${approverNames(one)}`;
+}
+
+function approverNames({ approvals }: CaseSummary): string {
+  return names.format(approvals.map(({ by }) => by.name));
 }
 
 function tradeWords(side: Side, asset: Asset): string {
@@ -121,6 +167,15 @@ function Cell({
       {children}
     </td>
   );
+}
+
+function Line({ children }: { children: ReactNode }) {
+  return <span className="mt-1 block text-sm">{children}</span>;
+}
+
+/** An amount that no line of the table ends inside. */
+function Money({ children }: { children: string }) {
+  return <span className="tabular-nums lg:whitespace-nowrap">{children}</span>;
 }
 
 function Quiet({ children }: { children: ReactNode }) {

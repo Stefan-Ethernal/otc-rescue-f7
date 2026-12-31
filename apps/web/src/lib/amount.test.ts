@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { needsApproval, readAmount } from './amount';
+import { approvalsNeeded, readAmount } from './amount';
 
 describe('an amount is never guessed', () => {
   it.each([
@@ -37,11 +37,22 @@ describe('an amount is never guessed', () => {
     const reading = readAmount(text);
     expect(reading.ok ? reading.amount : reading.problem).toContain(words);
   });
+
+  it('a currency is refused without naming a field that not every form has', () => {
+    expect(readAmount('600,000 EUR')).toEqual({
+      ok: false,
+      problem: 'Write only digits, like 1,000,000.50, and no currency.',
+    });
+  });
 });
 
-it('an approval is needed above 500,000.00 and not at it', () => {
-  expect(needsApproval('500000.00')).toBe(false);
-  expect(needsApproval('500000.01')).toBe(true);
-  expect(needsApproval('999999999999.99')).toBe(true);
-  expect(needsApproval('0.01')).toBe(false);
+it.each([
+  ['0.01', 0],
+  ['500000.00', 0],
+  ['500000.01', 1],
+  ['1500000.00', 1],
+  ['1500000.01', 2],
+  ['999999999999.99', 2],
+])('an amount of %s needs %i approvals', (amount, approvals) => {
+  expect(approvalsNeeded(amount)).toBe(approvals);
 });

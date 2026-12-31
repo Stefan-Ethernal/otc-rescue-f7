@@ -87,6 +87,57 @@ test('the newest cases are shown first', async ({ apiAs, asOf, page, signIn }) =
   await expect(page).toHaveURL(`/cases/${newest}`);
 });
 
+test('the list shows approvals and settlements at a glance', async ({ apiAs, page, signIn }) => {
+  const nora = await apiAs('user-nora');
+  const nadia = await apiAs('user-nadia');
+  const half = await create(nora, { amount: '2000000' });
+  await act(nadia, `${half}/approve`);
+  const unapproved = await create(nora, { amount: '600000' });
+  const partly = await create(nora, { amount: '400000' });
+  await act(nora, `${partly}/settle`, { amount: '150000.5', reference: 'S-1' });
+
+  await signIn(page, 'user-nora');
+  for (const width of [1280, 390]) {
+    await page.setViewportSize({ width, height: 844 });
+    await expect(rowOf(page, half)).toContainText('1 of 2 approvals: Nadia Berg');
+    await expect(rowOf(page, half)).toContainText('1 approval is missing');
+    await expect(rowOf(page, unapproved)).toContainText('1 approval is missing');
+    await expect(rowOf(page, partly)).toContainText(
+      '150,000.50 of 400,000.00 EUR settled, 249,999.50 EUR left',
+    );
+    await expect(rowOf(page, partly)).not.toContainText('missing');
+  }
+});
+
+test('the partly settled cases can be narrowed', async ({ apiAs, page, signIn }) => {
+  const nora = await apiAs('user-nora');
+  await create(nora);
+  const partly = await create(nora);
+  await act(nora, `${partly}/settle`, { amount: '25000', reference: 'S-1' });
+  const settled = await create(nora);
+  await act(nora, `${settled}/settle`, { reference: 'S-2' });
+
+  await signIn(page, 'user-nora');
+  await expect(caseLinks(page)).toHaveCount(3);
+  await expect(status(page).locator('optgroup[label="Still open"] option')).toHaveText([
+    'Waiting for approval',
+    'Approved, waiting to be settled',
+    'Partly settled',
+  ]);
+  await status(page).selectOption('Partly settled');
+  await expect(caseLinks(page)).toHaveText([partly]);
+  await expect(page).toHaveURL('/cases?status=PARTIALLY_SETTLED');
+  await page.reload();
+  await expect(status(page)).toHaveValue('PARTIALLY_SETTLED');
+  await expect(caseLinks(page)).toHaveText([partly]);
+
+  const saving = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Save 1 case as a file' }).click();
+  const lines = (await readFile(await (await saving).path(), 'utf8')).trimEnd().split('\n');
+  expect(lines).toHaveLength(2);
+  expect(lines[1]).toMatch(new RegExp(`^${partly},.*,25000\\.00\\r?$`));
+});
+
 test('a narrowed list can be sent as a link', async ({ apiAs, browser, page, signIn, baseURL }) => {
   const nora = await apiAs('user-nora');
   await createMany(nora, 21);
@@ -201,9 +252,22 @@ test('an address the API would refuse is repaired', async ({ apiAs, page, signIn
 
 /** What no desk of the seed takes: twelve digits, and the longest names that an import accepts. */
 function largeCase(n: number): CaseSummary {
-  const statuses = ['PENDING', 'APPROVED', 'SETTLED', 'REJECTED', 'CANCELLED'] as const;
+  const statuses = [
+    'PENDING',
+    'APPROVED',
+    'PARTIALLY_SETTLED',
+    'SETTLED',
+    'REJECTED',
+    'CANCELLED',
+  ] as const;
   const status = statuses[n % statuses.length]!;
   const amount = '999999999999.99';
+  const settled = { PARTIALLY_SETTLED: '123456789012.34', SETTLED: amount };
+  const approvers = [
+    'Maximiliane Featherstonehaugh-Cholmondeley',
+    'Bartholomew Wolfeschlegelstein',
+  ];
+  const given = status === 'PENDING' ? approvers.slice(0, 1) : approvers;
   return {
     id: `case-${String(n).padStart(4, '0')}`,
     status,
@@ -211,17 +275,18 @@ function largeCase(n: number): CaseSummary {
     clientId: 'client-01',
     clientName:
       n % 2 === 0
-        ? 'Donaudampfschifffahrtselektrizitätenhauptbetriebswerkbauunterbeamtengesellschaft'.repeat(
-            2,
-          )
+        ? 'Donaudampfschifffahrtselektrizitätenhauptbetriebswerkbauunterbeamtengesellschaft'
+            .repeat(3)
+            .slice(0, 200)
         : 'The Honourable Company of Alder Quay, Bramble, Finch and Copperfield Asset Managers',
     side: 'SELL',
     asset: 'USDC',
     currency: 'CHF',
     amount,
     approvalsNeeded: 2,
-    approvals: [],
-    settledAmount: status === 'SETTLED' ? amount : '0.00',
+    approvals: given.map((name) => ({ by: { id: name, name }, at: '2027-03-10T10:00:00.000Z' })),
+    settledAmount:
+      status === 'PARTIALLY_SETTLED' || status === 'SETTLED' ? settled[status] : '0.00',
     settlements: [],
     deskId: 'desk-quarry',
     deskName: 'Quarry Lane Markets and Settlement International',
@@ -239,17 +304,30 @@ async function showLargeCases(page: Page): Promise<void> {
   );
 }
 
+/** The words that make the rows high, so that a check never runs on a list without them. */
+async function expectLargeCases(page: Page): Promise<void> {
+  await expect(caseLinks(page)).toHaveCount(20);
+  const table = page.getByRole('table');
+  for (const words of [
+    '1 of 2 approvals: Maximiliane Featherstonehaugh-Cholmondeley',
+    'Approved by Maximiliane Featherstonehaugh-Cholmondeley and Bartholomew Wolfeschlegelstein',
+    '123,456,789,012.34 of 999,999,999,999.99 CHF settled, 876,543,210,987.65 CHF left',
+  ]) {
+    await expect(table).toContainText(words);
+  }
+}
+
 test('the list is accessible at both widths', async ({ page, signIn }) => {
-  test.slow(); // twelve screens, each with a whole axe run
+  test.slow(); // fourteen screens, each with a whole axe run
   await signIn(page, 'user-nora');
   await showLargeCases(page);
   for (const colorScheme of ['light', 'dark'] as const) {
     await page.emulateMedia({ colorScheme });
-    for (const width of [390, 1280]) {
+    for (const width of [390, 820, 1280]) {
       const where = `at ${width} px in ${colorScheme}`;
       await page.setViewportSize({ width, height: 844 });
       await page.goto('/cases?page=2');
-      await expect(caseLinks(page)).toHaveCount(20);
+      await expectLargeCases(page);
       await expectAccessible(page, `The list ${where}`);
     }
   }
@@ -270,13 +348,18 @@ test('the list is accessible at both widths', async ({ page, signIn }) => {
 });
 
 test('the list fits between phone and desk', async ({ page, signIn }) => {
-  test.slow(); // three long lists, each with a whole axe run
+  test.slow(); // four long lists, each with a whole axe run
   await signIn(page, 'user-adam');
   await showLargeCases(page);
-  for (const width of [320, 768, 1024]) {
+  for (const width of [320, 768, 1024, 1280]) {
     await page.setViewportSize({ width, height: 844 });
     await page.goto('/cases?page=2');
-    await expect(caseLinks(page)).toHaveCount(20);
+    await expectLargeCases(page);
+    // The box cuts off what is wider, so the page itself would not scroll.
+    const tooWide = await page
+      .getByRole('table')
+      .evaluate((table) => table.getBoundingClientRect().width - table.parentElement!.clientWidth);
+    expect(tooWide, `the table in its box at ${width} px`).toBeLessThanOrEqual(0);
     await expectAccessible(page, `The list at ${width} px`);
   }
 });

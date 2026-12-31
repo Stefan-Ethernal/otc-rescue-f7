@@ -34,6 +34,19 @@ function pending(number: number, creator: User = nora): CaseSummary {
   };
 }
 
+const noah: User = { ...nadia, id: 'user-noah', name: 'Noah Vance' };
+
+/** A case of 2,000,000.00 EUR, which needs two approvals. */
+const large = (number: number, creator: User, ...approvers: User[]): CaseSummary => ({
+  ...pending(number, creator),
+  amount: '2000000.00',
+  approvalsNeeded: 2,
+  approvals: approvers.map(({ id, name }) => ({
+    by: { id, name },
+    at: '2027-03-10T10:00:00.000Z',
+  })),
+});
+
 /** Lists the cases as the API does, page by page. What is `current` can change between the pages. */
 function listOf(current: () => readonly CaseSummary[]) {
   return http.get('/api/cases', ({ request }) => {
@@ -92,6 +105,54 @@ describe('approvals shows what waits', () => {
     await openApprovals();
     expect(await main().findByText('Nothing waits for your decision')).toBeVisible();
     expect(main().getByText(/^New cases that need an approval/)).toBeVisible();
+  });
+});
+
+describe('a case that needs two approvals', () => {
+  const itemOf = (id: string) =>
+    main()
+      .getAllByRole('listitem')
+      .find((item) => item.textContent.includes(id));
+
+  it('only the last approval is called the last', async () => {
+    server.use(
+      sessionOf(noah),
+      listOf(() => [large(3, nora, nadia), large(2, nora), pending(1)]),
+    );
+    await openApprovals();
+    await main().findByRole('list', { name: 'Waiting for your decision' });
+    expect(itemOf('case-0001')).toHaveTextContent('Your approval is enough');
+    expect(itemOf('case-0002')).toHaveTextContent('Two approvals are needed');
+    expect(itemOf('case-0002')).not.toHaveTextContent(/last|enough/);
+    expect(itemOf('case-0003')).toHaveTextContent('1 of 2 approvals: Nadia Berg');
+    expect(itemOf('case-0003')).toHaveTextContent('Yours is the last one needed');
+  });
+
+  it('an approved case is no longer hers to decide', async () => {
+    server.use(
+      sessionOf(nadia),
+      listOf(() => [large(1, nora, nadia)]),
+    );
+    await openApprovals();
+    const nothing = await main().findByText('Nothing waits for your decision');
+    const approved = main().getByRole('list', { name: 'Approved by you' });
+    expect(nothing.compareDocumentPosition(approved)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(within(approved).getByRole('link')).toHaveAccessibleName('Open case-0001');
+    expect(screen.getByRole('link', { name: 'Approvals' })).toBeVisible();
+  });
+
+  it('each of her own cases says who is missing', async () => {
+    server.use(
+      sessionOf(nadia),
+      listOf(() => [large(3, nadia, noah), large(2, nadia), pending(1, nadia)]),
+    );
+    await openApprovals();
+    const own = within(await main().findByRole('list', { name: 'Created by you' }));
+    const [one, two, half] = own.getAllByRole('listitem');
+    expect(one).toHaveTextContent('Another approver of your team has to agree.');
+    expect(two).toHaveTextContent('Two other approvers of your team have to agree.');
+    expect(half).toHaveTextContent('1 of 2 approvals: Noah Vance');
+    expect(half).toHaveTextContent('Another approver of your team has to agree too.');
   });
 });
 

@@ -7,7 +7,8 @@ export type AmountReading =
   | { readonly ok: false; readonly problem: string };
 
 const MAX_DIGITS = 12;
-const APPROVAL_LIMIT = '500000.00';
+/** Up to the first nobody has to agree, up to the second one approver. */
+const APPROVAL_LIMITS = ['500000.00', '1500000.00'] as const;
 
 /** The spaces that a spreadsheet or a web page puts between thousands. */
 const WIDE_SPACES = /[\u00a0\u2009\u202f]/g;
@@ -20,9 +21,7 @@ export function readAmount(typed: string): AmountReading {
   const text = typed.replace(WIDE_SPACES, ' ').trim();
   if (text === '') return problem('Enter the amount.');
   if (/[^\d., ]/.test(text)) {
-    return problem(
-      'Write only digits, like 1,000,000.50, and no currency: that is chosen in its own field.',
-    );
+    return problem('Write only digits, like 1,000,000.50, and no currency.');
   }
   const [, grouped, , decimals = ''] = AMOUNT.exec(text) ?? [];
   const whole = grouped?.replace(/[, ]/g, '');
@@ -53,12 +52,14 @@ export function hundredths(amount: string): bigint {
   return BigInt(amount.replace('.', ''));
 }
 
-/** Whether an approver must agree. The API decides; this only says so beforehand. */
-export function needsApproval(amount: string): boolean {
-  return hundredths(amount) > hundredths(APPROVAL_LIMIT);
+/** How many approvers must agree. The API decides; this only says so beforehand. */
+export function approvalsNeeded(amount: string): 0 | 1 | 2 {
+  const [none, one] = APPROVAL_LIMITS;
+  if (hundredths(amount) <= hundredths(none)) return 0;
+  return hundredths(amount) <= hundredths(one) ? 1 : 2;
 }
 
-/** `500,000.00 EUR`, up to which nobody has to agree. A line never ends inside it. */
-export function approvalLimit(currency?: string): string {
-  return formatMoney(APPROVAL_LIMIT, currency).replace(' ', '\u00a0');
+/** `500,000.00 EUR`, up to which so many approvals are enough. A line never ends inside it. */
+export function approvalLimit(approvals: 0 | 1, currency?: string): string {
+  return formatMoney(APPROVAL_LIMITS[approvals], currency).replace(' ', '\u00a0');
 }

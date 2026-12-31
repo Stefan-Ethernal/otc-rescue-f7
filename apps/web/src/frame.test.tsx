@@ -1,4 +1,4 @@
-import type { User } from '@otc/contract';
+import type { CaseSummary, User } from '@otc/contract';
 import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw/http';
@@ -48,8 +48,12 @@ describe('each role sees its own navigation', () => {
 
 /** Pending cases by their number and creator, as the API lists them. */
 function pendingCases(...creators: User[]) {
-  const items = creators.map(({ id, name }, index) => ({
-    id: `case-000${index + 1}`,
+  return listOf(creators.map((creator, index) => pendingCase(index + 1, creator)));
+}
+
+function pendingCase(number: number, { id, name }: User): CaseSummary {
+  return {
+    id: `case-000${number}`,
     status: 'PENDING',
     teamId: 'team-north',
     clientId: 'client-03',
@@ -68,7 +72,10 @@ function pendingCases(...creators: User[]) {
     feeAmount: '2400.00',
     createdAt: '2027-03-10T09:00:00.000Z',
     createdBy: { id, name },
-  }));
+  };
+}
+
+function listOf(items: CaseSummary[]) {
   return http.get('/api/cases', () =>
     HttpResponse.json({ items, total: items.length, page: 1, pageSize: 100 }),
   );
@@ -102,9 +109,16 @@ describe('the navigation counts what waits', () => {
 });
 
 describe('the navigation works without the count', () => {
+  const approvedByNadia: CaseSummary = {
+    ...pendingCase(1, nora),
+    amount: '2000000.00',
+    approvalsNeeded: 2,
+    approvals: [{ by: { id: nadia.id, name: nadia.name }, at: '2027-03-10T10:00:00.000Z' }],
+  };
   it.each([
     ['nothing waits', pendingCases()],
     ['only her own case waits', pendingCases(nadia)],
+    ["no number after one's own approval", listOf([approvedByNadia])],
   ])('%s', async (_name, answer) => {
     server.use(sessionOf(nadia), answer);
     const fetch = vi.spyOn(globalThis, 'fetch');
