@@ -1,0 +1,520 @@
+[
+  {
+    "id": "dropCheckConstraint.case_event.case_event_type_check_03d0dc8d",
+    "label": "Drop check constraint \"case_event_type_check_03d0dc8d\" on \"case_event\"",
+    "operationClass": "widening",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "checkConstraint",
+        "name": "case_event_type_check_03d0dc8d",
+        "table": "case_event"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure constraint \"case_event_type_check_03d0dc8d\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": [
+          "case_event_type_check_03d0dc8d",
+          "public",
+          "\"public\".\"case_event\""
+        ],
+        "expectation": {
+          "expects": "present",
+          "object": "constraint \"case_event_type_check_03d0dc8d\" on \"case_event\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "drop check constraint \"case_event_type_check_03d0dc8d\"",
+        "sql": "ALTER TABLE \"public\".\"case_event\" DROP CONSTRAINT \"case_event_type_check_03d0dc8d\""
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify constraint \"case_event_type_check_03d0dc8d\" does not exist",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": [
+          "case_event_type_check_03d0dc8d",
+          "public",
+          "\"public\".\"case_event\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "constraint \"case_event_type_check_03d0dc8d\" on \"case_event\""
+        }
+      }
+    ]
+  },
+  {
+    "id": "column.public.case_event.toId",
+    "label": "Add column \"toId\" to \"case_event\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "column",
+        "name": "toId",
+        "table": "case_event"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure column \"toId\" is missing",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": [
+          "public",
+          "case_event",
+          "toId"
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "column \"toId\" on \"case_event\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "add column \"toId\"",
+        "sql": "ALTER TABLE \"public\".\"case_event\" ADD COLUMN \"toId\" text"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify column \"toId\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": [
+          "public",
+          "case_event",
+          "toId"
+        ],
+        "expectation": {
+          "expects": "present",
+          "object": "column \"toId\" on \"case_event\""
+        }
+      },
+      {
+        "description": "verify column \"toId\" has type \"text\"",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_attribute\" AS \"a\" INNER JOIN \"pg_class\" AS \"c\" ON \"c\".\"oid\" = \"a\".\"attrelid\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"relnamespace\" WHERE (\"n\".\"nspname\" = $1 AND \"c\".\"relname\" = $2 AND \"a\".\"attname\" = $3 AND (format_type(\"a\".\"atttypid\", \"a\".\"atttypmod\")) = $4 AND NOT (\"a\".\"attisdropped\"))) AS \"result\"",
+        "params": [
+          "public",
+          "case_event",
+          "toId",
+          "text"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "column.public.case.ownerId",
+    "label": "Add column \"ownerId\" to \"case\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "column",
+        "name": "ownerId",
+        "table": "case"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure column \"ownerId\" is missing",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": [
+          "public",
+          "case",
+          "ownerId"
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "column \"ownerId\" on \"case\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "add column \"ownerId\"",
+        "sql": "ALTER TABLE \"public\".\"case\" ADD COLUMN \"ownerId\" text"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify column \"ownerId\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": [
+          "public",
+          "case",
+          "ownerId"
+        ],
+        "expectation": {
+          "expects": "present",
+          "object": "column \"ownerId\" on \"case\""
+        }
+      },
+      {
+        "description": "verify column \"ownerId\" has type \"text\"",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_attribute\" AS \"a\" INNER JOIN \"pg_class\" AS \"c\" ON \"c\".\"oid\" = \"a\".\"attrelid\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"relnamespace\" WHERE (\"n\".\"nspname\" = $1 AND \"c\".\"relname\" = $2 AND \"a\".\"attname\" = $3 AND (format_type(\"a\".\"atttypid\", \"a\".\"atttypmod\")) = $4 AND NOT (\"a\".\"attisdropped\"))) AS \"result\"",
+        "params": [
+          "public",
+          "case",
+          "ownerId",
+          "text"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "data_migration.backfill-case-ownerId",
+    "label": "Data transform: backfill-case-ownerId",
+    "operationClass": "data",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "column",
+        "name": "ownerId",
+        "table": "case"
+      }
+    },
+    "precheck": [
+      {
+        "description": "Check backfill-case-ownerId has work to do",
+        "sql": "SELECT EXISTS (SELECT seq FROM \"public\".\"case\" WHERE \"ownerId\" IS NULL LIMIT 1) AS ok",
+        "params": []
+      }
+    ],
+    "execute": [
+      {
+        "description": "Run backfill-case-ownerId",
+        "sql": "UPDATE \"public\".\"case\" SET \"ownerId\" = \"createdById\" WHERE \"ownerId\" IS NULL",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "Verify backfill-case-ownerId resolved all violations",
+        "sql": "SELECT NOT EXISTS (SELECT seq FROM \"public\".\"case\" WHERE \"ownerId\" IS NULL LIMIT 1) AS ok",
+        "params": [],
+        "meta": {
+          "requiredColumn": {
+            "table": "case",
+            "column": "ownerId",
+            "reason": "backfillMissedRows"
+          }
+        }
+      }
+    ]
+  },
+  {
+    "id": "alterNullability.setNotNull.case.ownerId",
+    "label": "Set NOT NULL on \"case\".\"ownerId\"",
+    "operationClass": "widening",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "column",
+        "name": "ownerId",
+        "table": "case"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure column \"ownerId\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": [
+          "public",
+          "case",
+          "ownerId"
+        ],
+        "expectation": {
+          "expects": "present",
+          "object": "column \"ownerId\" on \"case\""
+        }
+      },
+      {
+        "description": "ensure no NULL values in \"ownerId\"",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"public\".\"case\" WHERE \"ownerId\" IS NULL) AS \"result\"",
+        "params": [],
+        "meta": {
+          "requiredColumn": {
+            "table": "case",
+            "column": "ownerId",
+            "reason": "nullValues"
+          }
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "set NOT NULL on \"ownerId\"",
+        "sql": "ALTER TABLE \"public\".\"case\" ALTER COLUMN \"ownerId\" SET NOT NULL"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify column \"ownerId\" is NOT NULL",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3 AND \"is_nullable\" = $4)) AS \"result\"",
+        "params": [
+          "public",
+          "case",
+          "ownerId",
+          "NO"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "checkConstraint.case_event.case_event_receiver_of_handover_8b23c933",
+    "label": "Add check constraint \"case_event_receiver_of_handover_8b23c933\" on \"case_event\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "checkConstraint",
+        "name": "case_event_receiver_of_handover_8b23c933",
+        "table": "case_event"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure constraint \"case_event_receiver_of_handover_8b23c933\" does not exist",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": [
+          "case_event_receiver_of_handover_8b23c933",
+          "public",
+          "\"public\".\"case_event\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "constraint \"case_event_receiver_of_handover_8b23c933\" on \"case_event\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "add check constraint \"case_event_receiver_of_handover_8b23c933\"",
+        "sql": "ALTER TABLE \"public\".\"case_event\" ADD CONSTRAINT \"case_event_receiver_of_handover_8b23c933\" CHECK ((type = 'HANDED_OVER') = (\"toId\" IS NOT NULL))"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify check constraint \"case_event_receiver_of_handover_8b23c933\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3) AND \"c\".\"contype\" = $4)) AS \"result\"",
+        "params": [
+          "case_event_receiver_of_handover_8b23c933",
+          "public",
+          "\"public\".\"case_event\"",
+          "c"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "checkConstraint.case_event.case_event_type_check_bb30b674",
+    "label": "Add check constraint \"case_event_type_check_bb30b674\" on \"case_event\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "checkConstraint",
+        "name": "case_event_type_check_bb30b674",
+        "table": "case_event"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure constraint \"case_event_type_check_bb30b674\" does not exist",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": [
+          "case_event_type_check_bb30b674",
+          "public",
+          "\"public\".\"case_event\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "constraint \"case_event_type_check_bb30b674\" on \"case_event\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "add check constraint \"case_event_type_check_bb30b674\"",
+        "sql": "ALTER TABLE \"public\".\"case_event\" ADD CONSTRAINT \"case_event_type_check_bb30b674\" CHECK (\"type\" IN ('CREATED', 'APPROVED', 'REJECTED', 'SETTLED', 'CANCELLED', 'HANDED_OVER'))"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify check constraint \"case_event_type_check_bb30b674\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3) AND \"c\".\"contype\" = $4)) AS \"result\"",
+        "params": [
+          "case_event_type_check_bb30b674",
+          "public",
+          "\"public\".\"case_event\"",
+          "c"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "index.case.case_ownerId_idx_e2d0c1ef",
+    "label": "Create index \"case_ownerId_idx_e2d0c1ef\" on \"case\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "index",
+        "name": "case_ownerId_idx_e2d0c1ef",
+        "table": "case"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure index \"case_ownerId_idx_e2d0c1ef\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": [
+          "\"public\".\"case_ownerId_idx_e2d0c1ef\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "index \"case_ownerId_idx_e2d0c1ef\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "create index \"case_ownerId_idx_e2d0c1ef\"",
+        "sql": "CREATE INDEX \"case_ownerId_idx_e2d0c1ef\" ON \"public\".\"case\" (\"ownerId\")",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify index \"case_ownerId_idx_e2d0c1ef\" exists on \"case\" with the planned definition",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" INNER JOIN \"pg_index\" AS \"i\" ON \"i\".\"indexrelid\" = \"c\".\"oid\" INNER JOIN \"pg_am\" AS \"m\" ON \"m\".\"oid\" = \"c\".\"relam\" WHERE (\"c\".\"oid\" = to_regclass($1) AND (\"c\".\"relkind\" = $2 OR \"c\".\"relkind\" = $3) AND \"i\".\"indrelid\" = to_regclass($4) AND NOT (\"i\".\"indisunique\") AND \"m\".\"amname\" = $5 AND ((\"i\".\"indexprs\" IS NULL AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"i\".\"indkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"i\".\"indrelid\" AND key_attribute.attnum = key_column.attnum) = ($6)::jsonb) AND (SELECT coalesce(jsonb_agg(key_option.option ORDER BY key_option.position), '[]'::jsonb) FROM unnest(\"i\".\"indoption\"::int2[]) WITH ORDINALITY AS key_option(option, position)) = ($7)::jsonb) AND \"i\".\"indpred\" IS NULL)) AS \"result\"",
+        "params": [
+          "\"public\".\"case_ownerId_idx_e2d0c1ef\"",
+          "i",
+          "I",
+          "\"public\".\"case\"",
+          "btree",
+          "[\"ownerId\"]",
+          "[0]"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "foreignKey.case.case_ownerId_fkey",
+    "label": "Add foreign key \"case_ownerId_fkey\" on \"case\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "foreignKey",
+        "name": "case_ownerId_fkey",
+        "table": "case"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure FK \"case_ownerId_fkey\" does not exist",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": [
+          "case_ownerId_fkey",
+          "public",
+          "\"public\".\"case\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "FK \"case_ownerId_fkey\" on \"case\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "add FK \"case_ownerId_fkey\"",
+        "sql": "ALTER TABLE \"public\".\"case\"\nADD CONSTRAINT \"case_ownerId_fkey\"\nFOREIGN KEY (\"ownerId\")\nREFERENCES \"public\".\"user\" (\"id\")"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify FK \"case_ownerId_fkey\" exists with the planned columns, referenced table and actions",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3) AND \"c\".\"contype\" = $4 AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"conkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"conrelid\" AND key_attribute.attnum = key_column.attnum) = ($5)::jsonb AND \"c\".\"confrelid\" = to_regclass($6) AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"confkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"confrelid\" AND key_attribute.attnum = key_column.attnum) = ($7)::jsonb AND \"c\".\"confdeltype\" = $8 AND \"c\".\"confupdtype\" = $9)) AS \"result\"",
+        "params": [
+          "case_ownerId_fkey",
+          "public",
+          "\"public\".\"case\"",
+          "f",
+          "[\"ownerId\"]",
+          "\"public\".\"user\"",
+          "[\"id\"]",
+          "a",
+          "a"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "foreignKey.case_event.case_event_toId_fkey",
+    "label": "Add foreign key \"case_event_toId_fkey\" on \"case_event\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "foreignKey",
+        "name": "case_event_toId_fkey",
+        "table": "case_event"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure FK \"case_event_toId_fkey\" does not exist",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": [
+          "case_event_toId_fkey",
+          "public",
+          "\"public\".\"case_event\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "FK \"case_event_toId_fkey\" on \"case_event\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "add FK \"case_event_toId_fkey\"",
+        "sql": "ALTER TABLE \"public\".\"case_event\"\nADD CONSTRAINT \"case_event_toId_fkey\"\nFOREIGN KEY (\"toId\")\nREFERENCES \"public\".\"user\" (\"id\")"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify FK \"case_event_toId_fkey\" exists with the planned columns, referenced table and actions",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3) AND \"c\".\"contype\" = $4 AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"conkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"conrelid\" AND key_attribute.attnum = key_column.attnum) = ($5)::jsonb AND \"c\".\"confrelid\" = to_regclass($6) AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"confkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"confrelid\" AND key_attribute.attnum = key_column.attnum) = ($7)::jsonb AND \"c\".\"confdeltype\" = $8 AND \"c\".\"confupdtype\" = $9)) AS \"result\"",
+        "params": [
+          "case_event_toId_fkey",
+          "public",
+          "\"public\".\"case_event\"",
+          "f",
+          "[\"toId\"]",
+          "\"public\".\"user\"",
+          "[\"id\"]",
+          "a",
+          "a"
+        ]
+      }
+    ]
+  }
+]

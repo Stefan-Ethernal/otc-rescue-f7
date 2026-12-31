@@ -72,6 +72,7 @@ describe('the export of the cases (e2e)', () => {
         by: NADIA,
         note,
         amount,
+        to: null,
       });
     });
   }

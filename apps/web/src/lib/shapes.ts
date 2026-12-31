@@ -119,7 +119,7 @@ const caseSummaryShape = z.object({
 export const caseShape = caseSummaryShape.extend({
   events: z.array(
     z.object({
-      type: z.enum(['CREATED', 'APPROVED', 'REJECTED', 'SETTLED', 'CANCELLED']),
+      type: z.enum(['CREATED', 'APPROVED', 'REJECTED', 'SETTLED', 'CANCELLED', 'HANDED_OVER']),
       at: z.string(),
       by: person,
       note: z.string().nullable(),

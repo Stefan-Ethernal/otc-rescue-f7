@@ -73,7 +73,8 @@ export class CaseListService {
               .where((event) => event.type.in(['APPROVED', 'SETTLED']))
               .select('type', 'at', 'note', 'amount')
               .orderBy((event) => event.seq.asc())
-              .include('by', (person) => person.select('id', 'name')),
+              .include('by', (person) => person.select('id', 'name'))
+              .include('to', (person) => person.select('id', 'name')),
           )
           .all();
         const items = rows.map((row) =>
@@ -119,7 +120,8 @@ function withNames(on: Db | Tx) {
     cases
       .include('client', (client) => client.select('name'))
       .include('desk', (desk) => desk.select('name'))
-      .include('createdBy', (person) => person.select('id', 'name')),
+      .include('createdBy', (person) => person.select('id', 'name'))
+      .include('owner', (person) => person.select('id', 'name')),
   );
 }
 
@@ -128,11 +130,19 @@ type Named = { readonly name: string };
 /** A row of `withNames`. */
 interface CaseRow extends Omit<
   StoredSummary,
-  'clientName' | 'deskName' | 'createdBy' | 'amount' | 'settledAmount' | 'feePct' | 'feeAmount'
+  | 'clientName'
+  | 'deskName'
+  | 'createdBy'
+  | 'owner'
+  | 'amount'
+  | 'settledAmount'
+  | 'feePct'
+  | 'feeAmount'
 > {
   readonly client: Named | null;
   readonly desk: Named | null;
   readonly createdBy: StoredCase['createdBy'] | null;
+  readonly owner: StoredCase['owner'] | null;
   readonly amount: string;
   readonly settledAmount: string;
   readonly feePct: string;
@@ -145,6 +155,7 @@ function toStored(row: CaseRow): StoredSummary {
     clientName: related(row.client).name,
     deskName: related(row.desk).name,
     createdBy: related(row.createdBy),
+    owner: related(row.owner),
     amount: toHundredths(row.amount),
     settledAmount: toHundredths(row.settledAmount),
     feePct: toHundredths(row.feePct),
@@ -158,13 +169,14 @@ interface EventRow extends Omit<StoredCaseEvent, 'by' | 'amount'> {
   readonly amount: string | null;
 }
 
-function toStoredEvent({ type, at, by, note, amount }: EventRow): StoredCaseEvent {
+function toStoredEvent({ type, at, by, note, amount, to }: EventRow): StoredCaseEvent {
   return {
     type,
     at,
     by: related(by),
     note,
     amount: amount === null ? null : toHundredths(amount),
+    to,
   };
 }
 

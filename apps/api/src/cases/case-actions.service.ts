@@ -108,7 +108,7 @@ export class CaseActionsService {
       const trade = await this.trades.lockForTrade(tx, stored);
       await this.trades.requirePossible(tx, trade, now, stored.id);
     }
-    const change = { type: EVENT_OF[action], at: now, by: user, note };
+    const change = { type: EVENT_OF[action], at: now, by: user, note, to: null };
     if (act.action !== 'settle') {
       return this.cases.append(tx, stored, { ...change, status, amount: null });
     }
