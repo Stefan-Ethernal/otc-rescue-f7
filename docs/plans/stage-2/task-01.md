@@ -24,6 +24,10 @@ only writes the two new columns and knows the new status by name. Data written b
   `apps/api/src/cases/case-list.service.ts` (a row now has `settledAmount`),
   `apps/api/test/support/test-database.ts` (`createEmptyDatabase`), `apps/api/test/database.e2e-spec.ts` (rows get the new
   column, the constraints), `README.md` (updating an installation), `DECISIONS.md` (D25, D29)
+- Modify (round 0): `apps/api/test/case-export.e2e-spec.ts` (its `settle` helper passes `amount: stored.amount`),
+  `apps/web/src/lib/words.test.ts` (six words), `apps/api/test/support/test-app.ts` (option `database?: TestDatabase`: used as it is,
+  never seeded), `apps/web/src/pages/cases/list-address.ts` and `apps/web/src/pages/cases/list-address.test.ts` (an address
+  drops `PARTIALLY_SETTLED` until task 03)
 
 **Interfaces:**
 
@@ -57,6 +61,8 @@ amount Money?
 | S6 | interaction | Given the migrated data, when Nora creates, Nadia approves and Niels settles a case over HTTP, then the answers are those of stage 1 and the row holds the whole amount | the existing tests of `case-actions.e2e-spec.ts` and test `settling keeps the sum in the case` in `migration.e2e-spec.ts` (red at Step 4) |
 | S7 | happy | Given an empty database, when `db:migrate` runs, then it gets both migrations, and `db verify --strict` passes | existing test `source, emitted contract and migrations agree` |
 | S8 | interaction | Given a database of stage 1, when `pnpm db:reset` runs, then it is migrated and holds the seed | live: Step 7 → `The database holds the seed` |
+| S9 (round 0) | negative | Given a database of stage 1 whose migration failed because of an added constraint, when the constraint is dropped and `db:migrate` runs again, then it exits 0 and S1 holds | test `a failed migration can be repeated` (red at Step 4) |
+| S10 (round 0) | interaction | Given the migrated data, when Adam reads the list, each case and the export, then every old case has its status, amounts, event times, people and notes of the fixture, in the fields of stage 1 only | test `cases of stage 1 are read as before`, which first asserts the new columns (red at Step 4) |
 
 ## Steps
 
