@@ -181,6 +181,7 @@ describe('the list of cases (e2e)', () => {
     for (const query of [
       'status=OPEN',
       'status=pending',
+      'status=PARTIALLY_SETTLED',
       'page=0',
       'page=1.5',
       'page=abc',

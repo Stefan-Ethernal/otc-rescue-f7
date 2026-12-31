@@ -333,11 +333,11 @@ describe('database (e2e)', () => {
         ).rejects.toMatchObject(refusedBy('case_settled_by_status'));
       }
       for (const settledAmount of ['600000.01', '-0.01']) {
-        // Such a sum never fits a status either, so either constraint may answer first.
+        // Only this constraint refuses them: the status fits such a sum.
         await expect(
           insertCase(client, { status: 'APPROVED', amount, settledAmount }),
           `${settledAmount}`,
-        ).rejects.toMatchObject({ code: CHECK_VIOLATION });
+        ).rejects.toMatchObject(refusedBy('case_settled_within_amount'));
       }
       for (const [index, [status, settledAmount]] of (
         [
