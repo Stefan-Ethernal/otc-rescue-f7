@@ -9,6 +9,7 @@ const eventWords: Record<CaseEventType, string> = {
   REJECTED: 'rejected',
   SETTLED: 'settled',
   CANCELLED: 'cancelled',
+  HANDED_OVER: 'handed over',
 };
 
 const dots: Record<CaseEventType, string> = {
@@ -17,6 +18,17 @@ const dots: Record<CaseEventType, string> = {
   REJECTED: 'bg-rejected',
   SETTLED: 'bg-settled',
   CANCELLED: 'bg-cancelled',
+  HANDED_OVER: 'bg-accent',
+};
+
+/** What the note of an event is called. */
+const noteWords: Record<CaseEventType, string> = {
+  CREATED: 'Note',
+  APPROVED: 'Note',
+  REJECTED: 'Reason',
+  SETTLED: 'Reference',
+  CANCELLED: 'Reason',
+  HANDED_OVER: 'Note',
 };
 
 /** What somebody typed: plain text with its line breaks, broken anywhere rather than too wide. */
@@ -103,7 +115,7 @@ export function CaseHistory({ c }: { c: Case }) {
                 </p>
                 {note !== null && (
                   <p className="mt-1.5">
-                    {`${type === 'SETTLED' ? 'Reference' : 'Reason'}: `}
+                    {`${noteWords[type]}: `}
                     <TypedText>{note}</TypedText>
                   </p>
                 )}

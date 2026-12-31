@@ -26,6 +26,8 @@ export interface StoredCaseEvent {
   readonly note: string | null;
   /** What a settlement settles; `null` for every other event. */
   readonly amount: bigint | null;
+  /** Who receives the case with a handover; `null` for every other event. */
+  readonly to: Readonly<Person> | null;
 }
 
 /** A case with the names of today; money and percentages in hundredths. */
@@ -48,6 +50,8 @@ export interface StoredCase {
   readonly feeAmount: bigint;
   readonly createdAt: Date;
   readonly createdBy: Readonly<Person>;
+  /** The creator, or who received the case last. */
+  readonly owner: Readonly<Person>;
   /** Oldest first. */
   readonly events: readonly StoredCaseEvent[];
 }
@@ -64,6 +68,8 @@ export interface CaseChange {
   readonly note: string | null;
   /** What it settles; `null` when it is no settlement. */
   readonly amount: bigint | null;
+  /** Who becomes the owner; `null` when it is no handover. */
+  readonly to: Readonly<Person> | null;
 }
 
 /** The team whose cases the person may see: `null`, every team, only for an administrator. */
@@ -84,31 +90,42 @@ export class CaseStore {
       .include('client', (client) => client.select('name'))
       .include('desk', (desk) => desk.select('name'))
       .include('createdBy', (person) => person.select('id', 'name'))
+      .include('owner', (person) => person.select('id', 'name'))
       .include('events', (events) =>
         events
           .orderBy((event) => event.seq.asc())
-          .include('by', (person) => person.select('id', 'name')),
+          .include('by', (person) => person.select('id', 'name'))
+          .include('to', (person) => person.select('id', 'name')),
       )
       .first();
     if (!row) return null;
 
-    const { client, desk, createdBy, amount, settledAmount, feePct, feeAmount, events, ...rest } =
-      row;
     return {
-      ...rest,
-      clientName: related(client).name,
-      deskName: related(desk).name,
-      createdBy: related(createdBy),
-      amount: toHundredths(amount),
-      settledAmount: toHundredths(settledAmount),
-      feePct: toHundredths(feePct),
-      feeAmount: toHundredths(feeAmount),
-      events: events.map((event) => ({
+      seq: row.seq,
+      id: row.id,
+      status: row.status,
+      teamId: row.teamId,
+      clientId: row.clientId,
+      clientName: related(row.client).name,
+      side: row.side,
+      asset: row.asset,
+      currency: row.currency,
+      amount: toHundredths(row.amount),
+      settledAmount: toHundredths(row.settledAmount),
+      deskId: row.deskId,
+      deskName: related(row.desk).name,
+      feePct: toHundredths(row.feePct),
+      feeAmount: toHundredths(row.feeAmount),
+      createdAt: row.createdAt,
+      createdBy: related(row.createdBy),
+      owner: related(row.owner),
+      events: row.events.map((event) => ({
         type: event.type,
         at: event.at,
         by: related(event.by),
         note: event.note,
         amount: event.amount === null ? null : toHundredths(event.amount),
+        to: event.to,
       })),
     };
   }
@@ -137,11 +154,12 @@ export class CaseStore {
 
   /** Changes a case that the transaction has locked. */
   async append(tx: Tx, stored: StoredCase, change: CaseChange): Promise<StoredCase> {
-    const { status, type, at, by, note, amount } = change;
+    const { status, type, at, by, note, amount, to } = change;
     const settledAmount = stored.settledAmount + (amount ?? 0n);
     await tx.orm.public.Case.where({ seq: stored.seq }).updateFirst({
       status,
       settledAmount: formatHundredths(settledAmount),
+      ...(to && { ownerId: to.id }),
     });
     await tx.orm.public.CaseEvent.create({
       caseSeq: stored.seq,
@@ -150,12 +168,14 @@ export class CaseStore {
       byId: by.id,
       note,
       amount: amount === null ? null : formatHundredths(amount),
+      toId: to?.id ?? null,
     });
     return {
       ...stored,
       status,
       settledAmount,
-      events: [...stored.events, { type, at, by, note, amount }],
+      owner: to ?? stored.owner,
+      events: [...stored.events, { type, at, by, note, amount, to }],
     };
   }
 }

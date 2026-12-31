@@ -322,11 +322,14 @@ from the dialog, because they count only once.
 The order is: stop the old server, back up, `pnpm db:migrate`, start. All pending migrations run in one
 transaction, so a failed one changes nothing and can be repeated. `pnpm start` still migrates too (D14).
 
-- **Why:** on the new database the constraints stop the old server from creating and settling cases, but not from
-  approving a case above 1,500,000.00 with one approval. Nobody could tell that case from one that was approved
-  before the update.
+- **Why:** on the new database an old server cannot create a case, because it does not name an owner. The rest differs.
+  The constraints stop a server of stage 1 from settling too, but not from approving a case above 1,500,000.00 with one
+  approval. Nobody could tell that case from one that was approved before the update. A server of stage 2 still
+  approves, rejects, settles and cancels. Neither knows owners: both let approvers approve a case that they own by now, and
+  creators cancel a case that they gave away.
 - **Turned down:** updating while the old server runs, with columns that it can leave out. The two teams can do without
-  the application for the seconds that this takes, and the database would have to accept wrong sums meanwhile.
+  the application for the seconds that this takes, and the database would have to accept wrong sums and cases
+  without an owner meanwhile.
 
 ## D30: The page says that a case waits, not who is missing
 

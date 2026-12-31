@@ -18,7 +18,7 @@ import type {
 } from '@prisma/orm-postgres/contract-types';
 
 export type StorageHash =
-  StorageHashBase<'02b63bbe0398000f68b514c61941d65e3eff398f3e9c7dedbc4710407f22cdfd'>;
+  StorageHashBase<'b90a542b3947dc3d5962991871c4964d82abfb0aecd6c9414ec80573eceb8761'>;
 export type ExecutionHash = ExecutionHashBase<string>;
 export type ProfileHash =
   ProfileHashBase<'920532fde7341fbe4f5288c999ab3fa01252b7c83634ff4234ad3e8c751e2cc7'>;
@@ -307,8 +307,10 @@ type FieldTypeOverrides = {
       };
       readonly CaseEvent: {
         readonly type: {
-          readonly output: 'CREATED' | 'APPROVED' | 'REJECTED' | 'SETTLED' | 'CANCELLED';
-          readonly input: 'CREATED' | 'APPROVED' | 'REJECTED' | 'SETTLED' | 'CANCELLED';
+          readonly output:
+            'CREATED' | 'APPROVED' | 'REJECTED' | 'SETTLED' | 'CANCELLED' | 'HANDED_OVER';
+          readonly input:
+            'CREATED' | 'APPROVED' | 'REJECTED' | 'SETTLED' | 'CANCELLED' | 'HANDED_OVER';
         };
       };
       readonly User: {
@@ -353,8 +355,10 @@ type ColumnTypeOverrides = {
     };
     readonly case_event: {
       readonly type: {
-        readonly output: 'CREATED' | 'APPROVED' | 'REJECTED' | 'SETTLED' | 'CANCELLED';
-        readonly input: 'CREATED' | 'APPROVED' | 'REJECTED' | 'SETTLED' | 'CANCELLED';
+        readonly output:
+          'CREATED' | 'APPROVED' | 'REJECTED' | 'SETTLED' | 'CANCELLED' | 'HANDED_OVER';
+        readonly input:
+          'CREATED' | 'APPROVED' | 'REJECTED' | 'SETTLED' | 'CANCELLED' | 'HANDED_OVER';
       };
     };
     readonly user: {
@@ -392,6 +396,7 @@ export namespace Models {
     feeAmount: FieldOutputTypes['public']['Case']['feeAmount'];
     feePct: FieldOutputTypes['public']['Case']['feePct'];
     id: FieldOutputTypes['public']['Case']['id'];
+    ownerId: FieldOutputTypes['public']['Case']['ownerId'];
     requestId: FieldOutputTypes['public']['Case']['requestId'];
     seq: FieldOutputTypes['public']['Case']['seq'];
     settledAmount: FieldOutputTypes['public']['Case']['settledAmount'];
@@ -402,8 +407,9 @@ export namespace Models {
     createdBy: public_User;
     desk: public_Desk;
     events: public_CaseEvent[];
+    owner: public_User;
     team: public_Team;
-    readonly [RelationKeys]?: 'client' | 'createdBy' | 'desk' | 'events' | 'team';
+    readonly [RelationKeys]?: 'client' | 'createdBy' | 'desk' | 'events' | 'owner' | 'team';
   };
   export type public_CaseEvent = {
     amount: FieldOutputTypes['public']['CaseEvent']['amount'];
@@ -412,10 +418,12 @@ export namespace Models {
     caseSeq: FieldOutputTypes['public']['CaseEvent']['caseSeq'];
     note: FieldOutputTypes['public']['CaseEvent']['note'];
     seq: FieldOutputTypes['public']['CaseEvent']['seq'];
+    toId: FieldOutputTypes['public']['CaseEvent']['toId'];
     type: FieldOutputTypes['public']['CaseEvent']['type'];
     by: public_User;
     case: public_Case;
-    readonly [RelationKeys]?: 'by' | 'case';
+    to: public_User | null;
+    readonly [RelationKeys]?: 'by' | 'case' | 'to';
   };
   export type public_Client = {
     consentExpiresOn: FieldOutputTypes['public']['Client']['consentExpiresOn'];
@@ -471,11 +479,13 @@ export namespace Models {
     passwordHash: FieldOutputTypes['public']['User']['passwordHash'];
     role: FieldOutputTypes['public']['User']['role'];
     teamId: FieldOutputTypes['public']['User']['teamId'];
-    cases: public_Case[];
+    created: public_Case[];
     events: public_CaseEvent[];
+    owned: public_Case[];
+    received: public_CaseEvent[];
     sessions: public_Session[];
     team: public_Team | null;
-    readonly [RelationKeys]?: 'cases' | 'events' | 'sessions' | 'team';
+    readonly [RelationKeys]?: 'created' | 'events' | 'owned' | 'received' | 'sessions' | 'team';
   };
 }
 
@@ -576,6 +586,12 @@ type ContractBase = Omit<
                   readonly nullable: false;
                   readonly many: false;
                 };
+                readonly ownerId: {
+                  readonly dataType: 'pg/text';
+                  readonly codecId: 'pg/text@1';
+                  readonly nullable: false;
+                  readonly many: false;
+                };
                 readonly requestId: {
                   readonly dataType: 'pg/uuid';
                   readonly codecId: 'pg/uuid@1';
@@ -637,6 +653,12 @@ type ContractBase = Omit<
                   readonly unique: false;
                 },
                 {
+                  readonly name: 'case_ownerId_idx_e2d0c1ef';
+                  readonly prefix: 'case_ownerId_idx';
+                  readonly columns: readonly ['ownerId'];
+                  readonly unique: false;
+                },
+                {
                   readonly name: 'case_teamId_createdAt_seq_idx_5246519e';
                   readonly prefix: 'case_teamId_createdAt_seq_idx';
                   readonly columns: readonly ['teamId', 'createdAt', 'seq'];
@@ -653,6 +675,18 @@ type ContractBase = Omit<
                   readonly target: {
                     readonly namespaceId: 'public' & NamespaceId;
                     readonly tableName: 'client';
+                    readonly columns: readonly ['id'];
+                  };
+                },
+                {
+                  readonly source: {
+                    readonly namespaceId: 'public' & NamespaceId;
+                    readonly tableName: 'case';
+                    readonly columns: readonly ['ownerId'];
+                  };
+                  readonly target: {
+                    readonly namespaceId: 'public' & NamespaceId;
+                    readonly tableName: 'user';
                     readonly columns: readonly ['id'];
                   };
                 },
@@ -738,6 +772,12 @@ type ContractBase = Omit<
                   };
                   readonly many: false;
                 };
+                readonly toId: {
+                  readonly dataType: 'pg/text';
+                  readonly codecId: 'pg/text@1';
+                  readonly nullable: true;
+                  readonly many: false;
+                };
                 readonly type: {
                   readonly dataType: 'pg/text';
                   readonly codecId: 'pg/text@1';
@@ -784,6 +824,18 @@ type ContractBase = Omit<
                     readonly namespaceId: 'public' & NamespaceId;
                     readonly tableName: 'case';
                     readonly columns: readonly ['seq'];
+                  };
+                },
+                {
+                  readonly source: {
+                    readonly namespaceId: 'public' & NamespaceId;
+                    readonly tableName: 'case_event';
+                    readonly columns: readonly ['toId'];
+                  };
+                  readonly target: {
+                    readonly namespaceId: 'public' & NamespaceId;
+                    readonly tableName: 'user';
+                    readonly columns: readonly ['id'];
                   };
                 },
               ];
@@ -1106,7 +1158,14 @@ type ContractBase = Omit<
             };
             readonly CaseEventType: {
               readonly kind: 'valueSet';
-              readonly values: readonly ['CREATED', 'APPROVED', 'REJECTED', 'SETTLED', 'CANCELLED'];
+              readonly values: readonly [
+                'CREATED',
+                'APPROVED',
+                'REJECTED',
+                'SETTLED',
+                'CANCELLED',
+                'HANDED_OVER',
+              ];
             };
             readonly CaseStatus: {
               readonly kind: 'valueSet';
@@ -1212,6 +1271,10 @@ type ContractBase = Omit<
                 readonly nullable: false;
                 readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/text@1' };
               };
+              readonly ownerId: {
+                readonly nullable: false;
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/text@1' };
+              };
               readonly requestId: {
                 readonly nullable: false;
                 readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/uuid@1' };
@@ -1283,6 +1346,15 @@ type ContractBase = Omit<
                   readonly targetFields: readonly ['caseSeq'];
                 };
               };
+              readonly owner: {
+                readonly to: { readonly namespace: 'public' & NamespaceId; readonly model: 'User' };
+                readonly cardinality: 'N:1';
+                readonly nullable: false;
+                readonly on: {
+                  readonly localFields: readonly ['ownerId'];
+                  readonly targetFields: readonly ['id'];
+                };
+              };
               readonly team: {
                 readonly to: { readonly namespace: 'public' & NamespaceId; readonly model: 'Team' };
                 readonly cardinality: 'N:1';
@@ -1307,6 +1379,7 @@ type ContractBase = Omit<
                 readonly feeAmount: { readonly column: 'feeAmount' };
                 readonly feePct: { readonly column: 'feePct' };
                 readonly id: { readonly column: 'id' };
+                readonly ownerId: { readonly column: 'ownerId' };
                 readonly requestId: { readonly column: 'requestId' };
                 readonly seq: { readonly column: 'seq' };
                 readonly settledAmount: { readonly column: 'settledAmount' };
@@ -1350,6 +1423,10 @@ type ContractBase = Omit<
                 readonly nullable: false;
                 readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/int8number@1' };
               };
+              readonly toId: {
+                readonly nullable: true;
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/text@1' };
+              };
               readonly type: {
                 readonly nullable: false;
                 readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/text@1' };
@@ -1374,6 +1451,15 @@ type ContractBase = Omit<
                   readonly targetFields: readonly ['seq'];
                 };
               };
+              readonly to: {
+                readonly to: { readonly namespace: 'public' & NamespaceId; readonly model: 'User' };
+                readonly cardinality: 'N:1';
+                readonly nullable: true;
+                readonly on: {
+                  readonly localFields: readonly ['toId'];
+                  readonly targetFields: readonly ['id'];
+                };
+              };
             };
             readonly storage: {
               readonly table: 'case_event';
@@ -1385,6 +1471,7 @@ type ContractBase = Omit<
                 readonly caseSeq: { readonly column: 'caseSeq' };
                 readonly note: { readonly column: 'note' };
                 readonly seq: { readonly column: 'seq' };
+                readonly toId: { readonly column: 'toId' };
                 readonly type: { readonly column: 'type' };
               };
             };
@@ -1684,7 +1771,7 @@ type ContractBase = Omit<
               };
             };
             readonly relations: {
-              readonly cases: {
+              readonly created: {
                 readonly to: { readonly namespace: 'public' & NamespaceId; readonly model: 'Case' };
                 readonly cardinality: '1:N';
                 readonly on: {
@@ -1701,6 +1788,25 @@ type ContractBase = Omit<
                 readonly on: {
                   readonly localFields: readonly ['id'];
                   readonly targetFields: readonly ['byId'];
+                };
+              };
+              readonly owned: {
+                readonly to: { readonly namespace: 'public' & NamespaceId; readonly model: 'Case' };
+                readonly cardinality: '1:N';
+                readonly on: {
+                  readonly localFields: readonly ['id'];
+                  readonly targetFields: readonly ['ownerId'];
+                };
+              };
+              readonly received: {
+                readonly to: {
+                  readonly namespace: 'public' & NamespaceId;
+                  readonly model: 'CaseEvent';
+                };
+                readonly cardinality: '1:N';
+                readonly on: {
+                  readonly localFields: readonly ['id'];
+                  readonly targetFields: readonly ['toId'];
                 };
               };
               readonly sessions: {
@@ -1755,6 +1861,7 @@ type ContractBase = Omit<
               { readonly name: 'REJECTED'; readonly value: 'REJECTED' },
               { readonly name: 'SETTLED'; readonly value: 'SETTLED' },
               { readonly name: 'CANCELLED'; readonly value: 'CANCELLED' },
+              { readonly name: 'HANDED_OVER'; readonly value: 'HANDED_OVER' },
             ];
           };
           readonly CaseStatus: {
@@ -1796,6 +1903,7 @@ type ContractBase = Omit<
             { readonly name: 'REJECTED'; readonly value: 'REJECTED' },
             { readonly name: 'SETTLED'; readonly value: 'SETTLED' },
             { readonly name: 'CANCELLED'; readonly value: 'CANCELLED' },
+            { readonly name: 'HANDED_OVER'; readonly value: 'HANDED_OVER' },
           ];
           readonly CaseStatus: readonly [
             { readonly name: 'PENDING'; readonly value: 'PENDING' },

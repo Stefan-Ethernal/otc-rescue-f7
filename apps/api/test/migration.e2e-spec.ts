@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { parseCsv } from '../src/domain/csv.js';
 import { createCase } from './support/cases.js';
 import { restoreStage1 } from './support/stage-1.js';
+import { restoreStage2 } from './support/stage-2.js';
 import { startTestApp, type TestApp } from './support/test-app.js';
 import {
   createEmptyDatabase,
@@ -127,7 +128,25 @@ async function settledCasesOf(url: string): Promise<SettlementRow[]> {
  * What stage 1 answered for its cases, newest first, made from its rows alone, with the approvals and
  * the settlements that every case shows since.
  */
-async function answersOfStage1(url: string): Promise<Case[]> {
+function answersOfStage1(url: string): Promise<Case[]> {
+  return answersOf(
+    url,
+    `CASE WHEN c.status = 'SETTLED' THEN c.amount ELSE 0.00 END`,
+    `CASE WHEN e.type = 'SETTLED' THEN c.amount END`,
+  );
+}
+
+/** What stage 2 answered for its cases, newest first, made from its rows alone. */
+function answersOfStage2(url: string): Promise<Case[]> {
+  return answersOf(url, 'c."settledAmount"', 'e.amount');
+}
+
+/** The answers, where these expressions give what is settled of a case `c` and by an event `e`. */
+async function answersOf(
+  url: string,
+  settledAmount: string,
+  settledByEvent: string,
+): Promise<Case[]> {
   const cases = await rowsOf<
     Omit<CaseSummary, 'createdAt' | 'createdBy' | 'approvals' | 'settlements'> & {
       createdAt: Date;
@@ -141,12 +160,17 @@ async function answersOfStage1(url: string): Promise<Case[]> {
             c."createdAt", c."createdById", u.name AS "createdByName",
             CASE WHEN c.amount > 1500000 THEN 2 WHEN c.amount > 500000 THEN 1 ELSE 0 END
               AS "approvalsNeeded",
-            CASE WHEN c.status = 'SETTLED' THEN c.amount ELSE 0.00 END AS "settledAmount"
+            ${settledAmount} AS "settledAmount"
      FROM "case" c JOIN client l ON l.id = c."clientId" JOIN desk d ON d.id = c."deskId"
           JOIN "user" u ON u.id = c."createdById"
      ORDER BY c."createdAt" DESC, c.seq DESC`,
   );
-  const events = await eventsOf(url);
+  const amounts = await rowsOf<{ amount: string | null }>(
+    url,
+    `SELECT ${settledByEvent} AS amount
+     FROM case_event e JOIN "case" c ON c.seq = e."caseSeq" ORDER BY e.seq`,
+  );
+  const events = (await eventsOf(url)).map((event, index) => ({ ...event, ...amounts[index]! }));
   return cases.map(({ createdAt, createdById, createdByName, ...summary }) => ({
     ...summary,
     createdAt: createdAt.toISOString(),
@@ -156,8 +180,8 @@ async function answersOfStage1(url: string): Promise<Case[]> {
       .map(({ at, byId, by }) => ({ by: { id: byId, name: by }, at: at.toISOString() })),
     settlements: events
       .filter(({ caseId, type }) => caseId === summary.id && type === 'SETTLED')
-      .map(({ at, byId, by, note }) => ({
-        amount: summary.amount,
+      .map(({ at, byId, by, note, amount }) => ({
+        amount: amount!,
         reference: note!,
         at: at.toISOString(),
         by: { id: byId, name: by },
@@ -186,6 +210,25 @@ async function expectNewColumns(url: string): Promise<void> {
   expect(columns.get('public.case_event')).toContain('amount');
 }
 
+/** The migration to owners has run. */
+async function expectOwnerColumns(url: string): Promise<void> {
+  const columns = await columnsOf(url, ['public']);
+  expect(columns.get('public.case')).toContain('ownerId');
+  expect(columns.get('public.case_event')).toContain('toId');
+}
+
+/** Every case belongs to its creator, and nobody has received one. */
+async function expectCreatorsToOwn(url: string, count: number): Promise<void> {
+  await expectOwnerColumns(url);
+  const cases = await rowsOf<{ id: string; createdById: string; ownerId: string }>(
+    url,
+    'SELECT id, "createdById", "ownerId" FROM "case" ORDER BY seq',
+  );
+  expect(cases).toHaveLength(count);
+  expect(cases).toEqual(cases.map((row) => ({ ...row, ownerId: row.createdById })));
+  expect(await rowsOf(url, 'SELECT seq FROM case_event WHERE "toId" IS NOT NULL')).toEqual([]);
+}
+
 /** Each settled case of stage 1 has its one settlement, and no other case has any. */
 async function expectSettlements(url: string, settled: readonly SettlementRow[]): Promise<void> {
   expect(
@@ -209,7 +252,7 @@ async function expectSettlements(url: string, settled: readonly SettlementRow[])
   );
 }
 
-describe('an installation of stage 1 (e2e)', () => {
+describe('an installation of an earlier stage (e2e)', () => {
   const cleanUps: (() => Promise<void>)[] = [];
 
   afterEach(async () => {
@@ -220,6 +263,13 @@ describe('an installation of stage 1 (e2e)', () => {
     const database = await createEmptyDatabase('api', `stage1_${name}`);
     cleanUps.push(() => database.drop());
     await restoreStage1(database.url);
+    return database;
+  }
+
+  async function stage2(name: string): Promise<TestDatabase> {
+    const database = await createEmptyDatabase('api', `stage2_${name}`);
+    cleanUps.push(() => database.drop());
+    await restoreStage2(database.url);
     return database;
   }
 
@@ -285,10 +335,12 @@ describe('an installation of stage 1 (e2e)', () => {
     const { url } = await stage1('again');
     await runScript(url, 'db:migrate');
     await expectNewColumns(url);
+    await expectOwnerColumns(url);
     const once = await everythingIn(url);
 
-    await runScript(url, 'db:migrate');
+    const { stdout, stderr } = await runScript(url, 'db:migrate');
 
+    expect(stdout + stderr).toContain('Already up to date');
     expect(await everythingIn(url)).toEqual(once);
   });
 
@@ -312,7 +364,7 @@ describe('an installation of stage 1 (e2e)', () => {
     await rowsOf(url, 'ALTER TABLE case_event DROP CONSTRAINT no_settlements');
 
     const { stdout, stderr } = await runScript(url, 'db:migrate');
-    expect(stdout + stderr).toContain('Applied 1 migration(s)');
+    expect(stdout + stderr).toContain('Applied 2 migration(s)');
 
     await expectNewColumns(url);
     await expectSettlements(url, settled);
@@ -459,29 +511,25 @@ describe('an installation of stage 1 (e2e)', () => {
     }
   });
 
-  it('cases of stage 1 are read as before', async () => {
-    const database = await stage1('read');
-    const before = await answersOfStage1(database.url);
-    expect(new Set(before.map(({ status }) => status)).size).toBe(5);
-    await runScript(database.url, 'db:migrate');
-    await expectNewColumns(database.url);
+  /** Adam reads these cases, newest first, in the list, each on its own and in the export. */
+  async function expectToRead(database: TestDatabase, cases: readonly Case[]): Promise<void> {
     const adam = await (await appOn(database)).as('user-adam');
 
     const list = (await adam.get('/api/cases?pageSize=100')).body as CasePage;
     expect(list).toEqual({
-      items: before.map(withoutEvents),
-      total: 24,
+      items: cases.map(withoutEvents),
+      total: cases.length,
       page: 1,
       pageSize: 100,
     });
 
-    for (const expected of before) {
+    for (const expected of cases) {
       expect((await adam.get(`/api/cases/${expected.id}`)).body).toEqual(expected);
     }
 
     const [, ...lines] = parseCsv((await adam.get('/api/cases/export')).text);
     expect(lines.map((line) => ('fields' in line ? line.fields : line))).toEqual(
-      before.map((c) => [
+      cases.map((c) => [
         c.id,
         c.createdAt,
         c.status,
@@ -499,6 +547,110 @@ describe('an installation of stage 1 (e2e)', () => {
         c.settledAmount,
       ]),
     );
+  }
+
+  it('cases of stage 1 are read as before', async () => {
+    const database = await stage1('read');
+    const before = await answersOfStage1(database.url);
+    expect(before).toHaveLength(24);
+    expect(new Set(before.map(({ status }) => status)).size).toBe(5);
+    await runScript(database.url, 'db:migrate');
+    await expectNewColumns(database.url);
+
+    await expectToRead(database, before);
+  });
+
+  it('cases of stage 2 are read as before', async () => {
+    const database = await stage2('read');
+    const before = await answersOfStage2(database.url);
+    expect(before).toHaveLength(32);
+    expect(new Set(before.map(({ status }) => status)).size).toBe(6);
+    expect(Math.max(...before.map(({ settlements }) => settlements.length))).toBe(3);
+    await runScript(database.url, 'db:migrate');
+    await expectOwnerColumns(database.url);
+
+    await expectToRead(database, before);
+  });
+
+  it.each([
+    ['stage 1', stage1, 24, 2],
+    ['stage 2', stage2, 32, 1],
+  ] as const)(
+    'every older case belongs to its creator, %s',
+    async (_name, restore, count, pending) => {
+      const { url } = await restore('owners');
+
+      const { stdout, stderr } = await runScript(url, 'db:migrate');
+
+      await expectCreatorsToOwn(url, count);
+      expect(stdout + stderr).toContain(`Applied ${pending} migration(s)`);
+    },
+  );
+
+  it('the migration to owners loses nothing', async () => {
+    const { url } = await stage2('nothing_lost');
+    const columns = await columnsOf(url, ['public']);
+    const before = await contentsOf(url, columns);
+    const counters = await countersOf(url);
+    for (const [table, rows] of Object.entries(before)) expect(rows, `${table}`).not.toEqual([]);
+
+    await runScript(url, 'db:migrate');
+
+    await expectOwnerColumns(url);
+    expect(await contentsOf(url, columns)).toEqual(before);
+    expect((await countersOf(url)).filter((counter) => !isOfPrisma(counter))).toEqual(
+      counters.filter((counter) => !isOfPrisma(counter)),
+    );
+    expect([...(await columnsOf(url, ['public'])).keys()]).toEqual([...columns.keys()]);
+  });
+
+  it('a failed migration to owners changes nothing', async () => {
+    const { url } = await stage2('failed');
+    await rowsOf(
+      url,
+      `ALTER TABLE "case" ADD CONSTRAINT no_pending CHECK (status <> 'PENDING') NOT VALID`,
+    );
+    const before = await everythingIn(url);
+
+    const failure = await failureOfMigrating(url);
+
+    expect(failure.code).toBeGreaterThan(0);
+    expect(failure.stdout + failure.stderr).toContain('no_pending');
+    expect(await everythingIn(url)).toEqual(before);
+
+    await rowsOf(url, 'ALTER TABLE "case" DROP CONSTRAINT no_pending');
+    await runScript(url, 'db:migrate');
+    await expectCreatorsToOwn(url, 32);
+  });
+
+  it('a failure in the second migration undoes the first', async () => {
+    const { url } = await stage1('second_failed');
+    await rowsOf(
+      url,
+      `CREATE FUNCTION refuse_owners() RETURNS trigger LANGUAGE plpgsql AS $$
+       BEGIN
+         IF to_jsonb(NEW) ? 'ownerId' THEN RAISE EXCEPTION 'no_owners'; END IF;
+         RETURN NEW;
+       END $$;
+       CREATE TRIGGER refuse_owners BEFORE UPDATE ON "case"
+         FOR EACH ROW EXECUTE FUNCTION refuse_owners()`,
+    );
+    const before = await everythingIn(url);
+
+    const failure = await failureOfMigrating(url);
+
+    expect(failure.code).toBeGreaterThan(0);
+    expect(failure.stdout + failure.stderr).toContain('no_owners');
+    const columns = (await columnsOf(url, ['public'])).get('public.case');
+    expect(columns).not.toContain('settledAmount');
+    expect(columns).not.toContain('ownerId');
+    expect(await everythingIn(url)).toEqual(before);
+
+    await rowsOf(url, 'DROP TRIGGER refuse_owners ON "case"');
+    const { stdout, stderr } = await runScript(url, 'db:migrate');
+    expect(stdout + stderr).toContain('Applied 2 migration(s)');
+    await expectNewColumns(url);
+    await expectCreatorsToOwn(url, 24);
   });
 });
 

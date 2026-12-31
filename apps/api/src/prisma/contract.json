@@ -80,6 +80,10 @@
               {
                 "name": "CANCELLED",
                 "value": "CANCELLED"
+              },
+              {
+                "name": "HANDED_OVER",
+                "value": "HANDED_OVER"
               }
             ]
           },
@@ -237,6 +241,13 @@
                   "kind": "scalar"
                 }
               },
+              "ownerId": {
+                "nullable": false,
+                "type": {
+                  "codecId": "pg/text@1",
+                  "kind": "scalar"
+                }
+              },
               "requestId": {
                 "nullable": false,
                 "type": {
@@ -360,6 +371,22 @@
                   "namespace": "public"
                 }
               },
+              "owner": {
+                "cardinality": "N:1",
+                "nullable": false,
+                "on": {
+                  "localFields": [
+                    "ownerId"
+                  ],
+                  "targetFields": [
+                    "id"
+                  ]
+                },
+                "to": {
+                  "model": "User",
+                  "namespace": "public"
+                }
+              },
               "team": {
                 "cardinality": "N:1",
                 "nullable": false,
@@ -408,6 +435,9 @@
                 },
                 "id": {
                   "column": "id"
+                },
+                "ownerId": {
+                  "column": "ownerId"
                 },
                 "requestId": {
                   "column": "requestId"
@@ -483,6 +513,13 @@
                   "kind": "scalar"
                 }
               },
+              "toId": {
+                "nullable": true,
+                "type": {
+                  "codecId": "pg/text@1",
+                  "kind": "scalar"
+                }
+              },
               "type": {
                 "nullable": false,
                 "type": {
@@ -529,6 +566,22 @@
                   "model": "Case",
                   "namespace": "public"
                 }
+              },
+              "to": {
+                "cardinality": "N:1",
+                "nullable": true,
+                "on": {
+                  "localFields": [
+                    "toId"
+                  ],
+                  "targetFields": [
+                    "id"
+                  ]
+                },
+                "to": {
+                  "model": "User",
+                  "namespace": "public"
+                }
               }
             },
             "storage": {
@@ -550,6 +603,9 @@
                 },
                 "seq": {
                   "column": "seq"
+                },
+                "toId": {
+                  "column": "toId"
                 },
                 "type": {
                   "column": "type"
@@ -1051,7 +1107,7 @@
               }
             },
             "relations": {
-              "cases": {
+              "created": {
                 "cardinality": "1:N",
                 "on": {
                   "localFields": [
@@ -1074,6 +1130,36 @@
                   ],
                   "targetFields": [
                     "byId"
+                  ]
+                },
+                "to": {
+                  "model": "CaseEvent",
+                  "namespace": "public"
+                }
+              },
+              "owned": {
+                "cardinality": "1:N",
+                "on": {
+                  "localFields": [
+                    "id"
+                  ],
+                  "targetFields": [
+                    "ownerId"
+                  ]
+                },
+                "to": {
+                  "model": "Case",
+                  "namespace": "public"
+                }
+              },
+              "received": {
+                "cardinality": "1:N",
+                "on": {
+                  "localFields": [
+                    "id"
+                  ],
+                  "targetFields": [
+                    "toId"
                   ]
                 },
                 "to": {
@@ -1247,6 +1333,11 @@
                   "dataType": "pg/text",
                   "nullable": false
                 },
+                "ownerId": {
+                  "codecId": "pg/text@1",
+                  "dataType": "pg/text",
+                  "nullable": false
+                },
                 "requestId": {
                   "codecId": "pg/uuid@1",
                   "dataType": "pg/uuid",
@@ -1319,6 +1410,25 @@
                   }
                 },
                 {
+                  "index": {
+                    "name": "case_ownerId_idx_e2d0c1ef"
+                  },
+                  "source": {
+                    "columns": [
+                      "ownerId"
+                    ],
+                    "namespaceId": "public",
+                    "tableName": "case"
+                  },
+                  "target": {
+                    "columns": [
+                      "id"
+                    ],
+                    "namespaceId": "public",
+                    "tableName": "user"
+                  }
+                },
+                {
                   "source": {
                     "columns": [
                       "createdById"
@@ -1388,6 +1498,14 @@
                 },
                 {
                   "columns": [
+                    "ownerId"
+                  ],
+                  "name": "case_ownerId_idx_e2d0c1ef",
+                  "prefix": "case_ownerId_idx",
+                  "unique": false
+                },
+                {
+                  "columns": [
                     "teamId",
                     "createdAt",
                     "seq"
@@ -1424,8 +1542,13 @@
                   "prefix": "case_event_amount_of_settlement"
                 },
                 {
-                  "expression": "\"type\" IN ('CREATED', 'APPROVED', 'REJECTED', 'SETTLED', 'CANCELLED')",
-                  "name": "case_event_type_check_03d0dc8d",
+                  "expression": "(type = 'HANDED_OVER') = (\"toId\" IS NOT NULL)",
+                  "name": "case_event_receiver_of_handover_8b23c933",
+                  "prefix": "case_event_receiver_of_handover"
+                },
+                {
+                  "expression": "\"type\" IN ('CREATED', 'APPROVED', 'REJECTED', 'SETTLED', 'CANCELLED', 'HANDED_OVER')",
+                  "name": "case_event_type_check_bb30b674",
                   "prefix": "case_event_type_check"
                 }
               ],
@@ -1470,6 +1593,11 @@
                     "kind": "function"
                   },
                   "nullable": false
+                },
+                "toId": {
+                  "codecId": "pg/text@1",
+                  "dataType": "pg/text",
+                  "nullable": true
                 },
                 "type": {
                   "codecId": "pg/text@1",
@@ -1517,6 +1645,22 @@
                     ],
                     "namespaceId": "public",
                     "tableName": "case"
+                  }
+                },
+                {
+                  "source": {
+                    "columns": [
+                      "toId"
+                    ],
+                    "namespaceId": "public",
+                    "tableName": "case_event"
+                  },
+                  "target": {
+                    "columns": [
+                      "id"
+                    ],
+                    "namespaceId": "public",
+                    "tableName": "user"
                   }
                 }
               ],
@@ -1951,7 +2095,8 @@
                 "APPROVED",
                 "REJECTED",
                 "SETTLED",
-                "CANCELLED"
+                "CANCELLED",
+                "HANDED_OVER"
               ]
             },
             "CaseStatus": {
@@ -1986,7 +2131,7 @@
         "kind": "postgres-schema"
       }
     },
-    "storageHash": "02b63bbe0398000f68b514c61941d65e3eff398f3e9c7dedbc4710407f22cdfd"
+    "storageHash": "b90a542b3947dc3d5962991871c4964d82abfb0aecd6c9414ec80573eceb8761"
   },
   "requiredCapabilities": [
     "conn.interactiveTransactions",
