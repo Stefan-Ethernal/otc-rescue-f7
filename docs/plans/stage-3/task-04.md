@@ -56,8 +56,8 @@ words, so they now say who counts. `ANSWERS.md` answers all three reports.
   - Nora: nothing is broken, and we did not raise the limit: it is Tidewater's. Her count is right for her team, but Tidewater counts both
     teams together, and she cannot see the other team's cases. What she can do now for the client: try a smaller amount; wait until an open case at
     Tidewater is settled, cancelled or rejected, and then try again; or, if the client can take
-    another currency, ask again in it: Tidewater counts each currency by itself, and for pounds there is no other desk in the present list. The message now says that both teams count. We do not know the state of her
-    installation at that moment, so the answer says "most likely" where it explains the sum.
+    another currency, ask again in it: Tidewater counts each currency by itself, and for pounds there is no other desk in the present list. The message now says that both teams count. The answer states the
+    rule only and guesses nothing about the other team (corrected after the reviews; see the deviations).
 
 - [ ] **Step 6: Commit**, then the UX review of the refusal on the new request, and of the answers as their writers read them, through `core:pr`.
 
