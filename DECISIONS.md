@@ -357,7 +357,7 @@ settled cases, and none for rejected and cancelled ones; the page of the case sh
 - **Turned down:** naming the approvers who are left everywhere, now that `GET /api/team` would allow it, or a message to them. The
   first would load the team on every page, for a sentence that already says what to do. The second
   needs a way to send messages that this application does not have.
-- **What stays open:** in a team with two approvers, a case above 1,500,000.00 that one of them owns or has owned waits until a third
+- **What stays open:** in a team with two approvers, a case above 1,500,000.00 that one of them owns or has owned, or a smaller one that both have owned, waits until a third
   one joins or somebody ends it. Nothing points this team out.
 
 ## D31: The header line says what separates the values of a file
@@ -472,7 +472,7 @@ loses nothing new, and the dialog says that instead. A handover to oneself is ca
 of it. No message is sent, and the page says whom to tell: the new owner, and the former one if somebody else gave the case away.
 
 The top of the page names the owner to everybody. While the case is open, it also says who handed it over last and when, with the note. An approved
-case says that the owner looks after it and that the team agrees who makes the trade, and the dialog that everybody may still settle it. The
+case says that the owner looks after it and that the team agrees who makes the trade, and the dialog that every trader and approver of the team can still settle it. The
 headline names an owner who took the case over as somebody who does not decide: only an approver can do that, so it is known
 there.
 

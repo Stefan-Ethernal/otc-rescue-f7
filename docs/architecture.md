@@ -110,13 +110,15 @@ All places:
   `apps/web/src/pages/cases/case-filters.tsx` and `apps/web/src/pages/new-request/same-trades.tsx`
 - Proof: `scripts/contract-check.ts`, `spec/` and `docs/acceptance.md`
 
-A new type of event touches fewer places. The compiler finds the records of words and dots in `case-history.tsx`, but not these:
+A new type of event touches fewer places. Begin with `CaseEventType` in `packages/contract/index.d.ts`: the compiler
+then finds the records of words and dots in `case-history.tsx`, but not these:
 
 - `CaseEventType` and the check constraints of `case_event` in `contract.prisma`: an amount belongs to `SETTLED` only, a receiver
   to `HANDED_OVER` only
 - the query for the events in `apps/api/src/cases/case-list.service.ts`: it reads only the types that the list needs
 - the list of types in `shapes.ts`: the page cannot read a case with an unknown one
-- `scripts/contract-check.ts`, which keeps a list of its own, and `spec/api.md`
+- `EVENT_OF` in `apps/api/src/cases/case-actions.service.ts`, if an action writes it
+- `scripts/contract-check.ts`, which keeps a list of its own, `spec/api.md` and `docs/acceptance.md`
 
 ## What proves it
 
