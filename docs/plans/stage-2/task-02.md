@@ -61,34 +61,34 @@ says how many approvals it needs and who gave them. The specification and its ch
 
 ## Steps
 
-- [ ] **Step 1: Write the failing tests** of the table. The races use `meet` and `holdCase` of `case-races.e2e-spec.ts` with
+- [x] **Step 1: Write the failing tests** of the table. The races use `meet` and `holdCase` of `case-races.e2e-spec.ts` with
   expectations of their own (`expectOneWinner` stays as strict as it is); the third
   approver is Niels, whose `role` the test sets to `APPROVER` in the database, because only people of the seed can sign in there. The two rules get unit tests in `apps/api/src/domain`, `waitsFor` and
   `approvalsMissing` in `case-progress.test.ts`: the creator, a trader, an administrator, someone who has approved, and an old
   `APPROVED` case with one of two approvals, for which nothing is missing.
 
-- [ ] **Step 2: Run them and see them fail.** `pnpm test:api test/case-actions.e2e-spec.ts test/case-races.e2e-spec.ts
+- [x] **Step 2: Run them and see them fail.** `pnpm test:api test/case-actions.e2e-spec.ts test/case-races.e2e-spec.ts
   test/case-list.e2e-spec.ts test/case-creation.e2e-spec.ts test/migration.e2e-spec.ts` and `pnpm check:fast`. Expected: the new
   tests fail, except the guard, and the existing ones that compare a whole case and now expect the two fields (the PR names them).
 
-- [ ] **Step 3: Implement the rule.** The number of approvals comes from the amount alone (D22). Under the lock of the case an approval
+- [x] **Step 3: Implement the rule.** The number of approvals comes from the amount alone (D22). Under the lock of the case an approval
   is refused in this order: `OWN_CASE`, events that the sender has not seen (as today), a state other than `PENDING`,
   `ALREADY_APPROVED`, then consent and desk. The status changes
   with the last approval that is needed. The check for events that the sender has not seen stays for every action, but an approval
   passes it when all missed events are approvals and the case is still `PENDING` (D23). A person's own missed approval is
   `ALREADY_APPROVED` while the case is still `PENDING`, else `INVALID_STATE`; `DECISIONS.md` says D23 with this limit. The message tells an approver that the approval of another person is what is missing.
 
-- [ ] **Step 4: Give every case the two fields.** Single case, creation, repeated request, every action and the list. They are derived
+- [x] **Step 4: Give every case the two fields.** Single case, creation, repeated request, every action and the list. They are derived
   from the events. The list reads the events of the rows of its page only, in the same snapshot.
   The export has no column for them: its lines are built without the approvals and read no more than today.
   Command: as Step 2. Expected: all pass.
 
-- [ ] **Step 5: Keep the page true** until task 05: `allowedActions` offers "Approve" only where `waitsFor` is true, and "Reject" as before, `whyNot` says why (S22); two
+- [x] **Step 5: Keep the page true** until task 05: `allowedActions` offers "Approve" only where `waitsFor` is true, and "Reject" as before, `whyNot` says why (S22); two
   approvals in the history have keys of their own. Only what Touches names: the words of the dialog and the news come with task 05, the numbers
   that say what waits with task 04.
   Command: `pnpm check:fast`. Expected: green, with a test for each.
 
-- [ ] **Step 6: Bring the specification up to date.** `spec/product.md`, "The life of a case": the three steps of the amount, two
+- [x] **Step 6: Bring the specification up to date.** `spec/product.md`, "The life of a case": the three steps of the amount, two
   different approvers who did not create the case, `PENDING` after the first, both checked, one rejection is enough, waiting for enough
   approvers, older cases; the sentence on two people at the same moment gets its exception. `spec/api.md`: the code, the two fields in the example and the
   comments of the shape. `docs/acceptance.md`: a row for each changed sentence; no row keeps quoting old text, and
@@ -97,10 +97,10 @@ says how many approvals it needs and who gave them. The specification and its ch
   route `approve` for two approvals (status and last event differ after the first one; Noah signs in before his address is locked). Its knowledge comes from `spec/`, not from the project's types.
   Command: `pnpm check:acceptance && pnpm check:contract`. Expected: `contract: ok`, with `code   409 ALREADY_APPROVED`.
 
-- [ ] **Step 7: Measure the list.** Fill a scratch database with 20,000 cases by SQL, time `GET /api/cases?pageSize=100` and the export on `main` and
+- [x] **Step 7: Measure the list.** Fill a scratch database with 20,000 cases by SQL, time `GET /api/cases?pageSize=100` and the export on `main` and
   on the branch, three runs each, and read the plan of the slowest query (`sql:query-review`). Expected: S14.
 
-- [ ] **Step 8: Write D22 to D24 and commit.**
+- [x] **Step 8: Write D22 to D24 and commit.**
 
   ```bash
   git add apps packages e2e spec docs scripts DECISIONS.md CLAUDE.md
