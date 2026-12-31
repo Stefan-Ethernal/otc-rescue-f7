@@ -42,7 +42,7 @@ entered; on a database that is up to date it changes nothing.
    so keep it outside this directory, readable by you alone:
 
    ```bash
-   (umask 077 && pg_dump --format=custom --file="$HOME/otc_rescue.dump" "$DATABASE_URL")
+   (umask 077 && pg_dump --format=custom --file="$HOME/otc_rescue-$(date +%F-%H%M).dump" "$DATABASE_URL")
    ```
 
    While it runs, other users of the same computer can see the address of the database with its password. Where that
@@ -72,7 +72,7 @@ in it. Stop the server first.
 ```bash
 psql "$DATABASE_URL" --command='CREATE DATABASE otc_rescue_restored'
 # Now set DATABASE_URL to the address of otc_rescue_restored.
-pg_restore --exit-on-error --single-transaction --no-owner --dbname="$DATABASE_URL" "$HOME/otc_rescue.dump"
+pg_restore --exit-on-error --single-transaction --no-owner --dbname="$DATABASE_URL" "$HOME/otc_rescue-<date>.dump"
 ```
 
 Then start the old version of this repository on that database, with `pnpm install` and `pnpm start`.
