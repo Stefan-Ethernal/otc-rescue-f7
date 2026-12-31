@@ -2,6 +2,7 @@ import type { Page } from '@playwright/test';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { expectAccessible } from '../support/accessibility.js';
 import { expect, test } from '../support/app.js';
 
 const HEADER = 'id,name,jurisdiction,consentExpiresOn,teamId';
@@ -37,6 +38,77 @@ test('a file is imported', async ({ page }) => {
   await main(page).getByRole('link', { name: 'See the clients' }).click();
   await expect(page.getByRole('row', { name: /Marlow, Reed & Söhne/ })).toContainText('North');
   await expect(page.getByRole('row', { name: /Foxglove/ })).toContainText('30 Jun 2029');
+});
+
+test('a file from another spreadsheet is imported', async ({ page }) => {
+  let sent = 0;
+  page.on('request', (request) => {
+    if (request.url().endsWith('/api/clients/import')) sent += 1;
+  });
+  await field(page).setInputFiles({
+    name: 'zurich.csv',
+    mimeType: 'text/csv',
+    buffer: Buffer.from(
+      'id;name;jurisdiction;consentExpiresOn;teamId\r\n' +
+        'client-41;"Zürich Partner; Söhne AG";CH;2028-12-31;team-south\r\n',
+    ),
+  });
+  await importButton(page).click();
+  const added = page.getByRole('dialog').getByRole('listitem');
+  await expect(added).toContainText('Zürich Partner; Söhne AG (client-41)');
+  await expect(added).toContainText('South');
+  await expect(added).toContainText('31 Dec 2028');
+  expect(sent).toBe(0);
+
+  await confirmButton(page).click();
+  await expect(main(page)).toContainText('1 new client was added.');
+  await main(page).getByRole('link', { name: 'See the clients' }).click();
+  const row = page.getByRole('row', { name: /Zürich Partner; Söhne AG/ });
+  await expect(row).toContainText('South');
+  await expect(row).toContainText('31 Dec 2028');
+});
+
+test('a file with unreadable letters is stopped before it is sent', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  let sent = 0;
+  page.on('request', (request) => {
+    if (request.url().endsWith('/api/clients/import')) sent += 1;
+  });
+  await field(page).setInputFiles({
+    name: 'zurich.csv',
+    mimeType: 'text/csv',
+    buffer: Buffer.from(`${HEADER}\nclient-41,Zürich Partner,CH,2028-12-31,team-south\n`, 'latin1'),
+  });
+  await importButton(page).click();
+  const refusal = main(page).getByRole('alert');
+  await expect(refusal).toBeFocused();
+  await expect(refusal).toContainText('Nothing was imported');
+  await expect(refusal).toContainText('CSV UTF-8');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expectAccessible(page, 'Unreadable letters at 390 px');
+  expect(sent).toBe(0);
+});
+
+test('a wrong header is explained on a narrow screen', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await field(page).setInputFiles({
+    name: 'tabs.csv',
+    mimeType: 'text/csv',
+    buffer: Buffer.from(HEADER.replaceAll(',', '\t')),
+  });
+  await importButton(page).click();
+  const message = page.getByRole('row', { name: /^1/ }).getByRole('cell');
+  await expect(message).toContainText(HEADER);
+  await expect(message).toContainText('semicolons');
+  await expect(message).toContainText('separated by tabs');
+  await expectAccessible(page, 'A wrong header at 390 px');
+  // Text that is cut off, or pushed out of a part that hides it, does not make the page scroll.
+  const right = await message.evaluate((cell) => {
+    const text = document.createRange();
+    text.selectNodeContents(cell);
+    return Math.max(...Array.from(text.getClientRects(), (box) => box.right));
+  });
+  expect(right).toBeLessThanOrEqual(390);
 });
 
 test('every wrong line is shown', async ({ page }) => {
@@ -137,6 +209,10 @@ test('an import is previewed and confirmed', async ({ page }) => {
   await expect(dialog).toContainText('Foxglove Industries (client-06)');
   await expect(dialog).toContainText('→ 30 Jun 2029');
   await expect(dialog).toContainText('An added client cannot be deleted');
+  await expect(dialog).toContainText('at once, for both teams');
+  await expect(
+    dialog.getByRole('link', { name: 'Save the current clients as a file' }),
+  ).toBeVisible();
   expect(await hasFocusInside()).toBe(true);
   await page.keyboard.press('Escape');
   await expect(dialog).toBeHidden();

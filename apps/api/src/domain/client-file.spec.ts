@@ -1,8 +1,11 @@
 import type { ImportLineError } from '@otc/contract';
+import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { type ClientFile, type KnownIds, readClientFile } from './client-file.js';
 
 const HEADER = 'id,name,jurisdiction,consentExpiresOn,teamId';
+const SEMICOLON_HEADER = 'id;name;jurisdiction;consentExpiresOn;teamId';
+const SEPARATORS = [',', ';'] as const;
 const known: KnownIds = {
   teamIds: new Set(['team-north', 'team-south']),
   teamOfClient: new Map([['client-01', 'team-north']]),
@@ -12,6 +15,22 @@ const read = (text: string) => readClientFile(Buffer.from(text), known);
 const errorsOf = (file: ClientFile): readonly ImportLineError[] => (file.ok ? [] : file.errors);
 const linesOf = (file: ClientFile) => errorsOf(file).map((error) => error.line);
 const right = (id: string) => `${id},Alder Quay Group,DE,2028-12-31,team-north`;
+const withSemicolons = (line: string) => line.replaceAll(',', ';');
+const namesOf = (file: ClientFile) => (file.ok ? file.clients.map(({ name }) => name) : file);
+
+/** Writes a file as a spreadsheet does, with quotes only where they are needed. */
+const written = (rows: readonly (readonly string[])[], separator: string) =>
+  rows
+    .map((row) =>
+      row
+        .map((value) =>
+          value.includes(separator) || value.includes('"')
+            ? `"${value.replaceAll('"', '""')}"`
+            : value,
+        )
+        .join(separator),
+    )
+    .join('\n');
 
 const containing = (text: string): unknown => expect.stringContaining(text);
 const matching = (pattern: RegExp): unknown => expect.stringMatching(pattern);
@@ -198,17 +217,236 @@ describe('readClientFile', () => {
     ['an empty file', ''],
     ['only blank lines', '\r\n\r\n'],
     ['another order', `name,id,jurisdiction,consentExpiresOn,teamId\n${right('a')}`],
-    ['semicolons', `${HEADER.replaceAll(',', ';')}\na;Alder;de`],
+    ['tabs', `${HEADER.replaceAll(',', '\t')}\n${right('a').replaceAll(',', '\t')}`],
+    [
+      'commas and semicolons mixed',
+      `id;name,jurisdiction;consentExpiresOn;teamId\n${withSemicolons(right('a'))}`,
+    ],
+    [
+      'another order, with semicolons',
+      `name;id;jurisdiction;consentExpiresOn;teamId\n${withSemicolons(right('a'))}`,
+    ],
     ['no header', right('a')],
     ['a broken quote', `"${HEADER}\n${right('a')}`],
   ])('the header is checked first: %s', (_case, text) => {
     expect(errorsOf(read(text))).toEqual([{ line: 1, message: containing(HEADER) }]);
+    expect(errorsOf(read(text))[0]!.message).toMatch(/commas .*semicolons/);
+  });
+
+  it.each([
+    ['tabs', HEADER.replaceAll(',', '\t'), /^the values are separated by tabs: use /],
+    ['quoted names and tabs', `"${HEADER.replaceAll(',', '"\t"')}"`, /separated by tabs/],
+    [
+      'both characters',
+      'id;name,jurisdiction;consentExpiresOn;teamId',
+      /both commas and semicolons/,
+    ],
+    ['a wrong name', HEADER.replace('name', 'nome'), /^column 2 has to be name, but is "nome": /],
+    [
+      'a wrong name, with semicolons',
+      SEMICOLON_HEADER.replace('teamId', 'team'),
+      /^column 5 has to be teamId, but is "team": /,
+    ],
+    [
+      'a wrong name, with tabs',
+      'id\tnome\tjurisdiction',
+      /^column 2 has to be name, but is "nome": /,
+    ],
+    ['an empty name', HEADER.replace('name', ''), /^column 2 has to be name, but is empty: /],
+    [
+      'a missing name',
+      HEADER.replace(',teamId', ''),
+      /^column 5 has to be teamId, but is missing: /,
+    ],
+    ['a name too many', `${HEADER},notes`, /^column 6 is "notes", but there have to be only 5: /],
+    ['an empty column too many', `${HEADER},`, /^column 6 is empty, but there have to be only 5: /],
+    [
+      'a hostile name',
+      `id,${'n\u0007'.repeat(500)}`,
+      /^column 2 has to be name, but is "(n ){20}…": /,
+    ],
+    ['a stray line break', `${HEADER}\r`, /^column 5 has to be teamId, but is "teamId ": /],
+    [
+      'a line end written twice',
+      `\r\r\n${HEADER}`,
+      /^a stray line break stands before the names: /,
+    ],
+    ['a broken quote', `"${HEADER}`, /^a quote \("\) is opened and never closed: /],
+    ['no text', '\r\n', /^the file is empty: /],
+  ])('a wrong header says what was found: %s', (_case, header, found) => {
+    const text = header.trim() === '' ? header : `${header}\r\n${right('a')}`;
+    const errors = errorsOf(read(text));
+    expect(errors).toEqual([{ line: 1, message: matching(found) }]);
+    expect(errors[0]!.message).toContain(HEADER);
+    expect(errors[0]!.message).toMatch(/commas .*semicolons/);
+    expect(errors[0]!.message).not.toContain('; ');
+  });
+
+  it.each([
+    ['comma', 'commas', ','],
+    ['semicolon', 'semicolons', ';'],
+  ])('a name with a bare %s is reported with the way to write it', (one, many, separator) => {
+    const lines = [HEADER, 'a,Finch,Bramble,DE,2028-12-31,team-north', 'b,Alder,DE'];
+    const file = read(lines.join('\n').replaceAll(',', separator));
+    const reason = (count: number) =>
+      `the line has ${count} values instead of 5, separated by ${many} as in the first line`;
+    expect(errorsOf(file)).toEqual([
+      {
+        line: 2,
+        message: `${reason(6)}, and a name that contains a ${one} has to stand in quotes`,
+      },
+      { line: 3, message: reason(3) },
+    ]);
   });
 
   it('the header is checked first: quoted, or alone', () => {
     const quoted = [HEADER, right('a')].map((line) => `"${line.replaceAll(',', '","')}"`);
     expect(read(quoted.join('\n'))).toMatchObject({ ok: true, clients: [{ id: 'a' }] });
     expect(read(HEADER)).toEqual({ ok: true, clients: [] });
+  });
+
+  it('the header decides what separates the values', () => {
+    const rest = 'DE,2028-12-31,team-north';
+    expect(
+      namesOf(read(`${HEADER}\na,Partner; Söhne,${rest}\nb,"Partner; Söhne",${rest}`)),
+    ).toEqual(['Partner; Söhne', 'Partner; Söhne']);
+
+    const other = withSemicolons(rest);
+    expect(
+      namesOf(read(`${SEMICOLON_HEADER}\na;Partner, Söhne;${other}\nb;"Partner; Söhne";${other}`)),
+    ).toEqual(['Partner, Söhne', 'Partner; Söhne']);
+  });
+
+  it('every wrong line of a file with semicolons is reported', () => {
+    const file = read(
+      [
+        SEMICOLON_HEADER,
+        'a;Alder;de',
+        'b;"Finch; Bramble";DE;2028-12-31;team-north',
+        'c;Alder;DE;31.12.2028;team-north',
+        'b;Alder;DE;2028-12-31;team-north',
+        'd;Alder;DE;2028-12-31;team-west',
+        'e;"Alder;DE;2028-12-31;team-north',
+        'f;Alder;de;2028-12-31;team-north',
+        'g;Quay";DE;2028-12-31;team-north',
+        withSemicolons(right('h')),
+      ].join('\n'),
+    );
+    expect(errorsOf(file)).toEqual([
+      { line: 2, message: containing('3 values instead of 5') },
+      { line: 4, message: containing('consentExpiresOn "31.12.2028" is not a date') },
+      { line: 5, message: containing('id "b" is already on line 3') },
+      { line: 6, message: containing('teamId "team-west"') },
+      { line: 7, message: containing('never closed') },
+      { line: 8, message: containing('jurisdiction "de"') },
+      { line: 9, message: containing('quote') },
+    ]);
+  });
+
+  it.each([
+    [
+      'commas',
+      HEADER,
+      withSemicolons,
+      'client-41;"Zürich Partner; Söhne AG";CH;2028-12-31;team-south',
+    ],
+    [
+      'semicolons',
+      SEMICOLON_HEADER,
+      (line: string) => line.replaceAll(';', ','),
+      'a,"Partner, Söhne",DE,2028-12-31,team-south',
+    ],
+  ])('a line that uses the other character is reported: %s', (separator, header, swap, quoted) => {
+    const own = header === HEADER ? right : (id: string) => withSemicolons(right(id));
+    const other = header === HEADER ? 'semicolons' : 'commas';
+    const file = read([header, swap(own('a')), own('b'), swap(own('c'))].join('\n'));
+    expect(linesOf(file)).toEqual([2, 4]);
+    for (const { message } of errorsOf(file)) {
+      expect(message).toContain('1 value instead of 5');
+      expect(message).toContain(separator);
+      expect(message).toContain(`this line uses ${other}, but the first line uses ${separator}`);
+      expect(message).not.toContain('; ');
+    }
+
+    const allQuoted = `"${swap(own('d')).replaceAll(/[,;]/g, (character) => `"${character}"`)}"`;
+    const withQuotes = read([header, quoted, own('b'), allQuoted, `${quoted}"`].join('\n'));
+    expect(errorsOf(withQuotes)).toEqual([
+      ...[2, 4].map((line) => ({
+        line,
+        message: `this line uses ${other}, but the first line uses ${separator}`,
+      })),
+      // Wrong with either character, so the quote is the mistake
+      { line: 5, message: containing('quote (")') },
+    ]);
+  });
+
+  it('a file as a spreadsheet writes it, with semicolons', () => {
+    const clients = Array.from(
+      { length: 400 },
+      (_, index) => `c-${index};"Zürich ""Partner""; Söhne, AG";CH;2028-12-31;team-south`,
+    );
+    const header = `\uFEFF"${SEMICOLON_HEADER.replaceAll(';', '";"')}"`;
+    const file = read([header, '', ...clients, '', ''].join('\r\n'));
+    expect(file.ok && file.clients).toHaveLength(400);
+    expect(file.ok && file.clients[399]).toEqual({
+      id: 'c-399',
+      name: 'Zürich "Partner"; Söhne, AG',
+      jurisdiction: 'CH',
+      consentExpiresOn: '2028-12-31',
+      teamId: 'team-south',
+    });
+  });
+
+  it('text that is not UTF-8 is refused', () => {
+    const lines = [
+      SEMICOLON_HEADER,
+      'a;Zürich Partner;CH;2028-12-31;team-south',
+      'b;Alder;DE;2028-12-31;team-north',
+      'c;Söhne;CH;2028-12-31;team-south',
+    ];
+    const file = readClientFile(Buffer.from(lines.join('\r\n'), 'latin1'), known);
+    expect(errorsOf(file)).toEqual([
+      { line: 2, message: matching(/^name .* has unreadable characters, save the file as UTF-8$/) },
+      { line: 4, message: matching(/^name .* has unreadable characters, save the file as UTF-8$/) },
+    ]);
+  });
+
+  it.each(
+    SEPARATORS.flatMap((separator) => ['\n', '\r\n'].map((lineEnd) => ({ separator, lineEnd }))),
+  )('blank lines above the header are skipped: $separator $lineEnd', ({ separator, lineEnd }) => {
+    const lines = ['', '', HEADER, right('a'), 'b,Alder,de,2028-12-31,team-north'].map((line) =>
+      line.replaceAll(',', separator),
+    );
+    expect(read(lines.slice(0, 4).join(lineEnd))).toMatchObject({
+      ok: true,
+      clients: [{ id: 'a' }],
+    });
+    expect(errorsOf(read(lines.join(lineEnd)))).toEqual([
+      { line: 5, message: containing('jurisdiction "de"') },
+    ]);
+  });
+
+  it('what is written is read', async () => {
+    const inside = fc.string({
+      unit: fc.constantFrom('a', ' ', ',', ';', '"', "'", '=', 'é', '😀'),
+    });
+    const names = fc.array(
+      inside.map((text) => `x${text}x`),
+      { maxLength: 8 },
+    );
+    await fc.assert(
+      fc.property(names, fc.constantFrom(...SEPARATORS), (all, separator) => {
+        const clients = all.map((name, index) => ({
+          id: `c${separator}${index}`,
+          name,
+          jurisdiction: 'DE',
+          consentExpiresOn: '2028-12-31',
+          teamId: 'team-north',
+        }));
+        const rows = [HEADER.split(','), ...clients.map((client) => Object.values(client))];
+        expect(read(written(rows, separator))).toEqual({ ok: true, clients });
+      }),
+    );
   });
 
   it('the limits of a client line are included', () => {

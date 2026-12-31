@@ -1,6 +1,6 @@
 import type { ImportLineError } from '@otc/contract';
 import { DateTime } from 'luxon';
-import { type CsvRecord, parseCsv } from './csv.js';
+import { type CsvRecord, parseCsv, type Separator } from './csv.js';
 
 /** What the database knows before the import. */
 export interface KnownIds {
@@ -22,6 +22,8 @@ export type ClientFile =
 
 const COLUMNS = ['id', 'name', 'jurisdiction', 'consentExpiresOn', 'teamId'] as const;
 const HEADER = COLUMNS.join(',');
+const SEPARATORS = [',', ';'] as const;
+const SEPARATOR_WORDS = { ',': 'comma', ';': 'semicolon' } as const;
 const MAX_CLIENTS = 1_000;
 const MAX_ID_LENGTH = 100;
 const MAX_NAME_LENGTH = 200;
@@ -31,18 +33,19 @@ const MAX_SHOWN_LENGTH = 40;
 export function readClientFile(bytes: Uint8Array, known: KnownIds): ClientFile {
   // The decoder removes a byte order mark and puts U+FFFD where the bytes are not UTF-8
   const text = new TextDecoder().decode(bytes);
-  const [header, ...records] = parseCsv(text);
-  if (!isHeader(header)) {
-    const message = `the first line has to be ${HEADER}, separated by commas`;
-    return { ok: false, errors: [{ line: 1, message }] };
+  const separator = separatorOf(text);
+  const [header, ...records] = separator ? parseCsv(text, separator) : [];
+  if (!separator || !isHeader(header)) {
+    return { ok: false, errors: [{ line: 1, message: headerMistake(text) }] };
   }
 
   const clients: ClientLine[] = [];
   const errors: ImportLineError[] = [];
   const lineOfId = new Map<string, number>();
-  const candidates = splitAtUnclosedQuotes(records.slice(0, MAX_CLIENTS), text);
+  const lines = text.split(/\r?\n/);
+  const candidates = splitAtUnclosedQuotes(records.slice(0, MAX_CLIENTS), lines, separator);
   for (const record of candidates.slice(0, MAX_CLIENTS)) {
-    const { client, reasons } = readClient(record);
+    const { client, reasons } = readClient(record, lines[record.line - 1] ?? '', separator);
     if (client) {
       reasons.push(...conflictsOf(client, known, lineOfId));
       if (!lineOfId.has(client.id)) lineOfId.set(client.id, record.line);
@@ -57,25 +60,83 @@ export function readClientFile(bytes: Uint8Array, known: KnownIds): ClientFile {
   return errors.length > 0 ? { ok: false, errors } : { ok: true, clients };
 }
 
+/** The header line decides for the whole file (decision D31). */
+function separatorOf(text: string): Separator | undefined {
+  const [firstLine = ''] = /[^\r\n]+/.exec(text) ?? [];
+  return SEPARATORS.find((separator) => isHeader(parseCsv(firstLine, separator)[0]));
+}
+
 function isHeader(record: CsvRecord | undefined): boolean {
-  if (!record || 'error' in record) return false;
+  return record !== undefined && 'fields' in record && hasTheNames(record.fields);
+}
+
+function hasTheNames(fields: readonly string[]): boolean {
   return (
-    record.fields.length === COLUMNS.length &&
-    COLUMNS.every((column, index) => record.fields[index] === column)
+    fields.length === COLUMNS.length && COLUMNS.every((column, index) => fields[index] === column)
   );
+}
+
+/** What was found instead of the header, and how it has to be. */
+function headerMistake(text: string): string {
+  const [header = ''] = /[^\r\n][^\n]*?(?=\r?\n|$)/.exec(text) ?? [];
+  const advice = `use only commas or only semicolons in the whole file, as in ${HEADER}`;
+  if (SEPARATORS.some((separator) => hasTheNames(splitPlainly(header, separator)))) {
+    // The names are right, but the record before them is a carriage return of its own.
+    return `a stray line break stands before the names: ${advice}`;
+  }
+  const withTabs = splitPlainly(header, /\t/);
+  if (hasTheNames(withTabs)) return `the values are separated by tabs: ${advice}`;
+  if (hasTheNames(splitPlainly(header, /[,;]/))) {
+    return `the first line has both commas and semicolons between the names: ${advice}`;
+  }
+  return `${differenceOf(header, withTabs)}: the first line has to be ${HEADER}, separated only by commas or only by semicolons`;
+}
+
+/** The names of a header with a separator that is not allowed; names need no more than this. */
+function splitPlainly(line: string, separator: RegExp | Separator): string[] {
+  return line.split(separator).map((name) => name.replace(/^"(.*)"$/, '$1'));
+}
+
+/** The first column that is not as it has to be. The header is read with what divides it into the most. */
+function differenceOf(line: string, withTabs: readonly string[]): string {
+  if (line === '') return 'the file is empty';
+
+  const records = SEPARATORS.flatMap((separator) => parseCsv(line, separator).slice(0, 1));
+  const readable = records.flatMap((record) => ('fields' in record ? [record.fields] : []));
+  const broken = records.find((record) => 'error' in record);
+  if (readable.length === 0 && broken) return broken.error;
+
+  const [fields = []] = [...readable, withTabs].toSorted((a, b) => b.length - a.length);
+  const differs = COLUMNS.findIndex((column, index) => fields[index] !== column);
+  const column = COLUMNS[differs];
+  if (column === undefined) {
+    const place = COLUMNS.length + 1;
+    return `column ${place} is ${shownOrEmpty(fields[COLUMNS.length] ?? '')}, but there have to be only ${COLUMNS.length}`;
+  }
+  const found = fields[differs];
+  return `column ${differs + 1} has to be ${column}, but is ${found === undefined ? 'missing' : shownOrEmpty(found)}`;
+}
+
+function shownOrEmpty(value: string): string {
+  return value.trim() === '' ? 'empty' : shown(value);
 }
 
 /**
  * A value of a client has no line breaks. So when a record spans lines and one of the later ones is a
  * whole client line, a quote was not closed on the first, and each line is read on its own.
  */
-function splitAtUnclosedQuotes(records: readonly CsvRecord[], text: string): CsvRecord[] {
-  const lines = text.split(/\r?\n/);
+function splitAtUnclosedQuotes(
+  records: readonly CsvRecord[],
+  lines: readonly string[],
+  separator: Separator,
+): CsvRecord[] {
   return records.flatMap((record) => {
     const start = record.line - 1;
     const [first = [], ...later] = lines
       .slice(start, start + lineCount(record))
-      .map((line, index) => parseCsv(line).map((part) => ({ ...part, line: record.line + index })));
+      .map((line, index) =>
+        parseCsv(line, separator).map((part) => ({ ...part, line: record.line + index })),
+      );
     return later.flat().some(hasAllValues) ? [...first, ...later.flat()] : [record];
   });
 }
@@ -95,8 +156,11 @@ interface ReadClient {
   readonly reasons: string[];
 }
 
-function readClient(record: CsvRecord): ReadClient {
-  if ('error' in record) return { reasons: [record.error] };
+function readClient(record: CsvRecord, line: string, separator: Separator): ReadClient {
+  if ('error' in record) {
+    // A right quote looks misplaced when the line uses the other separator
+    return { reasons: [otherSeparatorMistake(line, separator) ?? record.error] };
+  }
 
   const [id, name, jurisdiction, consentExpiresOn, teamId, ...rest] = record.fields;
   if (
@@ -107,9 +171,7 @@ function readClient(record: CsvRecord): ReadClient {
     teamId === undefined ||
     rest.length > 0
   ) {
-    const count = record.fields.length;
-    const values = count === 1 ? 'value' : 'values';
-    return { reasons: [`the line has ${count} ${values} instead of ${COLUMNS.length}`] };
+    return { reasons: [countMistake(record.fields.length, line, separator)] };
   }
 
   // Trimmed, so that a padded value is still checked for its other mistakes
@@ -125,6 +187,26 @@ function readClient(record: CsvRecord): ReadClient {
     ...formMistakes(column, client[column]),
   ]);
   return { client, reasons };
+}
+
+/** Another number of values than there are columns. */
+function countMistake(count: number, line: string, separator: Separator): string {
+  const values = `${count} ${count === 1 ? 'value' : 'values'} instead of ${COLUMNS.length}`;
+  const other = otherSeparatorMistake(line, separator);
+  if (other) return `${other}, so it has ${values}`;
+
+  const word = SEPARATOR_WORDS[separator];
+  const reason = `the line has ${values}, separated by ${word}s as in the first line`;
+  return count > COLUMNS.length
+    ? `${reason}, and a name that contains a ${word} has to stand in quotes`
+    : reason;
+}
+
+/** Said of a line that is a whole client line with the other separator. */
+function otherSeparatorMistake(line: string, separator: Separator): string | undefined {
+  const other = separator === ',' ? ';' : ',';
+  if (!parseCsv(line, other).some(hasAllValues)) return undefined;
+  return `this line uses ${SEPARATOR_WORDS[other]}s, but the first line uses ${SEPARATOR_WORDS[separator]}s`;
 }
 
 /** Mistakes that a value of any column can have. */

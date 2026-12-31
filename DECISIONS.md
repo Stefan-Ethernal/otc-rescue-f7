@@ -1,8 +1,9 @@
 # Decisions
 
 What `spec/product.md` and `spec/api.md` leave open, and how this project settled it. Each entry has
-the decision, its reason and the option that was turned down. D1 to D30 are about behaviour, T1 to T8
-about technology. "The brief" in D22 to D30 is `docs/brief-2.md`.
+the decision, its reason and the option that was turned down. D1 to D31 are about behaviour, T1 to T8
+about technology. "The brief" in D22 to D30 is `docs/brief-2.md`, from D31 on
+`docs/brief-3.md`.
 
 ## D1: The test clock takes only real moments
 
@@ -114,7 +115,7 @@ A leading byte order mark, CRLF and blank lines are accepted. Each wrong line ha
 reasons joined with `; `; a record that spans several lines counts by its first. These are wrong, all
 of them 422:
 
-- another header, another number of fields, broken quoting, invalid UTF-8
+- another header (D31 says what may separate its names), another number of fields, broken quoting, invalid UTF-8
 - a value that is blank, padded with spaces or holds a control character
 - an id over 100 or a name over 200 characters
 - a jurisdiction that is not two capital letters
@@ -346,6 +347,23 @@ settled cases, and none for rejected and cancelled ones; the page of the case sh
   given, the second needs a way to send messages that this application does not have.
 - **What stays open:** in a team with two approvers, a case above 1,500,000.00 that one of them created waits until a third
   one joins or somebody ends it. Nothing points this team out.
+
+## D31: The header line says what separates the values of a file
+
+The five names of the header are separated by commas or by semicolons, and the whole file then uses that character. The
+other one is an ordinary character in it. A header with both, or with tabs, is wrong, and the message says so; otherwise it
+names the first column that differs. A line with another number of values is reported with the character that counts in this
+file. A line that is right only with the other character is told that it uses that one.
+
+Text that is not UTF-8 stays refused by the API: each such line says so shortly. The page stops a file that it can read and
+that has such text before it is sent, without a preview, and says once for the whole file how to save it. The template and
+the saved clients keep commas.
+
+- **Why:** where the comma is the decimal sign, Excel saves CSV with semicolons, and nobody can repair 400 lines by hand.
+  The names of the header contain neither character, so that line cannot be misread. A preview with broken letters would
+  look as if clients were to be renamed to them.
+- **Turned down:** guessing for each line, where a character inside a name would decide. Guessing another encoding, which would
+  store garbled names without anybody noticing.
 
 ## T1: Prisma 8, although it is new
 

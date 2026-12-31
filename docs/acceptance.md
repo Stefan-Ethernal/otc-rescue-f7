@@ -81,10 +81,12 @@ command does not exist. It does not run the tests: `pnpm check` does, and `pnpm 
 | The list, as it is narrowed at that moment, can be downloaded as a CSV file, all pages of it. | the export has every page of the narrowed list<br>the file has the narrowed list, all pages |
 | The file is opened in a spreadsheet.<br>What people typed is text there, never a formula. | what people typed stays text in a spreadsheet<br>every typed column stays text<br>the file starts with a byte order mark and has the name of the server, with the time |
 | People see at a glance who has approved a case, what is still missing, how much is settled and how much is left. | the list shows approvals and settlements at a glance<br>a large case is approved by two people on the screen<br>a case is settled in parts on the screen |
-| The administrator uploads a CSV file (UTF-8, comma-separated, quoted where needed) with a header line:<br>`id,name,jurisdiction,consentExpiresOn,teamId`. | gives the clients of a right file<br>the header is checked first: %s<br>a file is imported |
+| The administrator uploads a CSV file (UTF-8, quoted where needed) with a header line:<br>`id,name,jurisdiction,consentExpiresOn,teamId`. | gives the clients of a right file<br>the header is checked first: %s<br>a file is imported<br>text that is not UTF-8 is refused<br>text that is not UTF-8 is refused with the way out |
+| The values are separated by commas or, in the whole file, by semicolons, as the header line shows. | the header decides what separates the values<br>a file with semicolons is imported<br>a file from another spreadsheet is imported<br>a line that uses the other character is reported: %s<br>a wrong header says what was found: %s<br>every wrong line of a file with semicolons is reported<br>what is written is read<br>a wrong header is explained on a narrow screen |
 | A known id is updated, an unknown one is added. | an import adds and updates<br>a file is imported |
 | A client cannot change teams. | a client cannot change teams<br>two imports at once cannot move a client |
 | When any line is wrong, nothing at all is imported | one wrong line and nothing is imported<br>every wrong line is reported with its reasons<br>every wrong line is shown |
+| A file that can be divided into clients but has letters that are not UTF-8 is stopped on the page before its lines are checked, with the way to save it. | with the way to save it, and no preview<br>a file with unreadable letters is stopped before it is sent |
 | Files have up to 1,000 clients. | the limits of a file<br>a line after the 1,000th client is not examined further<br>a full file is imported quickly |
 
 ## The API: in general

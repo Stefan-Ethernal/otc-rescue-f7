@@ -62,12 +62,14 @@ export function countOf(count: number, one: string, many: string): string {
 interface PreviewProps {
   file: File;
   changes: Changes;
+  /** The link that saves the clients as they are now. */
+  saveCurrent: ReactNode;
   onCancel: () => void;
   onConfirm: () => void;
 }
 
 /** Shows what the file will do, before it is sent. */
-export function Preview({ file, changes, onCancel, onConfirm }: PreviewProps) {
+export function Preview({ file, changes, saveCurrent, onCancel, onConfirm }: PreviewProps) {
   const { added, changed, unchanged } = changes;
   const willChange = added.length + changed.length > 0;
   return (
@@ -87,6 +89,16 @@ export function Preview({ file, changes, onCancel, onConfirm }: PreviewProps) {
       <p className="wrap-anywhere">
         {`This is what ${quotedName(file)} will do once you confirm it:`}
       </p>
+      {willChange && (
+        <div>
+          <p>
+            The changes apply at once, for both teams.
+            {changed.length > 0 &&
+              ' To go back, import the old values again. Save them before you import:'}
+          </p>
+          {changed.length > 0 && saveCurrent}
+        </div>
+      )}
       {added.length > 0 && (
         <p className="font-medium">
           An added client cannot be deleted. If one of the new clients should be here already, its
