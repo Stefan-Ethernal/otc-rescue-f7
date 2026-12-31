@@ -493,7 +493,7 @@ describe('what was typed is not lost', () => {
       nora,
       caseOf(nora, event('APPROVED', nadia)),
       'Settle',
-      'Settle the case',
+      'Settle the case: 600,000.00 EUR',
       /^Reference/,
       'Enter the reference',
       // A settlement is not offered again before the case has been looked at.
@@ -515,8 +515,7 @@ describe('what was typed is not lost', () => {
       }),
     );
     await userEvent.click(button(name));
-    const send = () =>
-      userEvent.click(inDialog().getByRole('button', { name: new RegExp(`^${submit}`) }));
+    const send = () => userEvent.click(inDialog().getByRole('button', { name: submit }));
     const field = () => inDialog().getByLabelText(label);
     await send();
     expect(field()).toHaveAccessibleDescription(new RegExp(missing));

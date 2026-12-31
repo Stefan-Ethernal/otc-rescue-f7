@@ -333,6 +333,7 @@ test('typed text is only text', async ({ apiAs, page, signIn }) => {
     await openCase(page, created.id);
     await expect(history(page)).toContainText(reason);
     await expectAccessible(page, `A long reason at ${width} px`);
+    await expect(page).toHaveTitle(`${created.id} · OTC Rescue`);
 
     await openCase(page, parts.id);
     await expect(listed).toHaveCount(20);
