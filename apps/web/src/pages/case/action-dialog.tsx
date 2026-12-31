@@ -1,5 +1,5 @@
 import type { Case, IneligibilityReason, User } from '@otc/contract';
-import { type ReactNode, type SubmitEvent, useId, useRef, useState } from 'react';
+import { type ReactNode, type SubmitEvent, useEffect, useId, useRef, useState } from 'react';
 import { ApiFailure, deskReasons, isRefusal } from '../../lib/api';
 import { hundredths, readAmount } from '../../lib/amount';
 import { amountLeft, approvalsMissing } from '../../lib/case-progress';
@@ -71,8 +71,7 @@ function approvalPurpose(c: Case): string {
 
 /** Why an approval counts for the trade, or not yet. */
 function approvalMeaning(c: Case): string {
-  const undo =
-    "You cannot take your approval back. Until something is settled, you or another approver can still cancel the case. The desk and the client's consent are checked once more.";
+  const undo = `You cannot take your approval back. Until something is settled, you, another approver or ${c.createdBy.name}, who created it, can still cancel the case. The desk and the client's consent are checked once more.`;
   if (needsAnother(c)) {
     return `One more approval is needed after yours, by another approver. Until then the trade at ${c.deskName} must not go ahead. You can still reject the case while it waits. ${undo}`;
   }
@@ -100,7 +99,7 @@ function settlementQuestion(c: Case, amount: string | null): Question {
     submit: isPartlySettled(c)
       ? `Settle ${leftWords(c)}, the rest`
       : `Settle the case: ${leftWords(c)}`,
-    meaning: `You record that ${isPartlySettled(c) ? `all that is left, ${leftWords(c)},` : `the trade with ${c.deskName}`} is settled. This is final: afterwards nobody can change or cancel the case.`,
+    meaning: `You record that ${isPartlySettled(c) ? 'all that is left' : `the whole trade with ${c.deskName}`}, ${leftWords(c)}, is settled. This is final: afterwards nobody can change or cancel the case.`,
   };
 }
 
@@ -141,10 +140,10 @@ export const actionTexts: Record<CaseAction, ActionTexts> = {
   },
   settle: {
     name: 'Settle',
-    purpose: (c) =>
-      isPartlySettled(c)
-        ? `Choose this once the trade is done and you have the reference. ${leftWords(c)} is left. You can settle all of it, or another part.`
-        : 'Choose this once the trade is done and you have the reference.',
+    purpose: (c) => {
+      const what = isPartlySettled(c) ? `the rest, ${leftWords(c)},` : 'the trade';
+      return `Choose this when the desk has settled all or a part of ${what} and you have its reference. This only records it: no money is moved here.`;
+    },
     question: (c, _user, amount) => settlementQuestion(c, amount),
     busy: 'Settling…',
     note: {
@@ -333,15 +332,32 @@ export function ActionDialog(props: ActionDialogProps) {
           />
         )}
       </form>
-      {blocked && <NotSent blocked={blocked} />}
-      {failure !== null &&
-        (action === 'settle' ? (
-          <SettlementRefusal c={c} failure={failure} isOutdated={isOutdated} />
-        ) : (
-          <ActionFailure action={action} c={c} failure={failure} />
-        ))}
+      {blocked && (
+        <BroughtIntoView>
+          <NotSent blocked={blocked} />
+        </BroughtIntoView>
+      )}
+      {failure !== null && (
+        <BroughtIntoView>
+          {action === 'settle' ? (
+            <SettlementRefusal c={c} failure={failure} isOutdated={isOutdated} />
+          ) : (
+            <ActionFailure action={action} c={c} failure={failure} />
+          )}
+        </BroughtIntoView>
+      )}
     </Dialog>
   );
+}
+
+/** The content of a dialog scrolls, and what appears at its end must not go unseen. */
+function BroughtIntoView({ children }: { children: ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    // In braces, because newer browsers return a promise, which is no way to clean up.
+    ref.current?.scrollIntoView({ block: 'nearest' });
+  }, []);
+  return <div ref={ref}>{children}</div>;
 }
 
 /** Warns that the reference is recorded already. That may be right, so it stops nobody. */

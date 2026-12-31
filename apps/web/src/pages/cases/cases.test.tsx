@@ -139,6 +139,12 @@ it('a new filter starts at the first page', async () => {
   expect(address()).toBe('/cases?status=SETTLED');
 });
 
+it('an approved case waits for the trade and its settlement', async () => {
+  server.use(listOf([{ ...caseNumber(1), status: 'APPROVED' }]));
+  await open('/cases');
+  expect(await main().findByText('Waiting for the trade and its settlement')).toBeVisible();
+});
+
 it('a partly settled case waits for the team', async () => {
   server.use(listOf([{ ...caseNumber(1), status: 'PARTIALLY_SETTLED', settledAmount: '0.01' }]));
   await open('/cases');

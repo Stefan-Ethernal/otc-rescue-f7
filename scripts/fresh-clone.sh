@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Runs the three commands of the README in a fresh clone of the current commit, with an empty database
-# and an environment of only PATH, HOME and DATABASE_URL. Needs git, psql, curl and a free port 3000.
+# and an environment of only PATH, HOME and DATABASE_URL, and then `pnpm db:migrate`, which has nothing
+# left to do. Needs git, psql, curl and a free port 3000.
 set -euo pipefail
 
 readonly ORIGIN=http://localhost:3000
@@ -86,6 +87,16 @@ expect_count() {
   [[ $count == "$2" ]] || fail "there are $count $1, not $2"
 }
 
+# Every row of every table, those of Prisma included.
+read_rows() {
+  psql "$clone_url" --no-psqlrc --quiet --tuples-only --no-align --set ON_ERROR_STOP=1 <<'SQL'
+SELECT format('SELECT %L, t::text FROM %I.%I AS t ORDER BY 2', table_name, table_schema, table_name)
+FROM information_schema.tables
+WHERE table_schema IN ('public', 'prisma') AND table_type = 'BASE TABLE'
+ORDER BY table_schema, table_name \gexec
+SQL
+}
+
 [[ -n ${DATABASE_URL:-} ]] || fail 'DATABASE_URL is missing'
 [[ -z $(git -C "$root" status --porcelain) ]] || fail 'there are uncommitted changes; commit them first'
 if port_is_taken; then fail 'port 3000 is taken; stop what listens there'; fi
@@ -125,6 +136,13 @@ SECONDS=0
 start_server
 expect_count clients 13
 echo 'restart keeps data: ok'
+
+rows=$(read_rows)
+[[ $rows == *'Marlow Trading'* ]] || fail 'the imported client is not among the rows'
+migrated=$(in_clone pnpm db:migrate 2>&1) || fail "'pnpm db:migrate' failed: $migrated"
+[[ $migrated == *'Already up to date'* ]] || fail "'pnpm db:migrate' did not say that nothing is left: $migrated"
+[[ $(read_rows) == "$rows" ]] || fail "'pnpm db:migrate' changed rows"
+echo 'migrating again: ok'
 
 run_step pnpm db:reset
 sign_in

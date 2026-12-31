@@ -5,6 +5,7 @@ import { useLocation, useNavigate, useParams } from 'react-router';
 import { z } from 'zod';
 import { readAmount } from '../lib/amount';
 import { api, ApiFailure, isRefusal, NetworkFailure } from '../lib/api';
+import { urgentWords } from '../lib/approval-words';
 import { amountLeft, approvalsMissing, hasApproved, waitsFor } from '../lib/case-progress';
 import { formatMoney } from '../lib/format';
 import { pendingCasesKey, usePendingCases, useReloadOnFocus } from '../lib/queries';
@@ -25,8 +26,14 @@ import {
   leftWords,
 } from './case/action-dialog';
 import { allowedActions, type CaseAction, whyNot } from './case/allowed-actions';
-import { CaseFacts, tradeWords } from './case/case-facts';
-import { CaseHistory, deedWords, settlementAt, TypedText } from './case/case-history';
+import { CaseFacts, tradeWords, useCountingWords } from './case/case-facts';
+import {
+  CaseHistory,
+  deedWords,
+  type RecordedSettlement,
+  settlementAt,
+  TypedText,
+} from './case/case-history';
 import { CaseProgressPanel, SettlementList } from './case/case-progress-panel';
 
 const caseKey = (id: string) => ['case', id];
@@ -482,7 +489,9 @@ function Outcome({ attempt, c: loaded, user, query, isUnresolved }: OutcomeProps
         {posted && failure !== null && (
           <p>{`${hasNoAnswer(failure) ? 'No answer came' : 'No clear answer came'}, but the settlement is recorded.`}</p>
         )}
-        <p>{afterwards(action, c, mine)}</p>
+        <p>
+          <Afterwards action={action} c={c} mine={mine} />
+        </p>
       </FocusedNotice>
     );
   }
@@ -622,7 +631,9 @@ function LostSettlement({ failure, query, isUnresolved, children }: LostSettleme
 
 function successTitle(action: CaseAction, c: Case, mine: number): string {
   const settlement = settlementAt(c, mine);
-  if (settlement?.share === 'rest') return 'You settled the rest of this case';
+  if (settlement?.share === 'rest') {
+    return `You settled the rest of this case, ${formatMoney(settlement.amount, c.currency)}`;
+  }
   if (settlement?.share === 'part') {
     return `You settled ${formatMoney(settlement.amount, c.currency)} of this case`;
   }
@@ -644,15 +655,16 @@ function NextToDecide({ after }: { after: Case }) {
 }
 
 /** What comes after the action has counted, as the case is now. */
-function afterwards(action: CaseAction, c: Case, mine: number): string {
+function Afterwards({ action, c, mine }: { action: CaseAction; c: Case; mine: number }): ReactNode {
+  const counting = useCountingWords(c);
   const told = `${c.createdBy.name} sees this when opening the case. No message is sent.`;
   switch (action) {
     case 'approve':
       if (approvalsMissing(c) > 0) {
-        return `One more approval is needed, by another approver of team ${teamName(c.teamId)}. Until then the trade must not go ahead. ${told}`;
+        return `One more approval is needed, by another approver of team ${teamName(c.teamId)}. Until then the trade must not go ahead. ${counting} ${told}`;
       }
       return c.status === 'APPROVED'
-        ? `The trade can go ahead at ${c.deskName}. ${told} When the trade is done, settle the case with the reference.`
+        ? `The trade can go ahead at ${c.deskName}. No message is sent. Tell ${c.createdBy.name} that the trade can go ahead. When the trade is done, settle the case with the reference.`
         : `The history shows what has happened since. ${told}`;
     case 'reject':
       return `${told} Nothing more has to be done.`;
@@ -660,12 +672,24 @@ function afterwards(action: CaseAction, c: Case, mine: number): string {
       if (c.status !== 'SETTLED') {
         return `${leftWords(c)} is left. The case stays open until it is settled.`;
       }
-      return settlementAt(c, mine)?.share === 'part'
-        ? 'By now the rest is settled too. Nothing more has to be done.'
-        : 'The reference is in the history. Nothing more has to be done.';
+      return <SettledAll settlement={settlementAt(c, mine)} />;
     case 'cancel':
       return 'The trade does not go ahead. Nothing more has to be done.';
   }
+}
+
+/** After a settlement of a case that is settled by now. */
+function SettledAll({ settlement }: { settlement: RecordedSettlement | undefined }) {
+  if (settlement === undefined || settlement.share === 'part') {
+    return 'By now the rest is settled too. Nothing more has to be done.';
+  }
+  return (
+    <>
+      {'It is listed under “Settlements” with the reference '}
+      <TypedText>{settlement.reference}</TypedText>
+      {'. Nothing more has to be done.'}
+    </>
+  );
 }
 
 interface FocusedNoticeProps {
@@ -714,10 +738,11 @@ function OutOfDate({ query }: { query: UseQueryResult<Case> }) {
 }
 
 function Created({ c, user }: { c: Case; user: User }) {
+  const counting = useCountingWords(c);
   return (
     <Notice kind="success" title="The case is created">
       {c.status === 'PENDING'
-        ? `Its number is ${c.id}. ${whoAgrees(c, user)} No message is sent, so tell them if it is urgent.`
+        ? `Its number is ${c.id}. ${whoAgrees(c, user)} ${counting} ${urgentWords(user)}`
         : `Its number is ${c.id}. No approval was needed: the trade can go ahead.`}
     </Notice>
   );
@@ -741,6 +766,7 @@ interface StandingProps {
 /** On top of everything: what the case is about, where it stands, and who has to act. */
 function Standing({ c, user, actions }: StandingProps) {
   const { headline, detail } = standingOf(c, user, actions);
+  const counting = useCountingWords(c);
   return (
     <Section>
       <div>
@@ -751,6 +777,7 @@ function Standing({ c, user, actions }: StandingProps) {
         <StatusBadge status={c.status} />
         <h2 className="text-lg font-semibold">{headline}</h2>
         <div className="max-w-prose">{detail}</div>
+        {c.status === 'PENDING' && <p className="max-w-prose">{counting}</p>}
         {actions.length > 0 && <LinkToActions />}
       </div>
       <CaseProgressPanel c={c} />
@@ -825,7 +852,10 @@ function standingOf(c: Case, user: User, actions: readonly CaseAction[]): Standi
     case 'PENDING': {
       const isOut =
         user.role === 'APPROVER' && (user.id === c.createdBy.id || hasApproved(user, c));
-      const isAnother = isOut || c.approvals.length > 0;
+      const next =
+        approvalsMissing(c) > 1
+          ? `two ${isOut ? 'other ' : ''}approvers of ${team} decide`
+          : `${isOut || c.approvals.length > 0 ? 'another' : 'an'} approver of ${team} decides`;
       const rule =
         c.approvalsNeeded > 1
           ? `Amounts above ${formatMoney('1500000.00', c.currency)} need two approvals, by two different approvers.`
@@ -833,18 +863,18 @@ function standingOf(c: Case, user: User, actions: readonly CaseAction[]): Standi
       return {
         headline: actions.includes('approve')
           ? 'Your decision is needed: approve or reject'
-          : `Next: ${isAnother ? 'another' : 'an'} approver of ${team} decides`,
+          : `Next: ${next}`,
         detail: `${rule} Until then the trade must not go ahead.`,
       };
     }
     case 'APPROVED':
       return {
         headline: `Next: your team makes the trade at ${c.deskName}, then records the settlement here`,
-        detail: `${c.approvalsNeeded === 0 ? `No approval was needed, because the amount is not above ${limit}. ` : ''}Once there is a reference of the settlement, any trader or approver of ${team} can settle the case, at once or in parts.`,
+        detail: `${c.approvalsNeeded === 0 ? `No approval was needed, because the amount is not above ${limit}. ` : ''}Once there is a reference of the settlement, any trader or approver of ${team} can settle the case, at once or in parts. The team agrees who makes the trade: this page does not show whether somebody has started.`,
       };
     case 'PARTIALLY_SETTLED':
       return {
-        headline: `Next: ${team} settles the rest, ${leftWords(c)}, at ${c.deskName}`,
+        headline: `Next: ${team} settles the rest, ${leftWords(c)}, with ${c.deskName} and records it here`,
         detail: 'A part of the amount is settled already. The case stays open until all of it is.',
       };
     case 'SETTLED':

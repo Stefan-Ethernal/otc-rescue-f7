@@ -101,6 +101,7 @@ export class CaseActionsService {
     const status = nextStatus(stored.status, action, missing);
     if (!status) throw invalidState(stored.status, action);
     if (action === 'approve' && approvals.some(({ by }) => by.id === user.id)) {
+      this.logger.warn(`${user.id} may not approve ${stored.id} again`);
       throw alreadyApproved();
     }
     if (action === 'approve') {

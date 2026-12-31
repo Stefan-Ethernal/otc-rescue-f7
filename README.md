@@ -38,8 +38,16 @@ A new version may need changes to the database. `pnpm db:migrate` makes them and
 entered; on a database that is up to date it changes nothing.
 
 1. Stop the server.
-2. Back the database up: `pg_dump --format=custom --file=otc_rescue.dump "$DATABASE_URL"`, with a `pg_dump` of
-   version 18 or newer.
+2. Back the database up with a `pg_dump` of version 18 or newer. The file holds every trade, client and password hash,
+   so keep it outside this directory, readable by you alone:
+
+   ```bash
+   (umask 077 && pg_dump --format=custom --file="$HOME/otc_rescue-$(date +%F-%H%M).dump" "$DATABASE_URL")
+   ```
+
+   While it runs, other users of the same computer can see the address of the database with its password. Where that
+   matters, leave the password out of the address and keep it in a [password file](https://www.postgresql.org/docs/18/libpq-pgpass.html).
+
 3. Get the new version of this repository, then run:
 
    ```bash
@@ -57,6 +65,17 @@ that case from an older one afterwards.
 All pending migrations run in one transaction. When `pnpm db:migrate` fails, it says why, exits with an error and has
 changed nothing: the old version still runs on that database. Remove the cause and run it again. Once it has
 succeeded, there is no way back except the backup.
+
+To go back to the old version, restore the backup into a new, empty database; what people entered since then is not
+in it. Stop the server first.
+
+```bash
+psql "$DATABASE_URL" --command='CREATE DATABASE otc_rescue_restored'
+# Now set DATABASE_URL to the address of otc_rescue_restored.
+pg_restore --exit-on-error --single-transaction --no-owner --dbname="$DATABASE_URL" "$HOME/otc_rescue-<date>.dump"
+```
+
+Then start the old version of this repository on that database, with `pnpm install` and `pnpm start`.
 
 ## Develop
 
@@ -95,7 +114,7 @@ pnpm check:fast   # lint, types and unit tests
 pnpm check        # builds, then all of that, the API tests and the browser tests
 pnpm check:acceptance   # every sentence of the specification has a proof in docs/acceptance.md
 pnpm check:contract     # a program that knows only spec/api.md calls every route
-pnpm check:clone        # the three commands of "Run it" in a fresh clone; needs port 3000 and a clean checkout
+pnpm check:clone        # the commands of "Run it" and then `pnpm db:migrate`, in a fresh clone; needs port 3000 and a clean checkout
 ```
 
 The API tests create databases of their own beside the one in `DATABASE_URL`, and drop them afterwards. The

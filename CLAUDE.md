@@ -48,7 +48,7 @@ and a case follows it until it is settled. `spec/product.md` says what it does a
 
 - `pnpm check:acceptance`: each sentence of `spec/` has a test that exists; run it after renaming a test
 - `pnpm check:contract`: calls every route and compares it with `spec/api.md`
-- `pnpm check:clone`: the README's three commands in a fresh clone; commit first, port 3000 must be free;
+- `pnpm check:clone`: the README's commands in a fresh clone, then migrating again; commit first, port 3000 must be free;
   needs `psql` and `curl`, the contract check only `psql`
 
 ## Verification

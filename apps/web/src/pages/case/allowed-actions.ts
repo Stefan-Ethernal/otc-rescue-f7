@@ -1,5 +1,6 @@
 import type { Case, User } from '@otc/contract';
-import { hasApproved, waitsFor } from '../../lib/case-progress';
+import { urgentWords } from '../../lib/approval-words';
+import { approvalsMissing, hasApproved, waitsFor } from '../../lib/case-progress';
 import { teamName } from '../../lib/words';
 
 export type CaseAction = 'approve' | 'reject' | 'settle' | 'cancel';
@@ -50,10 +51,15 @@ export function whyNot(user: User, c: Case): string | null {
       // Without a name: the API does not say whether the creator could approve otherwise.
       'The person who created a case cannot approve it.',
       'If the team has no other approver, the case waits until it has one.',
-      'No message is sent, so tell them if it is urgent.',
+      urgentWords(user),
     );
   } else if (c.status === 'PENDING' && !waitsFor(user, c)) {
-    sentences.push(whoDecides(user, c), 'No message is sent, so tell an approver if it is urgent.');
+    sentences.push(
+      whoDecides(user, c),
+      approvalsMissing(c) > 1
+        ? urgentWords(user)
+        : 'No message is sent, so tell an approver if it is urgent.',
+    );
   }
   if (cancelling(user, c).length === 0) {
     sentences.push(`Only ${c.createdBy.name}, who created it, or an approver can cancel it.`);

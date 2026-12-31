@@ -74,10 +74,11 @@ function approvalWords(c: Case, missing: number): string | null {
 }
 
 function SettledShare({ c }: { c: Case }) {
+  const title = c.status === 'SETTLED' ? 'Settled' : 'Settled so far';
   return (
-    <Group title="Settled so far">
+    <Group title={title}>
       <progress
-        aria-label="Settled so far"
+        aria-label={title}
         value={c.settledAmount}
         max={c.amount}
         className="h-2.5 w-full appearance-none overflow-hidden rounded-full border border-line-strong bg-page [&::-moz-progress-bar]:bg-settled [&::-webkit-progress-bar]:bg-page [&::-webkit-progress-value]:bg-settled"

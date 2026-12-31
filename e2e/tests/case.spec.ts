@@ -333,6 +333,7 @@ test('typed text is only text', async ({ apiAs, page, signIn }) => {
     await openCase(page, created.id);
     await expect(history(page)).toContainText(reason);
     await expectAccessible(page, `A long reason at ${width} px`);
+    await expect(page).toHaveTitle(`${created.id} · OTC Rescue`);
 
     await openCase(page, parts.id);
     await expect(listed).toHaveCount(20);
@@ -363,6 +364,107 @@ test('typed text is only text', async ({ apiAs, page, signIn }) => {
     await dialog(page).getByRole('button', { name: 'Go back' }).click();
   }
 });
+
+const PHONES = [
+  { width: 390, height: 844 },
+  { width: 320, height: 568 },
+] as const;
+
+for (const size of PHONES) {
+  test(`a dialog keeps its title and its buttons in view at ${size.width} x ${size.height}`, async ({
+    apiAs,
+    page,
+    signIn,
+  }) => {
+    const nora = await apiAs('user-nora');
+    const large = await createCase(nora, { amount: '2000000' });
+    const parts = await createCase(nora, { amount: '400000' });
+    for (const part of ['REF-1', 'REF-2', 'REF-3', 'REF-4', 'REF-5'])
+      await act(nora, parts, 'settle', { amount: '10000', reference: part });
+    await signIn(page, 'user-nadia');
+    await page.setViewportSize(size);
+
+    await openCase(page, large.id);
+    await button(page, 'Approve').click();
+    await expectFramed(page);
+    const first = dialog(page).getByText('Trade', { exact: true });
+    await expect(first).toBeInViewport({ ratio: 1 });
+    await expect(dialog(page).locator(':focus')).toBeInViewport({ ratio: 1 });
+    // By keyboard: the buttons are first, and before them is what scrolls.
+    await page.keyboard.press('Shift+Tab');
+    await page.keyboard.press('End');
+    await expectEndReached(page);
+    await expectFramed(page);
+    await page.keyboard.press('Escape');
+    await expect(button(page, 'Approve')).toBeFocused();
+
+    await openCase(page, parts.id);
+    await button(page, 'Settle').click();
+    await expectFramed(page);
+    await expect(amount(page)).toBeFocused();
+    await expectUncovered(page);
+    await page.keyboard.press('Tab');
+    await page.keyboard.type('REF-6');
+    await expect(reference(page)).toHaveValue('REF-6');
+    await expectFramed(page);
+    await expectUncovered(page);
+    await dialog(page).getByText('REF-5').scrollIntoViewIfNeeded();
+    await expect(dialog(page).getByText('REF-5')).toBeInViewport({ ratio: 1 });
+    await expectFramed(page);
+  });
+
+  test(`a refusal is in view at ${size.width} x ${size.height}`, async ({
+    apiAs,
+    asOf,
+    page,
+    signIn,
+  }) => {
+    const { id } = await createCase(await apiAs('user-nora'), { amount: '2000000' });
+    await asOf('2027-03-10T17:00:00Z');
+    await signIn(page, 'user-nadia');
+    await page.setViewportSize(size);
+    await openCase(page, id);
+    await button(page, 'Approve').click();
+    await dialog(page).getByRole('button', { name: 'Approve the case' }).click();
+    await expect(dialog(page).getByText('Not approved')).toBeInViewport({ ratio: 1 });
+    await expectFramed(page);
+  });
+}
+
+/** The title and every button of the dialog are wholly on the screen. */
+async function expectFramed(page: Page): Promise<void> {
+  await expect(dialog(page).getByRole('heading', { level: 2 })).toBeInViewport({ ratio: 1 });
+  const buttons = dialog(page).getByRole('button');
+  await expect(buttons).toHaveCount(2);
+  for (const each of await buttons.all()) await expect(each).toBeInViewport({ ratio: 1 });
+}
+
+/** Nothing lies over the control that has the focus, at its upper and at its lower edge. */
+async function expectUncovered(page: Page): Promise<void> {
+  const isUncovered = await dialog(page)
+    .locator(':focus')
+    .evaluate((control) => {
+      const { left, width, top, bottom } = control.getBoundingClientRect();
+      return [top + 2, bottom - 2].every(
+        (y) => document.elementFromPoint(left + width / 2, y) === control,
+      );
+    });
+  expect(isUncovered).toBe(true);
+}
+
+/** The last words above the buttons can be read. */
+async function expectEndReached(page: Page): Promise<void> {
+  await expect
+    .poll(() =>
+      dialog(page)
+        .getByText(/You cannot take your approval back/)
+        .evaluate((words) => {
+          const { left, bottom } = words.getBoundingClientRect();
+          return document.elementFromPoint(left + 5, bottom - 5) === words;
+        }),
+    )
+    .toBe(true);
+}
 
 /** Fails when an element of the page has more text than it shows. */
 async function expectNothingCutOff(page: Page, where: string): Promise<void> {

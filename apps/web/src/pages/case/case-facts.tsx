@@ -38,6 +38,12 @@ export function hoursWords({ cutoff, timezone }: Desk): string {
   return `Monday to Friday before ${cutoff}, ${zoneWords(timezone)}`;
 }
 
+/** When an approval can count; without the hours while the desk is not known. */
+export function useCountingWords({ deskId, deskName }: CaseSummary): string {
+  const desk = useDesks().data?.find(({ id }) => id === deskId);
+  return `Approvals count only while ${deskName} takes trades${desk ? `: ${hoursWords(desk)}` : ''}.`;
+}
+
 /** Everything about the trade, the client and the desk that a decision needs. */
 export function CaseFacts({ c }: { c: Case }) {
   const clients = useClients();
