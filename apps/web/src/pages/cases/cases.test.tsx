@@ -335,6 +335,13 @@ describe('an empty list says why', () => {
     await open('/cases?q=nobody');
     expect(await main().findByText('No case matches')).toBeVisible();
     expect(main().getByRole('button', { name: 'Clear the filters' })).toBeVisible();
+    expect(main().queryByText(/not Mueller/)).not.toBeInTheDocument();
+  });
+
+  it('no match for an umlaut written as two letters', async () => {
+    await open('/cases?q=Mueller');
+    expect(await main().findByText('No case matches')).toBeVisible();
+    expect(main().getByText(/Müller or Muller, not Mueller/)).toBeVisible();
   });
 
   it('a filter that fails twice keeps the button in use', async () => {

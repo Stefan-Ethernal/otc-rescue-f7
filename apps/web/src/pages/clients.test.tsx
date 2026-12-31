@@ -88,6 +88,52 @@ it('an administrator finds a client by its id', async () => {
   expect(screen.getByText('No client has “CLIENT-066” in the name or id')).toBeVisible();
 });
 
+const cafe: Client = { ...alder, id: 'client-41', name: 'Café Zoë Holding' };
+const sons: Client = { ...alder, id: 'client-42', name: 'Müller & Söhne' };
+
+it.each([nora, adam])('clients are found without accents: $name', async (person) => {
+  await openClients(person, alder, cafe, sons);
+  const field = screen.getByRole('searchbox');
+  for (const [typed, name] of [
+    ['muller', 'Müller & Söhne'],
+    ['SOHNE', 'Müller & Söhne'],
+    ['cafe zoe', 'Café Zoë Holding'],
+    ['Café'.normalize('NFD'), 'Café Zoë Holding'],
+    ['äldér', 'Alder Quay Group'],
+  ] as const) {
+    await userEvent.clear(field);
+    await userEvent.type(field, typed);
+    expect(names(), `${typed}`).toEqual([name]);
+    expect(screen.getByText('1 of 3 clients')).toBeVisible();
+  }
+  await userEvent.clear(field);
+  await userEvent.type(field, 'mueller');
+  expect(screen.getByText(/^No client has “mueller” in the name/)).toBeVisible();
+  expect(screen.getByText(/Müller or Muller, not Mueller/)).toBeVisible();
+});
+
+it('marks alone find no client', async () => {
+  await openClients(nora, alder, sons);
+  for (const mark of ['´', '¨', '\u0301']) {
+    await userEvent.clear(search());
+    await userEvent.type(search(), mark);
+    expect(screen.queryByRole('table'), `${JSON.stringify(mark)}`).not.toBeInTheDocument();
+    expect(screen.getByText('0 of 2 clients')).toBeVisible();
+    expect(screen.getByText(`No client has “${mark}” in the name`)).toBeVisible();
+  }
+  await userEvent.clear(search());
+  expect(names()).toHaveLength(2);
+  await userEvent.type(search(), '  ');
+  expect(names()).toHaveLength(2);
+  expect(screen.getByText('2 clients')).toBeVisible();
+});
+
+it('a mark finds the client that has it in the name', async () => {
+  await openClients(nora, alder, { ...sons, name: 'O´Brien Ltd' });
+  await userEvent.type(search(), '´');
+  expect(names()).toEqual(['O´Brien Ltd']);
+});
+
 it('the search of a trader says nothing about ids', async () => {
   await openClients(nora, alder, copperfield);
   await userEvent.type(search(), 'client-01');

@@ -77,7 +77,8 @@ command does not exist. It does not run the tests: `pnpm check` does, and `pnpm 
 | `/cases`, `/cases/new` and `/cases/{id}` are fixed | everybody sees what the product gives them<br>the page is served at every address of the application |
 | Someone who opens a link before signing in gets to that place after it. | a link opened before signing in is reached after it |
 | The list of cases comes newest first. | the newest case comes first<br>the newest cases are shown first |
-| It can be narrowed by status and by desk and searched by case number and client name, in upper or lower case. | filters narrow together<br>the search looks into number and client<br>letter case does not matter beyond ASCII<br>a narrowed list can be sent as a link |
+| It can be narrowed by status and by desk and searched by case number and client name, in upper or lower case, with or without accents. | filters narrow together<br>the search looks into number and client<br>letter case does not matter beyond ASCII<br>the search does not mind accents<br>the export finds the same cases<br>a case is found without accents<br>a narrowed list can be sent as a link |
+| The clients are searched by name in the same way. | clients are found without accents<br>marks alone find no client |
 | The list, as it is narrowed at that moment, can be downloaded as a CSV file, all pages of it. | the export has every page of the narrowed list<br>the file has the narrowed list, all pages |
 | The file is opened in a spreadsheet.<br>What people typed is text there, never a formula. | what people typed stays text in a spreadsheet<br>every typed column stays text<br>the file starts with a byte order mark and has the name of the server, with the time |
 | People see at a glance who has approved a case, what is still missing, how much is settled and how much is left. | the list shows approvals and settlements at a glance<br>a large case is approved by two people on the screen<br>a case is settled in parts on the screen |
@@ -135,6 +136,9 @@ command does not exist. It does not run the tests: `pnpm check` does, and `pnpm 
 | A page after the last one is empty. | a page after the last one is empty |
 | `q` is looked for anywhere in the case's id and in the client's name. | the search looks into number and client |
 | `%`, `_` and the like have no special meaning. | wildcards are ordinary characters |
+| In the name, letter case and the accents of Latin, Greek and Cyrillic letters do not count, neither in `q` nor in the name | the search does not mind accents<br>letters of other scripts keep their parts<br>both ways to write an accent are the same |
+| `ß` is the same as `ss`, `ø` as `o`, `ł` as `l`, `đ` as `d`, `æ` as `ae` and `œ` as `oe`. | letters without a plain form are found by their usual spelling |
+| Accents alone find only a name that has them as they were typed. | marks alone find nothing<br>a name as it is stored finds its own cases |
 | Of two cases with the same time, the one created later comes first. | the newest case comes first |
 
 ## The API: shapes

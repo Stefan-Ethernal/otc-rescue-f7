@@ -4,6 +4,7 @@ import { type ReactNode, type RefObject, useEffect, useRef, useState } from 'rea
 import { useLocation, useNavigate } from 'react-router';
 import { api } from '../lib/api';
 import { useDesks } from '../lib/queries';
+import { umlautAdvice } from '../lib/search';
 import { useSession } from '../lib/session';
 import { casePageShape } from '../lib/shapes';
 import { failureWords, teamName } from '../lib/words';
@@ -268,7 +269,7 @@ function Found({ data, isSettled, list, user }: FoundProps) {
   if (total === 0 && isNarrowed(list)) {
     return (
       <EmptyState title="No case matches">
-        Change the search, the status or the desk, or clear the filters to see every case.
+        {`Change the search, the status or the desk, or clear the filters to see every case.${umlautAdvice(list.q)}`}
       </EmptyState>
     );
   }

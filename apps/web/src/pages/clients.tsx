@@ -2,6 +2,7 @@ import type { Client } from '@otc/contract';
 import { type ReactNode, useRef, useState } from 'react';
 import { formatDay } from '../lib/format';
 import { useClients } from '../lib/queries';
+import { searchable, umlautAdvice } from '../lib/search';
 import { useSession } from '../lib/session';
 import { failureWords, jurisdictionName, teamName } from '../lib/words';
 import { Button, ButtonLink } from '../ui/button';
@@ -81,10 +82,14 @@ function SearchableClients({ clients }: { clients: readonly Client[] }) {
   const searchesIds = useSession().user.role === 'ADMIN';
   const [search, setSearch] = useState('');
   const field = useRef<HTMLInputElement>(null);
-  const wanted = search.trim().toLocaleLowerCase('en');
+  const typed = search.trim().toLocaleLowerCase('en');
+  const wanted = searchable(search);
   const found = clients.filter(({ id, name }) =>
-    (searchesIds ? [name, id] : [name]).some((text) =>
-      text.toLocaleLowerCase('en').includes(wanted),
+    (searchesIds ? [name, id] : [name]).some(
+      (text) =>
+        text.toLocaleLowerCase('en').includes(typed) ||
+        // Marks alone leave nothing to look for, and every name would contain that
+        (wanted !== '' && searchable(text).includes(wanted)),
     ),
   );
 
@@ -107,7 +112,7 @@ function SearchableClients({ clients }: { clients: readonly Client[] }) {
           />
         </div>
         <output className="text-sm text-quiet">
-          {wanted === ''
+          {typed === ''
             ? summaryOf(clients)
             : `${found.length} of ${countOf(clients.length, 'client')}`}
         </output>
@@ -123,7 +128,7 @@ function SearchableClients({ clients }: { clients: readonly Client[] }) {
             </Button>
           }
         >
-          Check the spelling, or search for a part of it.
+          {`Check the spelling, or search for a part of it.${umlautAdvice(search)}`}
         </EmptyState>
       )}
     </div>

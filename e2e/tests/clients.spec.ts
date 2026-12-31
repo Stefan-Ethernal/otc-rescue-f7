@@ -13,6 +13,8 @@ const NORTH = [
   'Larch & Lowe',
 ];
 
+test.afterEach(({ resetData }) => resetData());
+
 test('each person finds the clients to trade for', async ({ page, signIn }) => {
   await signIn(page, 'user-nora');
   await page.goto('/clients');
@@ -24,6 +26,26 @@ test('each person finds the clients to trade for', async ({ page, signIn }) => {
   // The page takes the client over and then out of the address, so only the choice stays to be seen.
   await expect(page).toHaveURL(/\/cases\/new/);
   await expect(page.getByLabel('Client')).toHaveValue('client-02');
+});
+
+test('clients are found without accents', async ({ apiAs, page, signIn }) => {
+  const imported = await (
+    await apiAs('user-adam')
+  ).post('/api/clients/import', {
+    headers: { 'Content-Type': 'text/csv' },
+    data: 'id,name,jurisdiction,consentExpiresOn,teamId\nclient-42,Müller & Söhne,DE,2028-12-31,team-south\n',
+  });
+  expect(imported.status(), await imported.text()).toBe(200);
+
+  for (const person of ['user-sami', 'user-adam']) {
+    await page.context().clearCookies();
+    await signIn(page, person);
+    await page.goto('/clients');
+    await page.getByRole('searchbox').fill('muller');
+    await expect(page.getByRole('rowheader'), person).toHaveText(['Müller & Söhne']);
+    await page.getByRole('searchbox').fill('mullerx');
+    await expect(page.getByText('No client has “mullerx” in the name')).toBeVisible();
+  }
 });
 
 test('clients and import are accessible at both widths', async ({ page, signIn }) => {

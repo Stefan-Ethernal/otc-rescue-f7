@@ -60,7 +60,9 @@ JSON over HTTP, under `/api`. What the rules mean is in `product.md`.
 - `status` is one status that a case can have.
 - `page` starts at 1. `pageSize` is 1 to 100, 20 when it is missing. A page after the last one is empty.
 - `q` is looked for anywhere in the case's id and in the client's name. `%`, `_` and the like have no
-  special meaning.
+  special meaning. In the name, letter case and the accents of Latin, Greek and Cyrillic letters do not count, neither in `q` nor in the name; `ß` is the same
+  as `ss`, `ø` as `o`, `ł` as `l`, `đ` as `d`, `æ` as `ae` and `œ` as `oe`. Accents alone find only a name that has them
+  as they were typed.
 - Of two cases with the same time, the one created later comes first.
 
 ## Shapes

@@ -166,6 +166,34 @@ test('a narrowed list can be sent as a link', async ({ apiAs, browser, page, sig
   await context.close();
 });
 
+test('a case is found without accents', async ({ apiAs, page, signIn }) => {
+  const imported = await (
+    await apiAs('user-adam')
+  ).post('/api/clients/import', {
+    headers: { 'Content-Type': 'text/csv' },
+    data: 'id,name,jurisdiction,consentExpiresOn,teamId\nclient-41,Café Zoë Holding,DE,2028-12-31,team-south\n',
+  });
+  expect(imported.status(), await imported.text()).toBe(200);
+  const sami = await apiAs('user-sami');
+  const cafe = await create(sami, { ...south, clientId: 'client-41' });
+  await create(sami, south);
+
+  await signIn(page, 'user-sami');
+  await expect(caseLinks(page)).toHaveCount(2);
+  await search(page).fill('cafe zoe');
+  await expect(caseLinks(page)).toHaveText([cafe]);
+  await expect(rowOf(page, cafe)).toContainText('Café Zoë Holding');
+  const saving = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Save 1 case as a file' }).click();
+  const lines = (await readFile(await (await saving).path(), 'utf8')).trimEnd().split('\n');
+  expect(lines).toHaveLength(2);
+  expect(lines[1]).toMatch(new RegExp(`^${cafe},.*,Café Zoë Holding,`));
+
+  await page.goto(`/cases?q=${encodeURIComponent('café zoë')}`);
+  await expect(caseLinks(page)).toHaveText([cafe]);
+  await expect(search(page)).toHaveValue('café zoë');
+});
+
 test('turning the page leads to its top', async ({ apiAs, page, signIn }) => {
   await createMany(await apiAs('user-nora'), 21);
   await signIn(page, 'user-nora');

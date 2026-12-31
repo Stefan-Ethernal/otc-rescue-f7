@@ -107,6 +107,37 @@ describe('the export of the cases (e2e)', () => {
     expect(rows[0]?.slice(NOTE)).toEqual(['', '0.00']);
   });
 
+  it('the export finds the same cases', async () => {
+    const imported = await (
+      await app.as('user-adam')
+    )
+      .post('/api/clients/import')
+      .set('Content-Type', 'text/csv')
+      .send(
+        [
+          'id,name,jurisdiction,consentExpiresOn,teamId',
+          'client-41,Café Zoë Holding,DE,2028-12-31,team-south',
+          'client-42,Müller & Söhne,DE,2028-12-31,team-south',
+          'client-43,Café Zoë Holding,DE,2028-12-31,team-north',
+        ].join('\n'),
+      );
+    expect(imported.status).toBe(200);
+    const sami = await app.as('user-sami');
+    const cafe = await createCase(sami, { clientId: 'client-41' });
+    const sons = await createCase(sami, { clientId: 'client-42' });
+    await createCase(nora, { clientId: 'client-43' });
+
+    for (const [q, { id }] of [
+      ['cafe zoe', cafe],
+      ['CAFE', cafe],
+      ['Muller', sons],
+      ['sohne', sons],
+    ] as const) {
+      expect(await idsOf(sami, { q }), `${q}`).toEqual([id]);
+    }
+    expect(await idsOf(sami, { q: '\u0301' })).toEqual([]);
+  });
+
   it('the last event is the one that happened last', async () => {
     await settle(await createCase(await app.as('user-nora', '2027-03-10T10:00:00Z')), 'REF-0930', {
       at: new Date('2027-03-10T09:30:00Z'),
