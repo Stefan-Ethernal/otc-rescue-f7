@@ -59,7 +59,7 @@ words, so they now say who counts. `ANSWERS.md` answers all three reports.
     another currency, ask again in it: Tidewater counts each currency by itself, and for pounds there is no other desk in the present list. The message now says that both teams count. The answer states the
     rule only and guesses nothing about the other team (corrected after the reviews; see the deviations).
 
-- [ ] **Step 6: Commit**, then the UX review of the refusal on the new request, and of the answers as their writers read them, through `core:pr`.
+- [x] **Step 6: Commit**, then the UX review of the refusal on the new request, and of the answers as their writers read them, through `core:pr`.
 
   ```bash
   git add apps e2e ANSWERS.md DECISIONS.md README.md CLAUDE.md
