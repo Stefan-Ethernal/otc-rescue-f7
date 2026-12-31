@@ -349,8 +349,9 @@ settled cases, and none for rejected and cancelled ones; the page of the case sh
 
 The five names of the header are separated by commas or by semicolons, and the whole file then uses that character. The
 other one is an ordinary character in it. A header with both, or with tabs, is wrong. A line with another number of values is
-reported with the character that counts in this file. Text that is not UTF-8 stays refused: each such line says so shortly, and the
-page says once for the whole file how to save it. The template and the saved clients keep commas.
+reported with the character that counts in this file, and so is one whose quotes are right only with the other
+character. Text that is not UTF-8 stays refused: each such line says so shortly, and the page says once for the whole file
+how to save it. The template and the saved clients keep commas.
 
 - **Why:** where the comma is the decimal sign, Excel saves CSV with semicolons, and nobody can repair 400 lines by hand.
   The names of the header contain neither character, so that line cannot be misread.

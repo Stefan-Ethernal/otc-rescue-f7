@@ -23,6 +23,7 @@ export type ClientFile =
 const COLUMNS = ['id', 'name', 'jurisdiction', 'consentExpiresOn', 'teamId'] as const;
 const HEADER = COLUMNS.join(',');
 const SEPARATORS = [',', ';'] as const;
+const SEPARATOR_WORDS = { ',': 'commas', ';': 'semicolons' } as const;
 const MAX_CLIENTS = 1_000;
 const MAX_ID_LENGTH = 100;
 const MAX_NAME_LENGTH = 200;
@@ -42,9 +43,10 @@ export function readClientFile(bytes: Uint8Array, known: KnownIds): ClientFile {
   const clients: ClientLine[] = [];
   const errors: ImportLineError[] = [];
   const lineOfId = new Map<string, number>();
-  const candidates = splitAtUnclosedQuotes(records.slice(0, MAX_CLIENTS), text, separator);
+  const lines = text.split(/\r?\n/);
+  const candidates = splitAtUnclosedQuotes(records.slice(0, MAX_CLIENTS), lines, separator);
   for (const record of candidates.slice(0, MAX_CLIENTS)) {
-    const { client, reasons } = readClient(record, separator);
+    const { client, reasons } = readClient(record, lines[record.line - 1] ?? '', separator);
     if (client) {
       reasons.push(...conflictsOf(client, known, lineOfId));
       if (!lineOfId.has(client.id)) lineOfId.set(client.id, record.line);
@@ -79,10 +81,9 @@ function isHeader(record: CsvRecord | undefined): boolean {
  */
 function splitAtUnclosedQuotes(
   records: readonly CsvRecord[],
-  text: string,
+  lines: readonly string[],
   separator: Separator,
 ): CsvRecord[] {
-  const lines = text.split(/\r?\n/);
   return records.flatMap((record) => {
     const start = record.line - 1;
     const [first = [], ...later] = lines
@@ -109,8 +110,10 @@ interface ReadClient {
   readonly reasons: string[];
 }
 
-function readClient(record: CsvRecord, separator: Separator): ReadClient {
-  if ('error' in record) return { reasons: [record.error] };
+function readClient(record: CsvRecord, line: string, separator: Separator): ReadClient {
+  if ('error' in record) {
+    return { reasons: [otherSeparatorMistake(line, separator) ?? record.error] };
+  }
 
   const [id, name, jurisdiction, consentExpiresOn, teamId, ...rest] = record.fields;
   if (
@@ -123,8 +126,7 @@ function readClient(record: CsvRecord, separator: Separator): ReadClient {
   ) {
     const count = record.fields.length;
     const values = count === 1 ? 'value' : 'values';
-    const by = separator === ',' ? 'commas' : 'semicolons';
-    const reason = `the line has ${count} ${values} instead of ${COLUMNS.length}, separated by ${by} as in the first line`;
+    const reason = `the line has ${count} ${values} instead of ${COLUMNS.length}, separated by ${SEPARATOR_WORDS[separator]} as in the first line`;
     return { reasons: [reason] };
   }
 
@@ -141,6 +143,16 @@ function readClient(record: CsvRecord, separator: Separator): ReadClient {
     ...formMistakes(column, client[column]),
   ]);
   return { client, reasons };
+}
+
+/**
+ * A right quote looks misplaced when the line uses the other separator. Nothing is said about the number
+ * of its values, because with the separator of the file it cannot be divided.
+ */
+function otherSeparatorMistake(line: string, separator: Separator): string | undefined {
+  const other = separator === ',' ? ';' : ',';
+  if (!parseCsv(line, other).some(hasAllValues)) return undefined;
+  return `the line has ${SEPARATOR_WORDS[other]} between its values instead of ${COLUMNS.length} values separated by ${SEPARATOR_WORDS[separator]} as in the first line`;
 }
 
 /** Mistakes that a value of any column can have. */

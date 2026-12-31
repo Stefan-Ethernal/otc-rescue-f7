@@ -278,9 +278,19 @@ describe('readClientFile', () => {
   });
 
   it.each([
-    ['commas', HEADER, withSemicolons],
-    ['semicolons', SEMICOLON_HEADER, (line: string) => line.replaceAll(';', ',')],
-  ])('a line that uses the other character is reported: %s', (separator, header, swap) => {
+    [
+      'commas',
+      HEADER,
+      withSemicolons,
+      'client-41;"Zürich Partner; Söhne AG";CH;2028-12-31;team-south',
+    ],
+    [
+      'semicolons',
+      SEMICOLON_HEADER,
+      (line: string) => line.replaceAll(';', ','),
+      'a,"Partner, Söhne",DE,2028-12-31,team-south',
+    ],
+  ])('a line that uses the other character is reported: %s', (separator, header, swap, quoted) => {
     const own = header === HEADER ? right : (id: string) => withSemicolons(right(id));
     const file = read([header, swap(own('a')), own('b'), swap(own('c'))].join('\n'));
     expect(linesOf(file)).toEqual([2, 4]);
@@ -289,6 +299,19 @@ describe('readClientFile', () => {
       expect(message).toContain(separator);
       expect(message).not.toContain('; ');
     }
+
+    const allQuoted = `"${swap(own('d')).replaceAll(/[,;]/g, (character) => `"${character}"`)}"`;
+    const withQuotes = read([header, quoted, own('b'), allQuoted, `${quoted}"`].join('\n'));
+    expect(errorsOf(withQuotes)).toEqual([
+      ...[2, 4].map((line) => ({
+        line,
+        message: matching(
+          new RegExp(`^[^;]* instead of 5 .*separated by ${separator} as in the first line$`),
+        ),
+      })),
+      // Wrong with either character, so the quote is the mistake
+      { line: 5, message: containing('quote (")') },
+    ]);
   });
 
   it('a file as a spreadsheet writes it, with semicolons', () => {
