@@ -9,7 +9,7 @@ import { addressOf, type CaseList, readList, readStatus, searchText } from './li
 /** Marks an entry of the history that the search box has written. */
 const TYPED = 'typed';
 
-const OPEN: readonly CaseStatus[] = ['PENDING', 'APPROVED'];
+const OPEN: readonly CaseStatus[] = ['PENDING', 'APPROVED', 'PARTIALLY_SETTLED'];
 const FINISHED: readonly CaseStatus[] = ['SETTLED', 'REJECTED', 'CANCELLED'];
 
 export interface CaseFiltersProps {

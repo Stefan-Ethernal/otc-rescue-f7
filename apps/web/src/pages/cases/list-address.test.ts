@@ -7,6 +7,7 @@ describe('the address holds what is narrowed', () => {
   it.each([
     [everything, '/cases'],
     [{ ...everything, page: 3 }, '/cases?page=3'],
+    [{ ...everything, status: 'PARTIALLY_SETTLED' as const }, '/cases?status=PARTIALLY_SETTLED'],
     [{ ...everything, q: 'Bramble & Finch' }, '/cases?q=Bramble+%26+Finch'],
     [
       { status: 'PENDING' as const, deskId: 'desk-quarry', q: '50%', page: 2 },
@@ -21,8 +22,6 @@ describe('the address holds what is narrowed', () => {
 describe('wrong values are dropped', () => {
   it.each([
     ['?status=NONE&page=-4', everything],
-    // Until the API takes it as a filter.
-    ['?status=PARTIALLY_SETTLED', everything],
     ['?status=toString&page=1.5', everything],
     ['?status=&deskId=&q=&page=', everything],
     ['?page=0', everything],

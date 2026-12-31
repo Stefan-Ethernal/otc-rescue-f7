@@ -54,6 +54,10 @@ function caseOf(creator: User, ...since: CaseEvent[]): Case {
     amount: '600000.00',
     approvalsNeeded: 1,
     approvals: since.filter(({ type }) => type === 'APPROVED').map(({ by, at }) => ({ by, at })),
+    settledAmount: last?.type === 'SETTLED' ? '600000.00' : '0.00',
+    settlements: since
+      .filter(({ type }) => type === 'SETTLED')
+      .map(({ at, by, note }) => ({ amount: '600000.00', reference: note ?? '', at, by })),
     deskId: 'desk-quarry',
     deskName: 'Quarry Lane Markets',
     feePct: '0.40',
@@ -210,7 +214,11 @@ it('an approver is told about their own case', async () => {
 });
 
 it('a partly settled case says who settles the rest', async () => {
-  await open(nora, { ...caseOf(nora, event('APPROVED', nadia)), status: 'PARTIALLY_SETTLED' });
+  await open(nora, {
+    ...caseOf(nora, event('APPROVED', nadia)),
+    status: 'PARTIALLY_SETTLED',
+    settledAmount: '100000.00',
+  });
   expect(
     main().getByText('Next: team North settles the rest of the trade at Quarry Lane Markets'),
   ).toBeVisible();

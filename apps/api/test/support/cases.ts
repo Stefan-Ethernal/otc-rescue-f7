@@ -50,3 +50,19 @@ export async function putInStatus(
   await cases.where({ id }).updateFirst({ status, settledAmount: amount });
   await events.create({ caseSeq, type: 'SETTLED', at, byId, note: 'SET-1', amount });
 }
+
+/** Three cases of both teams that reach Tidewater's limit in EUR; 400,000.50 of one is then settled. */
+export async function fillTidewater(app: TestApp, nora: Agent, sami: Agent): Promise<void> {
+  const third = { deskId: 'desk-tidewater', amount: '1000000' };
+  const { id } = await createCase(nora, third);
+  await createCase(nora, third);
+  await createCase(sami, { ...third, clientId: 'client-11' });
+  const noah = await app.as('user-noah');
+  for (const [agent, action, body] of [
+    [noah, 'approve', {}],
+    [nora, 'settle', { amount: '400000.50', reference: 'SET-1' }],
+  ] as const) {
+    const response = await agent.post(`/api/cases/${id}/${action}`).send(body);
+    if (response.status !== 200) throw new Error(`${action} answered ${response.text}`);
+  }
+}

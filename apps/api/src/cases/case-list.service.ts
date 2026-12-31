@@ -12,8 +12,8 @@ import {
   offsetOf,
 } from './case-list-query.js';
 import {
-  type StoredApproval,
   type StoredCase,
+  type StoredCaseEvent,
   type StoredSummary,
   toCaseSummary,
 } from './case-store.js';
@@ -32,6 +32,7 @@ const COLUMNS = [
   'feeAmount',
   'createdBy',
   'note',
+  'settledAmount',
 ] as const;
 
 @Injectable()
@@ -54,8 +55,8 @@ export class CaseListService {
         const offset = offsetOf(query, total);
         if (offset === null) return { items: [], total, page, pageSize };
 
-        // Names and approvals only for the rows of the page: else they are looked up for all rows before
-        // it too.
+        // Names, approvals and settlements only for the rows of the page: else they are looked up for
+        // all rows before it too.
         const onPage = await matchingCases(tx, user, query)
           .with(newestFirst(tx))
           .select('seq')
@@ -69,13 +70,15 @@ export class CaseListService {
           .with(withNames(tx))
           .include('events', (events) =>
             events
-              .where({ type: 'APPROVED' })
-              .select('at')
+              .where((event) => event.type.in(['APPROVED', 'SETTLED']))
+              .select('type', 'at', 'note', 'amount')
               .orderBy((event) => event.seq.asc())
               .include('by', (person) => person.select('id', 'name')),
           )
           .all();
-        const items = rows.map((row) => toCaseSummary(toStored(row), row.events.map(toApproval)));
+        const items = rows.map((row) =>
+          toCaseSummary({ ...toStored(row), events: row.events.map(toStoredEvent) }),
+        );
         return { items, total, page, pageSize };
       },
       { isolationLevel: 'RepeatableRead' },
@@ -149,11 +152,20 @@ function toStored(row: CaseRow): StoredSummary {
   };
 }
 
-function toApproval(row: {
-  readonly at: Date;
-  readonly by: StoredApproval['by'] | null;
-}): StoredApproval {
-  return { at: row.at, by: related(row.by) };
+/** An event with its person as the ORM reads it. */
+interface EventRow extends Omit<StoredCaseEvent, 'by' | 'amount'> {
+  readonly by: StoredCaseEvent['by'] | null;
+  readonly amount: string | null;
+}
+
+function toStoredEvent({ type, at, by, note, amount }: EventRow): StoredCaseEvent {
+  return {
+    type,
+    at,
+    by: related(by),
+    note,
+    amount: amount === null ? null : toHundredths(amount),
+  };
 }
 
 /** A foreign key makes sure of the row; the ORM's type of a narrowed relation does not know that. */
@@ -178,5 +190,6 @@ function toLine(stored: StoredSummary, note: string): string[] {
     formatHundredths(stored.feeAmount),
     asSpreadsheetText(stored.createdBy.name),
     asSpreadsheetText(note),
+    formatHundredths(stored.settledAmount),
   ];
 }

@@ -2,15 +2,12 @@ import type { CaseStatus } from '@otc/contract';
 
 export type CaseAction = 'approve' | 'reject' | 'settle' | 'cancel';
 
-/** What an action can make of a case. Nothing settles a part of it yet. */
-type NextStatus = Exclude<CaseStatus, 'PARTIALLY_SETTLED'>;
-
 const NOTHING = { approve: null, reject: null, settle: null, cancel: null } as const;
 
-const NEXT: Readonly<Record<CaseStatus, Readonly<Record<CaseAction, NextStatus | null>>>> = {
+const NEXT: Readonly<Record<CaseStatus, Readonly<Record<CaseAction, CaseStatus | null>>>> = {
   PENDING: { approve: 'APPROVED', reject: 'REJECTED', settle: null, cancel: 'CANCELLED' },
   APPROVED: { approve: null, reject: null, settle: 'SETTLED', cancel: 'CANCELLED' },
-  PARTIALLY_SETTLED: NOTHING,
+  PARTIALLY_SETTLED: { approve: null, reject: null, settle: 'SETTLED', cancel: null },
   REJECTED: NOTHING,
   SETTLED: NOTHING,
   CANCELLED: NOTHING,
@@ -18,13 +15,34 @@ const NEXT: Readonly<Record<CaseStatus, Readonly<Record<CaseAction, NextStatus |
 
 /**
  * The status after the action, or `null` when a case with this status does not allow it. A pending case
- * stays pending until the last of the `approvalsMissing` before the action is given.
+ * stays pending until the last of the `approvalsMissing` before the action is given. For a settlement
+ * it is the status once nothing is left: `settlementOf` knows whether that is so.
  */
 export function nextStatus(
   status: CaseStatus,
   action: CaseAction,
   approvalsMissing: number,
-): NextStatus | null {
+): CaseStatus | null {
   if (status === 'PENDING' && action === 'approve' && approvalsMissing > 1) return 'PENDING';
   return NEXT[status][action];
+}
+
+export interface SettledPart {
+  readonly status: 'PARTIALLY_SETTLED' | 'SETTLED';
+  readonly amount: bigint;
+}
+
+/**
+ * What a settlement makes of a case of which `settled` is settled already: `asked`, or all that is left
+ * when that is `null`. The result is `null` when more is asked than is left.
+ */
+export function settlementOf(
+  amount: bigint,
+  settled: bigint,
+  asked: bigint | null,
+): SettledPart | null {
+  const left = amount - settled;
+  const part = asked ?? left;
+  if (part > left) return null;
+  return { status: part === left ? 'SETTLED' : 'PARTIALLY_SETTLED', amount: part };
 }

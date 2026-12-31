@@ -118,6 +118,15 @@ export interface Approval {
   at: string;
 }
 
+/** The event `SETTLED` of the history, as the list shows it too, with what it settled. */
+export interface Settlement {
+  amount: string;
+  reference: string;
+  /** ISO 8601 in UTC. */
+  at: string;
+  by: Person;
+}
+
 export interface Case {
   id: string;
   status: CaseStatus;
@@ -133,6 +142,10 @@ export interface Case {
   approvalsNeeded: 0 | 1 | 2;
   /** In the order in which they were given. */
   approvals: Approval[];
+  /** The sum of the settlements. */
+  settledAmount: string;
+  /** In the order in which they were made. */
+  settlements: Settlement[];
   deskId: string;
   deskName: string;
   feePct: string;
@@ -175,6 +188,7 @@ export type ErrorCode =
   | 'ALREADY_APPROVED'
   | 'CONSENT_EXPIRED'
   | 'DESK_INELIGIBLE'
+  | 'SETTLEMENT_TOO_LARGE'
   | 'IMPORT_INVALID'
   | 'TOO_MANY_ATTEMPTS';
 

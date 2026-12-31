@@ -5,7 +5,7 @@ import { useSession } from '../../lib/session';
 import { Button } from '../../ui/button';
 import { Field } from '../../ui/field';
 import { Select } from '../../ui/select';
-import { readAmount } from './amount';
+import { readAmount } from '../../lib/amount';
 import { emptyDraft, type Entry, tradeOf } from './draft';
 import { approvalWords, assetWords, clientLabel, consentWords, sideWords } from './words';
 

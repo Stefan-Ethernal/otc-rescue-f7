@@ -130,7 +130,7 @@ A known id counts as updated even when nothing changes.
 ## D12: Texts are stored as they were sent
 
 `U+0000` in a body or a query is 400, in a path 404. Lengths count code points. Reasons are stored as sent.
-`reason: null` on a cancellation counts as missing.
+`reason: null` on a cancellation counts as missing, and so does `amount: null` on a settlement (D26).
 
 - **Why:** PostgreSQL cannot store `U+0000`. A person counts an emoji as one character, not as two.
 - **Turned down:** trimming reasons. The history shows what people wrote.
@@ -259,6 +259,28 @@ settlement: its whole amount, with the reference, the time and the person of its
   what the desk's limit and the list need, and a constraint can only compare values of one row.
 - **Turned down:** tables of their own for approvals and settlements. They would say the same as the events, and
   the two could disagree.
+
+## D26: The amount of a settlement
+
+It is read like every amount of a request: a string, more than zero, with up to 12 digits and two decimals; anything
+else is 400. Missing or `null`, it is all that is left at the moment when the settlement counts. The state is checked
+before the sum, so more than is left of a case that cannot be settled is 409 `INVALID_STATE`. That includes a
+settlement that meets another one (D23), even where both would fit. `SETTLEMENT_TOO_LARGE` has no `details`; its message
+says how much is left. The same reference may be used twice, and two equal settlements one after the other are two.
+
+- **Why:** `spec/api.md` has one form of money and puts 409 before 422. Parts of a trade can be equal, and one payment
+  can cover several of them.
+- **Turned down:** refusing a repeated reference or an equal part. The contract gives a settlement no id of its own, so the
+  API cannot tell a repeated request from a second part.
+
+## D27: The rest of a case counts towards the open limit
+
+`PENDING`, `APPROVED` and `PARTIALLY_SETTLED` cases count with their amount minus what is settled, in the search, at
+creation and at approval. Settling does not lock the desk.
+
+- **Why:** what is settled no longer counts, and the rest still does. A settlement only makes room, so whoever checks the
+  limit at the same moment sees too little room at worst, never too much.
+- **Turned down:** locking the desk for a settlement too. It would hold up every trade with that desk and protect nothing.
 
 ## D29: An installation is updated with the server stopped
 

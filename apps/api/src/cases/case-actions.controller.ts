@@ -2,13 +2,11 @@ import { Controller, HttpCode, Param, Post } from '@nestjs/common';
 import type { Case, User } from '@otc/contract';
 import { z } from 'zod';
 import { AsOf, CurrentUser, Roles, ValidBody } from '../http/decorators.js';
-import { text } from '../http/schemas.js';
 import { CaseActionsService } from './case-actions.service.js';
+import { note, settlement } from './case-schemas.js';
 import { toCase } from './case-store.js';
 
-const note = text(500);
 const rejection = z.object({ reason: note });
-const settlement = z.object({ reference: note });
 const cancellation = z.object({ reason: note.nullish() }).optional();
 
 @Controller('api/cases/:id')
@@ -44,11 +42,13 @@ export class CaseActionsController {
   @HttpCode(200)
   async settle(
     @Param('id') id: string,
-    @ValidBody(settlement) { reference }: z.infer<typeof settlement>,
+    @ValidBody(settlement) { amount = null, reference }: z.infer<typeof settlement>,
     @CurrentUser() user: User,
     @AsOf() now: Date,
   ): Promise<Case> {
-    return toCase(await this.actions.act(id, { action: 'settle', user, now, note: reference }));
+    return toCase(
+      await this.actions.act(id, { action: 'settle', user, now, note: reference, amount }),
+    );
   }
 
   @Roles('TRADER', 'APPROVER')

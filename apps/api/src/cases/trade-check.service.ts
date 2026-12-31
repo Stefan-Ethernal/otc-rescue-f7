@@ -193,7 +193,10 @@ function assess(
   });
 }
 
-/** The sum of the open cases in the currency, of both teams, by the id of the desk. */
+/**
+ * What is left to settle of the open cases in the currency, of both teams, by the id of the desk
+ * (decision D27).
+ */
 async function openAmounts(
   on: Db | Tx,
   currency: string,
@@ -201,8 +204,9 @@ async function openAmounts(
 ): Promise<ReadonlyMap<string, bigint>> {
   const rows = await on.query(
     on.raw.sql`
-      SELECT "deskId", sum(amount)::numeric(30, 2) AS total FROM "case"
-      WHERE currency = ${currency} AND status IN ('PENDING', 'APPROVED') AND id <> ${exceptCaseId}
+      SELECT "deskId", sum(amount - "settledAmount")::numeric(30, 2) AS total FROM "case"
+      WHERE currency = ${currency} AND status IN ('PENDING', 'APPROVED', 'PARTIALLY_SETTLED')
+        AND id <> ${exceptCaseId}
       GROUP BY "deskId"
     `
       .returnsRow({ deskId: 'pg/text@1', total: 'pg/numeric@1' })

@@ -43,7 +43,7 @@ export const actionTexts: Record<CaseAction, ActionTexts> = {
     submit: 'Approve the case',
     busy: 'Approving…',
     meaning: ({ deskName }) =>
-      `You allow this trade to go ahead at ${deskName}. You cannot take an approval back, but the case can be cancelled until it is settled. The desk and the client's consent are checked once more.`,
+      `You allow this trade to go ahead at ${deskName}. You cannot take an approval back, but the case can be cancelled until something is settled. The desk and the client's consent are checked once more.`,
     note: null,
     isDestructive: false,
   },

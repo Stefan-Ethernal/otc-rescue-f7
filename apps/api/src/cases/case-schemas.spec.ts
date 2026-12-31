@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { z } from 'zod';
-import { createCaseRequest, tradeRequest } from './case-schemas.js';
+import { createCaseRequest, settlement, tradeRequest } from './case-schemas.js';
 
 const trade = {
   clientId: 'client-03',
@@ -32,6 +32,20 @@ describe('case schemas', () => {
     ] as const) {
       expect(tradeRequest.parse({ ...trade, amount }).amount).toBe(hundredths);
     }
+  });
+
+  it('a settlement may leave its amount out', () => {
+    const reference = 'SET-1';
+    expect(settlement.parse({ amount: '150000.5', reference })).toEqual({
+      amount: 150_000_50n,
+      reference,
+    });
+    expect(settlement.parse({ reference })).toEqual({ reference });
+    expect(settlement.parse({ amount: null, reference })).toEqual({ amount: null, reference });
+    for (const amount of ['0', '-1', '1.001', '1e3', '', 5, '1000000000000']) {
+      expect(wrongFields(settlement, { amount, reference }), `${amount}`).toEqual(['amount']);
+    }
+    expect(wrongFields(settlement, { amount: '1' })).toEqual(['reference']);
   });
 
   it('unknown fields are ignored', () => {

@@ -1,12 +1,12 @@
 import type { Case, CasePage, CaseSummary } from '@otc/contract';
 import type { Response } from 'supertest';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { type Agent, createCase } from './support/cases.js';
+import { type Agent, createCase, putInStatus } from './support/cases.js';
 import { startTestApp, TEST_TIME, type TestApp } from './support/test-app.js';
 
 const PATH = '/api/cases';
 const CSV_HEADER =
-  'id,createdAt,status,client,side,asset,currency,amount,desk,feePct,feeAmount,createdBy,note';
+  'id,createdAt,status,client,side,asset,currency,amount,desk,feePct,feeAmount,createdBy,note,settledAmount';
 const APPROVED = { amount: '400000' };
 const AT_TIDEWATER = { deskId: 'desk-tidewater' };
 const OF_ALDER = { clientId: 'client-01' };
@@ -124,6 +124,97 @@ describe('the list of cases (e2e)', () => {
     }
   });
 
+  /** Settles what is given of the case, or the rest. */
+  async function settle(id: string, reference: string, amount?: string, time = '09:00') {
+    const agent = await app.as('user-nora', `2027-03-10T${time}:00Z`);
+    const response = await agent.post(`${PATH}/${id}/settle`).send({ amount, reference });
+    expect(response.status, `${response.text}`).toBe(200);
+  }
+
+  it('the list says what is settled', async () => {
+    const none = await createCase(nora, APPROVED);
+    const once = await createCase(nora, APPROVED);
+    await settle(once.id, 'SET-1');
+    const twice = await createCase(nora, APPROVED);
+    await settle(twice.id, 'SET-2', '100000.5', '10:00');
+    await settle(twice.id, 'SET-3', '200000', '09:30'); // dated earlier, but made later
+
+    const { items } = await list(nora);
+
+    const by = { id: 'user-nora', name: 'Nora Lind' };
+    expect(
+      items.map(({ id, status, settledAmount, settlements }) => ({
+        id,
+        status,
+        settledAmount,
+        settlements,
+      })),
+    ).toEqual([
+      {
+        id: twice.id,
+        status: 'PARTIALLY_SETTLED',
+        settledAmount: '300000.50',
+        settlements: [
+          { amount: '100000.50', reference: 'SET-2', at: '2027-03-10T10:00:00.000Z', by },
+          { amount: '200000.00', reference: 'SET-3', at: '2027-03-10T09:30:00.000Z', by },
+        ],
+      },
+      {
+        id: once.id,
+        status: 'SETTLED',
+        settledAmount: '400000.00',
+        settlements: [
+          { amount: '400000.00', reference: 'SET-1', at: '2027-03-10T09:00:00.000Z', by },
+        ],
+      },
+      { id: none.id, status: 'APPROVED', settledAmount: '0.00', settlements: [] },
+    ]);
+    for (const item of items) {
+      const { events, ...summary } = (await nora.get(`${PATH}/${item.id}`)).body as Case;
+      expect(events.length).toBeGreaterThan(0);
+      expect(item).toEqual(summary);
+    }
+  });
+
+  it('the partly settled cases can be listed and exported', async () => {
+    const parts: string[] = [];
+    for (const amount of ['0.01', '399999.99']) {
+      const { id } = await createCase(nora, APPROVED);
+      await settle(id, 'SET-1', amount);
+      parts.unshift(id);
+    }
+    for (const status of ['PENDING', 'APPROVED', 'REJECTED', 'SETTLED', 'CANCELLED'] as const) {
+      await putInStatus(app, await createCase(nora, APPROVED), status);
+    }
+    const sumsOf = async (query: object) => {
+      const file = await nora.get(`${PATH}/export`).query(query);
+      expect(file.status, `${file.text}`).toBe(200);
+      const [header, ...lines] = file.text.trimEnd().split('\n');
+      expect(header).toBe(CSV_HEADER);
+      expect(header).toMatch(/,note,settledAmount$/);
+      return lines.map((line) => {
+        const fields = line.split(',');
+        return [fields[0], fields[2], fields.at(-1)];
+      });
+    };
+
+    const partly = { status: 'PARTIALLY_SETTLED' };
+    expect(await idsOf(nora, partly)).toEqual(parts);
+    expect(await sumsOf(partly)).toEqual([
+      [parts[0], 'PARTIALLY_SETTLED', '399999.99'],
+      [parts[1], 'PARTIALLY_SETTLED', '0.01'],
+    ]);
+    expect((await sumsOf({})).map(([, ...rest]) => rest)).toEqual([
+      ['CANCELLED', '0.00'],
+      ['SETTLED', '400000.00'],
+      ['REJECTED', '0.00'],
+      ['APPROVED', '0.00'],
+      ['PENDING', '0.00'],
+      ['PARTIALLY_SETTLED', '399999.99'],
+      ['PARTIALLY_SETTLED', '0.01'],
+    ]);
+  });
+
   it('a page after the last one is empty', async () => {
     const created: string[] = [];
     for (let count = 0; count < 25; count += 1) created.unshift((await createCase(nora)).id);
@@ -233,7 +324,6 @@ describe('the list of cases (e2e)', () => {
     for (const query of [
       'status=OPEN',
       'status=pending',
-      'status=PARTIALLY_SETTLED',
       'page=0',
       'page=1.5',
       'page=abc',

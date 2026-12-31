@@ -1,4 +1,4 @@
-import { formatMoney } from '../../lib/format';
+import { formatMoney } from './format';
 
 export type AmountReading =
   /** With exactly two decimals, as the API answers it. */
@@ -48,7 +48,8 @@ function problem(sentence: string): AmountReading {
   return { ok: false, problem: sentence };
 }
 
-function hundredths(amount: string): bigint {
+/** An amount with two decimals, as the API writes it, as a whole number. */
+export function hundredths(amount: string): bigint {
   return BigInt(amount.replace('.', ''));
 }
 

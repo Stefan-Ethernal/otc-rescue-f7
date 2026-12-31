@@ -64,7 +64,7 @@ test.describe('a rescued trade from request to file', () => {
       const lines = (await readFile(await (await saving).path(), 'utf8')).trimEnd().split('\n');
       expect(lines.slice(1)).toEqual([
         `${id},2027-03-10T09:00:00.000Z,SETTLED,Copperfield Assets,BUY,BTC,EUR,600000.00,` +
-          'Quarry Lane Markets,0.40,2400.00,Nora Lind,QLM-2027-0310',
+          'Quarry Lane Markets,0.40,2400.00,Nora Lind,QLM-2027-0310,600000.00',
       ]);
     });
   }

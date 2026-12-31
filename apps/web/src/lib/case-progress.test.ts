@@ -1,6 +1,6 @@
 import type { CaseSummary, Role, User } from '@otc/contract';
 import { describe, expect, it } from 'vitest';
-import { approvalsMissing, waitsFor } from './case-progress';
+import { amountLeft, approvalsMissing, waitsFor } from './case-progress';
 
 function person(id: string, role: Role = 'APPROVER'): User {
   const teamId = role === 'ADMIN' ? null : 'team-north';
@@ -21,6 +21,8 @@ function caseWith(status: CaseSummary['status'], ...approvers: string[]): CaseSu
     amount: '2000000.00',
     approvalsNeeded: 2,
     approvals: approvers.map((id) => ({ by: { id, name: id }, at: '2027-03-10T10:00:00.000Z' })),
+    settledAmount: '0.00',
+    settlements: [],
     deskId: 'desk-quarry',
     deskName: 'Quarry Lane Markets',
     feePct: '0.40',
@@ -43,7 +45,7 @@ describe('waitsFor', () => {
     expect(waitsFor(person('adam', 'ADMIN'), caseWith('PENDING'))).toBe(false);
   });
 
-  it.each(['APPROVED', 'REJECTED', 'SETTLED', 'CANCELLED'] as const)(
+  it.each(['APPROVED', 'PARTIALLY_SETTLED', 'REJECTED', 'SETTLED', 'CANCELLED'] as const)(
     '%s waits for nobody',
     (status) => {
       expect(waitsFor(person('noah'), caseWith(status, 'nadia'))).toBe(false);
@@ -57,10 +59,23 @@ describe('approvalsMissing', () => {
     expect(approvalsMissing(caseWith('PENDING', 'nadia'))).toBe(1);
   });
 
-  it.each(['APPROVED', 'REJECTED', 'SETTLED', 'CANCELLED'] as const)(
+  it.each(['APPROVED', 'PARTIALLY_SETTLED', 'REJECTED', 'SETTLED', 'CANCELLED'] as const)(
     'nothing is missing with one of two approvals: %s',
     (status) => {
       expect(approvalsMissing(caseWith(status, 'nadia'))).toBe(0);
     },
   );
+});
+
+it.each([
+  ['400000.00', '0.00', '400000.00'],
+  ['400000.00', '150000.50', '249999.50'],
+  ['400000.00', '399999.99', '0.01'],
+  ['400000.00', '399999.90', '0.10'],
+  ['400000.00', '400000.00', '0.00'],
+  // Neither these nor their difference fit into a JavaScript number with cents.
+  ['999999999999.99', '0.01', '999999999999.98'],
+  ['999999999999.99', '123456789012.34', '876543210987.65'],
+])('of %s, with %s settled, %s is left', (amount, settledAmount, left) => {
+  expect(amountLeft({ ...caseWith('PARTIALLY_SETTLED'), amount, settledAmount })).toBe(left);
 });

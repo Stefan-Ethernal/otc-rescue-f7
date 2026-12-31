@@ -60,6 +60,8 @@ function pendingCases(...creators: User[]) {
     amount: '600000.00',
     approvalsNeeded: 1,
     approvals: [],
+    settledAmount: '0.00',
+    settlements: [],
     deskId: 'desk-quarry',
     deskName: 'Quarry Lane Markets',
     feePct: '0.40',

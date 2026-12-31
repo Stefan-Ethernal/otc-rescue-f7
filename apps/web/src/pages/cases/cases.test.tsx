@@ -40,6 +40,8 @@ function caseNumber(n: number): CaseSummary {
     amount: '600000.00',
     approvalsNeeded: 1,
     approvals: [],
+    settledAmount: isEven ? '0.00' : '600000.00',
+    settlements: [],
     deskId: isEven ? quarry.id : tidewater.id,
     deskName: isEven ? quarry.name : tidewater.name,
     feePct: '0.40',
@@ -138,7 +140,7 @@ it('a new filter starts at the first page', async () => {
 });
 
 it('a partly settled case waits for the team', async () => {
-  server.use(listOf([{ ...caseNumber(1), status: 'PARTIALLY_SETTLED' }]));
+  server.use(listOf([{ ...caseNumber(1), status: 'PARTIALLY_SETTLED', settledAmount: '0.01' }]));
   await open('/cases');
   expect(await main().findByText('Waiting for the team to settle the rest')).toBeVisible();
 });

@@ -21,7 +21,9 @@ function wholeNumber(max: number) {
 
 /** What narrows the list and its export. */
 export const caseFilter = z.object({
-  status: queryValue(z.enum(['PENDING', 'APPROVED', 'REJECTED', 'SETTLED', 'CANCELLED'])),
+  status: queryValue(
+    z.enum(['PENDING', 'APPROVED', 'PARTIALLY_SETTLED', 'REJECTED', 'SETTLED', 'CANCELLED']),
+  ),
   deskId: queryValue(z.string()),
   q: queryValue(z.string()),
 });

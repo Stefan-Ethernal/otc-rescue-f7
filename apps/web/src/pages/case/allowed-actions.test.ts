@@ -20,6 +20,8 @@ function caseOf(creator: string, status: CaseStatus): Case {
     amount: '600000.00',
     approvalsNeeded: 1,
     approvals: [],
+    settledAmount: '0.00',
+    settlements: [],
     deskId: 'desk-quarry',
     deskName: 'Quarry Lane Markets',
     feePct: '0.40',
@@ -34,14 +36,6 @@ const own = 'Me';
 const other = 'Nora';
 
 describe('only possible actions are offered', () => {
-  it('nobody can act on a partly settled case yet', () => {
-    for (const role of ['TRADER', 'APPROVER', 'ADMIN'] as const) {
-      const c = caseOf(own, 'PARTIALLY_SETTLED');
-      expect(allowedActions(person(own, role), c)).toEqual([]);
-      expect(whyNot(person(own, role), c)).toBeNull();
-    }
-  });
-
   it.each<[Role, string, CaseStatus, CaseAction[], RegExp]>([
     ['TRADER', own, 'PENDING', ['cancel'], /^An approver of team North/],
     ['TRADER', other, 'PENDING', [], /approver of team North.*Only Nora.*can cancel/],
@@ -51,6 +45,17 @@ describe('only possible actions are offered', () => {
     ['APPROVER', other, 'PENDING', ['approve', 'reject', 'cancel'], /^nobody else$/],
     ['APPROVER', own, 'APPROVED', ['settle', 'cancel'], /^nobody else$/],
     ['APPROVER', other, 'APPROVED', ['settle', 'cancel'], /^nobody else$/],
+    ['TRADER', own, 'PARTIALLY_SETTLED', ['settle'], /^nobody else$/],
+    ['TRADER', other, 'PARTIALLY_SETTLED', ['settle'], /^nobody else$/],
+    ['APPROVER', own, 'PARTIALLY_SETTLED', ['settle'], /^nobody else$/],
+    ['APPROVER', other, 'PARTIALLY_SETTLED', ['settle'], /^nobody else$/],
+    [
+      'ADMIN',
+      other,
+      'PARTIALLY_SETTLED',
+      [],
+      /^As an administrator you can only look\. A trader or an approver of team North settles the rest\.$/,
+    ],
     ['ADMIN', other, 'PENDING', [], /only look.*approver of team North/],
     ['ADMIN', other, 'APPROVED', [], /only look.*trader or an approver of team North/],
   ])('%s, case of %s, %s', (role, creator, status, actions, sentence) => {

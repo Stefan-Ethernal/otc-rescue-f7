@@ -10,7 +10,7 @@ import type {
 } from '@otc/contract';
 import { formatDay, formatMoney } from '../../lib/format';
 import { jurisdictionName, zoneWords } from '../../lib/words';
-import { approvalLimit, needsApproval } from './amount';
+import { approvalLimit, needsApproval } from '../../lib/amount';
 
 export const sideWords: Record<Side, string> = { BUY: 'Buy', SELL: 'Sell' };
 

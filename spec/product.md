@@ -35,8 +35,9 @@ for these reasons, given in this order:
 5. `NO_AGREEMENT`: we have no agreement with the desk.
 6. `PAST_CUTOFF`: in the desk's timezone it is at or after the desk's `cutoff`, or a Saturday or Sunday.
 7. `OPEN_LIMIT_REACHED`: with this trade, the desk's open cases in this currency would come to more than its
-   `openLimit`. Open cases are the pending and the approved ones, of both teams together: the desk sees us as
-   one firm. Coming to exactly the limit is fine.
+   `openLimit`. Open cases are the pending, the approved and the partially settled ones, of both teams together: the
+   desk sees us as one firm. What is settled of a case no longer counts; the rest still does. Coming to exactly the limit
+   is fine.
 
 The numbers of a desk apply in the currency of the trade; nothing is converted.
 
@@ -59,8 +60,13 @@ can be requested; the client is still shown, with the reason.
 - Cases that were already waiting when the second approval was introduced follow the new rule. Cases that were approved
   before stay approved.
 - A rejection needs a reason. One rejection is enough to end the case, also after the first approval.
-- An approved case is settled with the reference of the settlement. Then it is `SETTLED`.
-- A pending or an approved case can be cancelled, with a reason if there is one.
+- An approved case is settled by one settlement or by several, each with an amount and a reference. Until they reach the
+  amount of the case, it is `PARTIALLY_SETTLED`; then it is `SETTLED`. They can never come to more than the amount of the case.
+- A settlement without an amount settles all that is left.
+- A pending or an approved case can be cancelled, with a reason if there is one. A partially settled case can no longer be
+  cancelled; it can only be settled further.
+- A case that was settled before settlements had amounts has one settlement: its whole amount, with the reference, the
+  time and the person it had.
 - `REJECTED`, `SETTLED` and `CANCELLED` are final.
 - Nobody can create a case twice by accident, whatever happens to the network or the button. Two people
   who act on one case at the same moment cannot both succeed, and the desk's limit holds then too. Only two approvers who
