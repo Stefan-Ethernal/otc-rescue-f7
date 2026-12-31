@@ -124,12 +124,12 @@ async function settledCasesOf(url: string): Promise<SettlementRow[]> {
 }
 
 /**
- * What stage 1 answered for its cases, newest first, made from its rows alone, with the approvals that
- * every case shows since.
+ * What stage 1 answered for its cases, newest first, made from its rows alone, with the approvals and
+ * the settlements that every case shows since.
  */
 async function answersOfStage1(url: string): Promise<Case[]> {
   const cases = await rowsOf<
-    Omit<CaseSummary, 'createdAt' | 'createdBy' | 'approvals'> & {
+    Omit<CaseSummary, 'createdAt' | 'createdBy' | 'approvals' | 'settlements'> & {
       createdAt: Date;
       createdById: string;
       createdByName: string;
@@ -140,7 +140,8 @@ async function answersOfStage1(url: string): Promise<Case[]> {
             c.currency, c.amount, c."deskId", d.name AS "deskName", c."feePct", c."feeAmount",
             c."createdAt", c."createdById", u.name AS "createdByName",
             CASE WHEN c.amount > 1500000 THEN 2 WHEN c.amount > 500000 THEN 1 ELSE 0 END
-              AS "approvalsNeeded"
+              AS "approvalsNeeded",
+            CASE WHEN c.status = 'SETTLED' THEN c.amount ELSE 0.00 END AS "settledAmount"
      FROM "case" c JOIN client l ON l.id = c."clientId" JOIN desk d ON d.id = c."deskId"
           JOIN "user" u ON u.id = c."createdById"
      ORDER BY c."createdAt" DESC, c.seq DESC`,
@@ -153,6 +154,14 @@ async function answersOfStage1(url: string): Promise<Case[]> {
     approvals: events
       .filter(({ caseId, type }) => caseId === summary.id && type === 'APPROVED')
       .map(({ at, byId, by }) => ({ by: { id: byId, name: by }, at: at.toISOString() })),
+    settlements: events
+      .filter(({ caseId, type }) => caseId === summary.id && type === 'SETTLED')
+      .map(({ at, byId, by, note }) => ({
+        amount: summary.amount,
+        reference: note!,
+        at: at.toISOString(),
+        by: { id: byId, name: by },
+      })),
     events: events
       .filter(({ caseId }) => caseId === summary.id)
       .map(({ type, at, byId, by, note }) => ({
@@ -348,6 +357,8 @@ describe('an installation of stage 1 (e2e)', () => {
         ...created,
         status: 'SETTLED',
         approvals,
+        settledAmount: '600000.50',
+        settlements: [{ amount: '600000.50', reference: settlement.note, at, by: settlement.by }],
         events: [...created.events, approval, settlement],
       },
     ]);
@@ -392,13 +403,18 @@ describe('an installation of stage 1 (e2e)', () => {
       expect([again.status, again.body]).toMatchObject([409, { code: 'INVALID_STATE' }]);
     }
     expect(await read(approved.id)).toEqual(approved);
-    const settled = await nora
-      .post(`/api/cases/${approved.id}/settle`)
-      .send({ reference: 'SET-2027-002' });
-    expect([settled.status, settled.body]).toMatchObject([
-      200,
-      { status: 'SETTLED', approvalsNeeded: 2, approvals: [byNoah] },
-    ]);
+    for (const [amount, status, settledAmount] of [
+      ['500000', 'PARTIALLY_SETTLED', '500000.00'],
+      [undefined, 'SETTLED', '2000000.00'],
+    ] as const) {
+      const settled = await nora
+        .post(`/api/cases/${approved.id}/settle`)
+        .send({ amount, reference: 'SET-2027-002' });
+      expect([settled.status, settled.body]).toMatchObject([
+        200,
+        { status, settledAmount, approvalsNeeded: 2, approvals: [byNoah] },
+      ]);
+    }
 
     expect(await read('case-0009')).toMatchObject({
       amount: '2000000.00',
@@ -422,6 +438,25 @@ describe('an installation of stage 1 (e2e)', () => {
       status: 'APPROVED',
       approvals: [byNadia, byNoah],
     });
+  });
+
+  it('a case settled in stage 1 shows its one settlement', async () => {
+    const database = await stage1('settlement');
+    const then = await settledCasesOf(database.url);
+    expect(then).toHaveLength(6);
+    await runScript(database.url, 'db:migrate');
+    const adam = await (await appOn(database)).as('user-adam');
+
+    for (const { caseId, settled, note, at, byId, by } of then) {
+      expect((await adam.get(`/api/cases/${caseId}`)).body).toMatchObject({
+        status: 'SETTLED',
+        amount: settled,
+        settledAmount: settled,
+        settlements: [
+          { amount: settled, reference: note, at: at.toISOString(), by: { id: byId, name: by } },
+        ],
+      });
+    }
   });
 
   it('cases of stage 1 are read as before', async () => {
@@ -461,6 +496,7 @@ describe('an installation of stage 1 (e2e)', () => {
         c.createdBy.name,
         // A spreadsheet must not take it for a formula.
         (c.events.at(-1)?.note ?? '').replace(/^(?=[=+\-@])/, "'"),
+        c.settledAmount,
       ]),
     );
   });

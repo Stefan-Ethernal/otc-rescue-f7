@@ -52,8 +52,6 @@ export function readStatus(value: string | null): CaseStatus | undefined {
 }
 
 function isStatus(value: string): value is CaseStatus {
-  // The API refuses it as a filter, because spec/api.md does not name it yet.
-  if (value === 'PARTIALLY_SETTLED') return false;
   return Object.hasOwn(statusWords, value);
 }
 

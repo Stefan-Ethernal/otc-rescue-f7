@@ -2,7 +2,13 @@ import type { CreateCaseRequest, IneligibilityReason } from '@otc/contract';
 import { randomUUID } from 'node:crypto';
 import type { Response } from 'supertest';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { type Agent, caseRequest, createCase, putInStatus } from './support/cases.js';
+import {
+  type Agent,
+  caseRequest,
+  createCase,
+  fillTidewater,
+  putInStatus,
+} from './support/cases.js';
 import { startTestApp, type TestApp } from './support/test-app.js';
 
 /** The last hours of Bramble & Finch's consent, and a time after it. */
@@ -91,6 +97,8 @@ describe('creating and reading a case (e2e)', () => {
       createdAt: at,
       createdBy: by,
       approvals: [],
+      settledAmount: '0.00',
+      settlements: [],
       events: [{ type: 'CREATED', at, by, note: null }],
     };
     expect([upTo.status, upTo.body]).toEqual([
@@ -226,6 +234,26 @@ describe('creating and reading a case (e2e)', () => {
       'Tidewater Exchange',
     );
     expect((await create(nora, { ...AT_TIDEWATER, amount: '599999.50' })).status).toBe(201);
+  });
+
+  it('what is settled frees the limit, the rest does not', async () => {
+    for (const [agent, clientId] of [
+      [() => nora, 'client-03'],
+      [() => sami, 'client-11'],
+    ] as const) {
+      await app.reset();
+      nora = await app.as('user-nora');
+      sami = await app.as('user-sami');
+      await fillTidewater(app, nora, sami);
+      const trade = { ...AT_TIDEWATER, clientId };
+
+      expectIneligible(
+        await create(agent(), { ...trade, amount: '400000.51' }),
+        ['OPEN_LIMIT_REACHED'],
+        'Tidewater Exchange',
+      );
+      expect((await create(agent(), { ...trade, amount: '400000.50' })).status).toBe(201);
+    }
   });
 
   it('a repeated request id answers the first case, for its sender only', async () => {

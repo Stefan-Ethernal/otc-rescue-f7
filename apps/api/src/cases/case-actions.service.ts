@@ -2,8 +2,9 @@ import { Injectable, Logger } from '@nestjs/common';
 import type { CaseEventType, CaseStatus, User } from '@otc/contract';
 import type { Tx } from '../db/db.js';
 import { DbService } from '../db/db.service.js';
-import { type CaseAction, nextStatus } from '../domain/case-life.js';
+import { type CaseAction, nextStatus, settlementOf } from '../domain/case-life.js';
 import { approvalsNeeded } from '../domain/desk-rules.js';
+import { formatHundredths } from '../domain/money.js';
 import { ApiError } from '../http/api-error.js';
 import {
   approvalsOf,
@@ -39,14 +40,25 @@ const EVENT_OF: Readonly<Record<CaseAction, CaseEventType>> = {
   cancel: 'CANCELLED',
 };
 
-/** What a person does to a case. */
-export interface Act {
-  readonly action: CaseAction;
+interface ActBase {
   readonly user: User;
   readonly now: Date;
   /** The reason or the reference. */
   readonly note: string | null;
 }
+
+interface Settling extends ActBase {
+  readonly action: 'settle';
+  /** What it settles, in hundredths; `null` for all that is left. */
+  readonly amount: bigint | null;
+}
+
+interface OtherAct extends ActBase {
+  readonly action: Exclude<CaseAction, 'settle'>;
+}
+
+/** What a person does to a case. */
+export type Act = Settling | OtherAct;
 
 @Injectable()
 export class CaseActionsService {
@@ -72,11 +84,8 @@ export class CaseActionsService {
     return stored;
   }
 
-  private async actLocked(
-    tx: Tx,
-    seen: StoredCase,
-    { action, user, now, note }: Act,
-  ): Promise<StoredCase> {
+  private async actLocked(tx: Tx, seen: StoredCase, act: Act): Promise<StoredCase> {
+    const { action, user, now, note } = act;
     const stored = await this.cases.lock(tx, seen.id, teamSeenBy(user));
     if (!stored) throw await this.cases.notFound(tx, seen.id, user);
 
@@ -98,15 +107,14 @@ export class CaseActionsService {
       const trade = await this.trades.lockForTrade(tx, stored);
       await this.trades.requirePossible(tx, trade, now, stored.id);
     }
-    const amount = action === 'settle' ? stored.amount : null;
-    return this.cases.append(tx, stored, {
-      status,
-      type: EVENT_OF[action],
-      at: now,
-      by: user,
-      note,
-      amount,
-    });
+    const change = { type: EVENT_OF[action], at: now, by: user, note };
+    if (act.action !== 'settle') {
+      return this.cases.append(tx, stored, { ...change, status, amount: null });
+    }
+    // From the locked case, because what is left may have changed since it was first read.
+    const settled = settlementOf(stored.amount, stored.settledAmount, act.amount);
+    if (!settled) throw tooLarge(stored);
+    return this.cases.append(tx, stored, { ...change, ...settled });
   }
 }
 
@@ -133,6 +141,14 @@ function invalidState(status: CaseStatus, action: CaseAction): ApiError {
     'INVALID_STATE',
     `This case is ${STATUS_WORDS[status]}, so it cannot be ${ACTION_WORDS[action]}. ` +
       'Its history shows what happened.',
+  );
+}
+
+function tooLarge({ amount, settledAmount, currency }: StoredCase): ApiError {
+  const left = formatHundredths(amount - settledAmount).replaceAll(/\B(?=(?:\d{3})+\.)/g, ',');
+  return new ApiError(
+    'SETTLEMENT_TOO_LARGE',
+    `Only ${left} ${currency} of this case is left to settle. Please enter that amount or less.`,
   );
 }
 

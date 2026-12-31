@@ -30,7 +30,9 @@ describe('the query of the list', () => {
   });
 
   it('takes one status that a case can have', () => {
-    expect(caseFilter.parse({ status: 'SETTLED' })).toEqual({ status: 'SETTLED' });
+    for (const status of ['SETTLED', 'PARTIALLY_SETTLED']) {
+      expect(caseFilter.parse({ status })).toEqual({ status });
+    }
     for (const status of ['OPEN', 'settled', ['PENDING', 'SETTLED']]) {
       expect(caseFilter.safeParse({ status }).success, `status ${String(status)}`).toBe(false);
     }

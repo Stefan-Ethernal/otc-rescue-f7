@@ -285,7 +285,114 @@ describe('acting at the same moment (e2e)', () => {
       const settled = await expectOneWinner(settledTwice, responses);
       const note = responses[0]!.status === 200 ? 'SET-A' : 'SET-B';
       expect(settled.events.at(-1)!.note).toBe(note);
+
+      const { id } = await createCase(nora, { amount: '500000' });
+      const requests = [settlePart(noah, id, '200000'), () => act(nora, id, 'cancel')];
+      const isPartFirst = round % 2 === 0;
+      const met = await meet(holdCase(id), isPartFirst ? requests : requests.toReversed(), {
+        inOrder: true,
+      });
+      expect(outcomes(met)).toEqual([200, '409 INVALID_STATE']);
+      expect(await settledOf(id)).toEqual(
+        isPartFirst ? ['PARTIALLY_SETTLED', '200000.00', ['200000.00']] : ['CANCELLED', '0.00', []],
+      );
     }
+  });
+
+  const settlePart = (agent: Agent, id: string, amount: string, reference = 'SET-1') => {
+    return () => act(agent, id, 'settle', { amount, reference });
+  };
+
+  /** Status, sum and parts of the case, whose settlements are its events `SETTLED`. */
+  async function settledOf(id: string): Promise<[string, string, string[]]> {
+    const c = await stored(id);
+    expect(c.settlements.map(({ by, at, reference }) => ({ by, at, note: reference }))).toEqual(
+      c.events
+        .filter(({ type }) => type === 'SETTLED')
+        .map(({ by, at, note }) => ({ by, at, note })),
+    );
+    return [c.status, c.settledAmount, c.settlements.map(({ amount }) => amount)];
+  }
+
+  it('settlements that meet never exceed the amount', async () => {
+    const create = () => createCase(nora, { amount: '400000' });
+    /** The first counts, and the second is refused although the case would allow some of them. */
+    async function expectFirstCounts(
+      id: string,
+      requests: readonly (() => Promise<Response>)[],
+      amount: string,
+    ): Promise<void> {
+      const met = await meet(holdCase(id), requests, { inOrder: true });
+      expect(outcomes(met)).toEqual([200, '409 INVALID_STATE']);
+      expect(await settledOf(id)).toEqual(['PARTIALLY_SETTLED', amount, [amount]]);
+    }
+
+    for (let round = 0; round < ROUNDS; round += 1) {
+      const isLargeFirst = round % 2 === 0;
+
+      const tooMuch = await create();
+      const parts = [
+        settlePart(nora, tooMuch.id, '300000'),
+        settlePart(noah, tooMuch.id, '200000'),
+      ];
+      await expectFirstCounts(
+        tooMuch.id,
+        isLargeFirst ? parts : parts.toReversed(),
+        isLargeFirst ? '300000.00' : '200000.00',
+      );
+
+      const bothFit = await create();
+      const small = [
+        settlePart(nora, bothFit.id, '200000'),
+        settlePart(noah, bothFit.id, '100000'),
+      ];
+      await expectFirstCounts(
+        bothFit.id,
+        isLargeFirst ? small : small.toReversed(),
+        isLargeFirst ? '200000.00' : '100000.00',
+      );
+    }
+
+    const twice = await create();
+    const same = settlePart(nora, twice.id, '100000');
+    await expectFirstCounts(twice.id, [same, same], '100000.00');
+
+    // More than is left by then, but whoever sent it has not seen the first part.
+    const late = await create();
+    const [part, all] = [
+      settlePart(nora, late.id, '300000'),
+      settlePart(noah, late.id, '400000'),
+    ] as const;
+    await expectFirstCounts(late.id, [part, all], '300000.00');
+    expect(outcomes([await all()])).toEqual(['422 SETTLEMENT_TOO_LARGE']);
+
+    // All that is left is worked out when it counts, never from what was read before.
+    const rest = await create();
+    const settleRest = () => act(noah, rest.id, 'settle', { reference: 'SET-2' });
+    await expectFirstCounts(
+      rest.id,
+      [settlePart(nora, rest.id, '300000'), settleRest],
+      '300000.00',
+    );
+    expect(outcomes([await settleRest()])).toEqual([200]);
+    expect(await settledOf(rest.id)).toEqual(['SETTLED', '400000.00', ['300000.00', '100000.00']]);
+  });
+
+  it('settling does not wait for the desk', async () => {
+    const { id, deskId } = await createCase(nora, { amount: '400000' });
+
+    const status = await app.db.transaction(
+      async (tx) => {
+        await tx.orm.public.Desk.where({ id: deskId }).forUpdate().first();
+        const settling = nora
+          .post(`/api/cases/${id}/settle`)
+          .send({ amount: '100000', reference: 'SET-1' });
+        return (await settling.timeout(5_000)).status;
+      },
+      { timeout: 10_000 },
+    );
+
+    expect(status).toBe(200);
   });
 
   it('approvals and new cases share the limit', async () => {

@@ -145,7 +145,7 @@ const eligibility = object({
 });
 const caseFields = {
   id: text,
-  status: oneOf('PENDING', 'APPROVED', 'REJECTED', 'SETTLED', 'CANCELLED'),
+  status: oneOf('PENDING', 'APPROVED', 'PARTIALLY_SETTLED', 'REJECTED', 'SETTLED', 'CANCELLED'),
   teamId: text,
   clientId: text,
   clientName: text,
@@ -155,6 +155,8 @@ const caseFields = {
   amount: money,
   approvalsNeeded: oneOf(0, 1, 2),
   approvals: list(object({ by: person, at: time })),
+  settledAmount: money,
+  settlements: list(object({ amount: money, reference: text, at: time, by: person })),
   deskId: text,
   deskName: text,
   feePct: money,
@@ -171,7 +173,18 @@ const event = object({
 /** By the amount: above 500,000.00 one, above 1,500,000.00 two. */
 const approvalsFor = (amount: unknown): number =>
   [500_000, 1_500_000].filter((limit) => Number(amount) > limit).length;
-/** Fields and more: what a case says about its approvals fits its amount and its status. */
+/** An amount with two decimals in hundredths; anything else is reported by its shape. */
+const hundredths = (value: unknown): bigint => {
+  const digits = String(value).replace('.', '');
+  return /^\d+$/.test(digits) ? BigInt(digits) : 0n;
+};
+/** What a case with this status may have settled, and whether it is that much. */
+function isSettledLike(status: unknown, settled: bigint, amount: bigint): boolean {
+  if (status === 'SETTLED') return settled === amount;
+  if (status === 'PARTIALLY_SETTLED') return settled > 0n && settled < amount;
+  return settled === 0n;
+}
+/** Fields and more: what a case says about its approvals and settlements fits its amount and its status. */
 function caseWith(fields: Record<string, Shape>): Shape {
   return (value, where) => {
     object(fields)(value, where);
@@ -182,15 +195,32 @@ function caseWith(fields: Record<string, Shape>): Shape {
     // Only because the database of this check has no older cases: those may be approved with one of two.
     if (status === 'APPROVED') same(`${where}: approvals`, given, needed);
     if (status === 'PENDING' && given >= Number(needed)) report(where, 'waits for no approval');
+    const settled = hundredths(get(value, 'settledAmount'));
+    const sum = listOf(get(value, 'settlements'))
+      .map((settlement) => hundredths(get(settlement, 'amount')))
+      .reduce((total, amount) => total + amount, 0n);
+    if (settled !== sum) report(`${where}.settledAmount`, `is ${settled}, not the sum ${sum}`);
+    if (!isSettledLike(status, settled, hundredths(get(value, 'amount'))))
+      report(`${where}.settledAmount`, `does not fit ${String(status)}`);
   };
 }
 const caseOfList = caseWith(caseFields);
 const wholeCase: Shape = (value, where) => {
   caseWith({ ...caseFields, events: list(event) })(value, where);
-  const approvals = listOf(get(value, 'events'))
-    .filter((each) => get(each, 'type') === 'APPROVED')
-    .map((each) => ({ by: get(each, 'by'), at: get(each, 'at') }));
+  const eventsOf = (type: string) =>
+    listOf(get(value, 'events')).filter((each) => get(each, 'type') === type);
+  const approvals = eventsOf('APPROVED').map((each) => ({
+    by: get(each, 'by'),
+    at: get(each, 'at'),
+  }));
   same(`${where}.approvals`, get(value, 'approvals'), approvals);
+  const partOf = (each: unknown, reference: string) =>
+    [reference, 'at', 'by'].map((key) => get(each, key));
+  same(
+    `${where}.settlements`,
+    listOf(get(value, 'settlements')).map((each) => partOf(each, 'reference')),
+    eventsOf('SETTLED').map((each) => partOf(each, 'note')),
+  );
 };
 const casePage = object({
   items: list(caseOfList),
@@ -468,11 +498,64 @@ async function checkApprovals(trader: string, first: string, second: string): Pr
   expectApproved(await approve(second), 'APPROVED', ['Nadia Berg', 'Noah Vance']);
   expectError(await approve(first), 'INVALID_STATE', ' (approved by both)');
 
-  const { body } = await call(`GET /api/cases/${id}`, { cookie: trader });
-  const list = await call(`GET /api/cases?q=${id}`, { cookie: trader });
+  await checkInList(id, trader);
+}
+
+/** The list shows the case as its own route does. */
+async function checkInList(id: string, cookie: string): Promise<void> {
+  const { body } = await call(`GET /api/cases/${id}`, { cookie });
+  const list = await call(`GET /api/cases?q=${id}`, { cookie });
   const [item] = listOf(get(list.body, 'items'));
   for (const key of Object.keys(caseFields))
     same(`the case in the list: ${key}`, get(item, key), get(body, key));
+}
+
+/** Parts by two people up to exactly the amount, the filter for what is between, and the file. */
+async function checkSettlements(trader: string, approver: string): Promise<void> {
+  const id = await createCase(trader, SMALL);
+  const act = (cookie: string, action: string, json: object) =>
+    call(`POST /api/cases/${id}/${action}`, { cookie, json });
+  const expectSettled = (answer: Answer, status: string, sum: string, parts: string[]) => {
+    const body = expectAnswer(answer, 200, wholeCase);
+    same('settle: status', get(body, 'status'), status);
+    same('settle: last event', get(listOf(get(body, 'events')).at(-1), 'type'), 'SETTLED');
+    same('settle: settledAmount', get(body, 'settledAmount'), sum);
+    const amounts = listOf(get(body, 'settlements')).map((part) => get(part, 'amount'));
+    same('settle: settlements', amounts, parts);
+  };
+  const inFile = async (query: string) => {
+    const file = await call(`GET /api/cases/export?${query}`, { cookie: trader });
+    const lines = String(file.body).trimEnd().split('\n').slice(1);
+    return lines.map((line) => line.split(',')).map((fields) => [fields[0], fields.at(-1)]);
+  };
+  for (const amount of ['0', '1.001', 5])
+    expectError(await act(trader, 'settle', { amount, reference: 'S-3' }), 'VALIDATION_ERROR');
+  expectError(
+    await act(trader, 'settle', { amount: '100000.01', reference: 'S-3' }),
+    'SETTLEMENT_TOO_LARGE',
+  );
+  const first = await act(trader, 'settle', { amount: '40000.5', reference: 'S-3' });
+  expectSettled(first, 'PARTIALLY_SETTLED', '40000.50', ['40000.50']);
+  await checkInList(id, trader);
+  const partly = await call('GET /api/cases?status=PARTIALLY_SETTLED', { cookie: trader });
+  const found = listOf(get(expectAnswer(partly, 200, casePage), 'items'));
+  same(
+    'the partially settled cases',
+    found.map((each) => get(each, 'id')),
+    [id],
+  );
+  same('their file', await inFile('status=PARTIALLY_SETTLED'), [[id, '40000.50']]);
+  expectError(await act(trader, 'cancel', {}), 'INVALID_STATE', ' (partially settled)');
+  expectError(
+    await act(approver, 'settle', { amount: '59999.51', reference: 'S-4' }),
+    'SETTLEMENT_TOO_LARGE',
+    ' (more than is left)',
+  );
+  const rest = await act(approver, 'settle', { amount: null, reference: 'S-4' });
+  expectSettled(rest, 'SETTLED', '100000.00', ['40000.50', '59999.50']);
+  const late = await act(trader, 'settle', { amount: '999999', reference: 'S-5' });
+  expectError(late, 'INVALID_STATE', ' (409 before 422)');
+  await checkInList(id, trader);
 }
 
 /** Paging, searching and the header of the export. */
@@ -595,6 +678,7 @@ async function checkAll(): Promise<void> {
   await checkExamples(trader);
   await checkRoutes(cookies);
   await checkApprovals(trader, approver, await signIn('noah'));
+  await checkSettlements(trader, approver);
   await checkList(trader);
   await checkErrors(trader, approver, administrator);
   printCodes();

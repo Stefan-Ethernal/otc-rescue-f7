@@ -10,7 +10,7 @@ import { Button, ButtonLink } from '../../ui/button';
 import { Dialog } from '../../ui/dialog';
 import { Facts } from '../../ui/facts';
 import { Notice } from '../../ui/notice';
-import { needsApproval } from './amount';
+import { needsApproval } from '../../lib/amount';
 import type { Confirmation } from './draft';
 import { SameTrades } from './same-trades';
 import { Step } from './step';

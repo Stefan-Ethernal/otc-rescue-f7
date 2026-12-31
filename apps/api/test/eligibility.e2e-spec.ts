@@ -1,6 +1,6 @@
 import type { Eligibility, IneligibilityReason, TradeRequest } from '@otc/contract';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { type Agent, createCase, putInStatus } from './support/cases.js';
+import { type Agent, createCase, fillTidewater, putInStatus } from './support/cases.js';
 import { startTestApp, type TestApp } from './support/test-app.js';
 
 const SATURDAY = '2027-03-13T09:00:00Z';
@@ -36,8 +36,9 @@ describe('eligibility (e2e)', () => {
   async function reasonsOf(
     deskId: string,
     trade: Partial<TradeRequest>,
+    agent = nora,
   ): Promise<IneligibilityReason[] | null> {
-    const { eligible, ineligible } = await search(nora, trade);
+    const { eligible, ineligible } = await search(agent, trade);
     if (eligible.some((desk) => desk.deskId === deskId)) return null;
     return ineligible.find((desk) => desk.deskId === deskId)!.reasons;
   }
@@ -127,5 +128,20 @@ describe('eligibility (e2e)', () => {
     expect(await reasonsOf('desk-tidewater', { amount: '599999.51' })).toEqual([
       'OPEN_LIMIT_REACHED',
     ]);
+  });
+
+  it('what is settled frees the limit, the rest does not', async () => {
+    const sami = await app.as('user-sami');
+    await fillTidewater(app, nora, sami);
+
+    for (const [agent, clientId] of [
+      [nora, 'client-03'],
+      [sami, 'client-11'],
+    ] as const) {
+      const reasonsFor = (amount: string) =>
+        reasonsOf('desk-tidewater', { clientId, amount }, agent);
+      expect(await reasonsFor('400000.50')).toBeNull();
+      expect(await reasonsFor('400000.51')).toEqual(['OPEN_LIMIT_REACHED']);
+    }
   });
 });

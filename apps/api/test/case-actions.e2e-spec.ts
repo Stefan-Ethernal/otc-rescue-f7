@@ -123,7 +123,12 @@ describe('acting on a case (e2e)', () => {
       note: 'SET-2027-001',
     };
     const approvals = [{ by: NOAH, at: approval.at }];
-    expect(created).toMatchObject({ approvalsNeeded: 1, approvals: [] });
+    expect(created).toMatchObject({
+      approvalsNeeded: 1,
+      approvals: [],
+      settledAmount: '0.00',
+      settlements: [],
+    });
     expect(approved).toEqual({
       ...created,
       status: 'APPROVED',
@@ -134,9 +139,176 @@ describe('acting on a case (e2e)', () => {
       ...created,
       status: 'SETTLED',
       approvals,
+      settledAmount: '600000.00',
+      settlements: [
+        { amount: '600000.00', reference: settlement.note, at: settlement.at, by: NORA },
+      ],
       events: [...created.events, approval, settlement],
     });
     expect(await read(created.id)).toEqual(settled);
+  });
+
+  /** What can be settled at once, because it needs no approval. */
+  const createApproved = (agent = nora) => createCase(agent, { amount: '400000' });
+
+  it('a case is settled in parts', async () => {
+    const created = await createApproved();
+    const niels = await app.as('user-niels');
+    const [first, second] = ['2027-03-10T09:30:00.000Z', '2027-03-10T10:00:00.000Z'] as const;
+    const settlements = [
+      { amount: '150000.50', reference: 'SET-1', at: first, by: NORA },
+      { amount: '249999.50', reference: 'SET-2', at: second, by: NIELS },
+    ];
+    const events = settlements.map(({ reference, at, by }) => ({
+      type: 'SETTLED',
+      at,
+      by,
+      note: reference,
+    }));
+
+    const part = expectCase(
+      await act(nora, created.id, 'settle', {
+        body: { amount: '150000.5', reference: 'SET-1' },
+        at: first,
+      }),
+      'PARTIALLY_SETTLED',
+    );
+    expect(part).toEqual({
+      ...created,
+      status: 'PARTIALLY_SETTLED',
+      settledAmount: '150000.50',
+      settlements: settlements.slice(0, 1),
+      events: [...created.events, events[0]],
+    });
+    expect(await read(created.id)).toEqual(part);
+
+    const whole = expectCase(
+      await act(niels, created.id, 'settle', { body: { reference: 'SET-2' }, at: second }),
+      'SETTLED',
+    );
+    expect(whole).toEqual({
+      ...created,
+      status: 'SETTLED',
+      settledAmount: '400000.00',
+      settlements,
+      events: [...created.events, ...events],
+    });
+    expect(await read(created.id)).toEqual(whole);
+
+    // Two equal parts are two settlements, not one that was sent twice.
+    const { id } = await createApproved();
+    const same = { body: { amount: '100000', reference: 'SET-3' } };
+    expectCase(await act(nora, id, 'settle', same), 'PARTIALLY_SETTLED');
+    const twice = expectCase(await act(nora, id, 'settle', same), 'PARTIALLY_SETTLED');
+    const each = { amount: '100000.00', reference: 'SET-3', at: CREATED_AT, by: NORA };
+    expect(twice).toMatchObject({ settledAmount: '200000.00', settlements: [each, each] });
+  });
+
+  it('a settlement without an amount settles all that is left', async () => {
+    for (const amount of [undefined, null, '400000', '400000.00']) {
+      const created = await createApproved();
+      const settled = expectCase(
+        await act(nora, created.id, 'settle', { body: { amount, reference: 'SET-1' } }),
+        'SETTLED',
+      );
+      expect(settled, `${amount}`).toMatchObject({
+        settledAmount: '400000.00',
+        settlements: [{ amount: '400000.00', reference: 'SET-1', at: CREATED_AT, by: NORA }],
+      });
+      expect(await read(created.id)).toEqual(settled);
+    }
+  });
+
+  it('settlements never exceed the amount', async () => {
+    const { id } = await createApproved();
+    const settle = (amount: string) =>
+      act(nora, id, 'settle', { body: { amount, reference: 'SET-1' } });
+
+    const more = await settle('400000.01');
+    expectError(more, 422, 'SETTLEMENT_TOO_LARGE');
+    expect((more.body as ErrorBody).message).toBe(
+      'Only 400,000.00 EUR of this case is left to settle. Please enter that amount or less.',
+    );
+    expect((await read(id)).status).toBe('APPROVED');
+
+    const part = expectCase(await settle('150000'), 'PARTIALLY_SETTLED');
+    for (const amount of ['250000.01', '400000', '999999999999.99']) {
+      const refused = await settle(amount);
+      expectError(refused, 422, 'SETTLEMENT_TOO_LARGE', amount);
+      expect((refused.body as ErrorBody).message).toBe(
+        'Only 250,000.00 EUR of this case is left to settle. Please enter that amount or less.',
+      );
+    }
+    expect(await read(id)).toEqual(part);
+
+    expect(expectCase(await settle('250000.00'), 'SETTLED').settledAmount).toBe('400000.00');
+  });
+
+  it('the amount of a settlement is read like every amount', async () => {
+    const created = await createApproved();
+    const reference = 'SET-1';
+    const wrong = ['0', '0.00', '-1', '1.001', '1e3', '', ' 1', 5, true, ['1'], '1000000000000'];
+    for (const id of [created.id, 'case-9999']) {
+      for (const amount of wrong) {
+        const response = await act(nora, id, 'settle', { body: { amount, reference } });
+        expectError(response, 400, 'VALIDATION_ERROR', JSON.stringify(amount));
+        expect((response.body as ErrorBody).message).toContain('"amount"');
+      }
+      const missing = await act(nora, id, 'settle', { body: { amount: '1' } });
+      expectError(missing, 400, 'VALIDATION_ERROR');
+      expect((missing.body as ErrorBody).message).toContain('"reference"');
+    }
+    expect(await read(created.id)).toEqual(created);
+  });
+
+  it('a partly settled case can only be settled', async () => {
+    const niels = await app.as('user-niels');
+    const settlePart = async (id: string) =>
+      expectCase(
+        await act(nora, id, 'settle', { body: { amount: '1', reference: 'SET-1' } }),
+        'PARTIALLY_SETTLED',
+      );
+
+    const part = await settlePart((await createApproved()).id);
+    for (const [agent, action] of [
+      [nora, 'cancel'],
+      [noah, 'cancel'],
+      [noah, 'approve'],
+      [noah, 'reject'],
+    ] as const) {
+      const refused = await act(agent, part.id, action);
+      expectError(refused, 409, 'INVALID_STATE', action);
+      expect((refused.body as ErrorBody).message).toMatch(/already partly settled/);
+    }
+    expectError(await act(niels, part.id, 'cancel'), 403, 'FORBIDDEN');
+    expect(await read(part.id)).toEqual(part);
+
+    const own = await settlePart((await createApproved(noah)).id);
+    for (const action of ['approve', 'reject'] as const) {
+      expectError(await act(noah, own.id, action), 403, 'OWN_CASE', action);
+    }
+    expectError(await act(noah, own.id, 'cancel'), 409, 'INVALID_STATE');
+    expect(await read(own.id)).toEqual(own);
+    expectCase(await act(noah, own.id, 'settle'), 'SETTLED');
+  });
+
+  it('an approval counts what is left of partly settled cases', async () => {
+    const atTidewater = { deskId: 'desk-tidewater' };
+    const tidewater = app.db.orm.public.Desk.where({ id: 'desk-tidewater' });
+    const large = await createCase(nora, { ...atTidewater, amount: '1000000' });
+    expectCase(await act(noah, large.id, 'approve'), 'APPROVED');
+    const part = { amount: '400000.50', reference: 'SET-1' };
+    expectCase(await act(nora, large.id, 'settle', { body: part }), 'PARTIALLY_SETTLED');
+    const { id } = await createCase(nora, { ...atTidewater, amount: '600000' });
+
+    await tidewater.updateFirst({ openLimit: '1199999.49' });
+    const refused = await act(noah, id, 'approve');
+    expect([refused.status, refused.body]).toMatchObject([
+      422,
+      { code: 'DESK_INELIGIBLE', details: { reasons: ['OPEN_LIMIT_REACHED'] } },
+    ]);
+    await tidewater.updateFirst({ openLimit: '1199999.50' });
+    expectCase(await act(noah, id, 'approve'), 'APPROVED');
   });
 
   /** A case of Nora's that needs two approvals and has the one of the agent. */
@@ -346,6 +518,13 @@ describe('acting on a case (e2e)', () => {
       expect((response.body as ErrorBody).message).toContain(status.toLowerCase());
       expect(await read(before.id)).toEqual(before);
     }
+
+    for (const status of ['PENDING', 'REJECTED', 'SETTLED', 'CANCELLED'] as const) {
+      const before = await caseThatIs(status);
+      const body = { amount: '999999999999.99', reference: 'SET-1' };
+      expectError(await act(noah, before.id, 'settle', { body }), 409, 'INVALID_STATE', status);
+      expect(await read(before.id)).toEqual(before);
+    }
   });
 
   it('nobody decides on a case they created', async () => {
@@ -436,6 +615,20 @@ describe('acting on a case (e2e)', () => {
       expect([foreign.status, foreign.body], `${action}`).toEqual([404, unknown.body]);
     }
     expect(await read(before.id)).toEqual(before);
+
+    // An amount that is too large must not give away that there is a case, or what is left of it.
+    const approved = await createApproved();
+    const { id } = await createApproved();
+    const part = { body: { amount: '150000', reference: 'SET-1' } };
+    const partly = expectCase(await act(nora, id, 'settle', part), 'PARTIALLY_SETTLED');
+    const tooMuch = { body: { amount: '999999999999.99', reference: 'SET-2' } };
+    const unknown = await act(sofia, 'case-9999', 'settle', tooMuch);
+    expectError(unknown, 404, 'NOT_FOUND');
+    for (const c of [approved, partly]) {
+      const foreign = await act(sofia, c.id, 'settle', tooMuch);
+      expect([foreign.status, foreign.body], `${c.status}`).toEqual([404, unknown.body]);
+      expect(await read(c.id)).toEqual(c);
+    }
   });
 
   it('an approval is checked at its own moment', async () => {
@@ -606,14 +799,20 @@ describe('acting on a case (e2e)', () => {
   it('a trader settles a case of a colleague', async () => {
     const created = await createCase(nora, { amount: '500000' });
     expect(created.status).toBe('APPROVED');
+    const niels = await app.as('user-niels');
 
-    const settled = expectCase(
-      await act(await app.as('user-niels'), created.id, 'settle'),
-      'SETTLED',
+    const part = expectCase(
+      await act(niels, created.id, 'settle', { body: { amount: '200000', reference: 'SET-1' } }),
+      'PARTIALLY_SETTLED',
     );
+    expect(part.settlements).toEqual([
+      { amount: '200000.00', reference: 'SET-1', at: CREATED_AT, by: NIELS },
+    ]);
+    const settled = expectCase(await act(niels, created.id, 'settle'), 'SETTLED');
 
     expect(settled.events).toEqual([
       ...created.events,
+      { type: 'SETTLED', at: CREATED_AT, by: NIELS, note: 'SET-1' },
       { type: 'SETTLED', at: CREATED_AT, by: NIELS, note: 'SET-2027-001' },
     ]);
   });

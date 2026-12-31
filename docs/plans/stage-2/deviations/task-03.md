@@ -1,0 +1,26 @@
+# Task 03 deviations
+
+- Touches gets `list-address.ts` with its test, `case-filters.tsx` and `action-dialog.tsx`. Why: round 0; the first two follow from task 01, the filter would otherwise show "Every status" over a narrowed list, and the dialog would promise that a partly settled case can be cancelled. Approved by: docs/brief-2.md (decide yourself).
+- For task 04: the status "Partly settled" can already be chosen in `case-filters.tsx`; only its tests and words are left. Why: round 0 of task 03. Approved by: main session.
+- Decided (class 4): missed events are checked before the state and the sum. Evidence: `case-actions.service.ts`, D23. Undo: restore the line of the task file.
+- Decided (class 4): the race of S8 has an expectation of its own and uses `meet`. Evidence: `expectOneWinner` wants the type of the last event to equal the status. Undo: restore the line of the task file.
+- Decided (class 4): `a trader settles a case of a colleague` is extended by a part. Evidence: it settles the whole case today. Undo: restore the line of the task file.
+- Decided (class 4): the guard of S5 is the test of `case-actions.e2e-spec.ts`. Evidence: a unit test has the same title and turns red, because the status gets `settle`. Undo: restore the line of the task file.
+- Decided (class 4): existing tests that compare whole cases or the file are red at Step 2 too. Evidence: `case-actions`, `case-creation` and `migration` compare with `toEqual`. Undo: restore the line of the task file.
+- Decided (class 4): S24 replaces the test `nobody can act on a partly settled case yet` and `whyNot` changes too. Evidence: `allowed-actions.test.ts` demands the opposite today. Undo: restore the line of the task file.
+- Decided (class 4): the headline of a partly settled case stays as it is. Evidence: it follows from the UX review of task 01. Undo: restore the line of the task file.
+- Decided (class 4): the contract check has a check of its own for settling in parts. Evidence: `action` compares status and event with one value. Undo: restore the line of the task file.
+- Decided (class 4): `order-of-checks.e2e-spec.ts` is not touched. Evidence: it tests probe routes only. Undo: restore the line of the task file.
+- Decided (class 4): the message of `SETTLEMENT_TOO_LARGE` writes the rest as `250,000.00 EUR`. Evidence: `spec/api.md`: the message is for a person. Undo: drop the grouping in `tooLarge`.
+- Decided (class 4): `nextStatus` gives `SETTLED` for a settlement and `settlementOf` decides between a part and the whole. Evidence: the task wants a pure function of amount, settled and asked. Undo: merge the two.
+- Decided (class 4): approvals and settlements are both built from the events, so `toCaseSummary` takes a case with its events. Evidence: D25. Undo: pass two lists.
+- Decided (class 4): the new races use `inOrder` and alternate who comes first. Evidence: every race has to assert which outcome came up. Undo: drop the option.
+- Decided (class 4): the test of S9 exists in `eligibility` and `case-creation` with a shared `fillTidewater` in `test/support/cases.ts`. Evidence: S9 names the search and the creation. Undo: inline the helper.
+- Decided (class 4): `spec/api.md` also says that `status` is one status that a case can have. Evidence: the route table of the brief. Undo: remove the line and its row in `docs/acceptance.md`.
+- Decided (class 4): an administrator reads "A trader or an approver of team North settles the rest.". Evidence: S24. Undo: edit `whyNot`.
+- For task 05: the history says "X settled the case" for a part too, and the news in `case.tsx` and `action-dialog.tsx` has the type of the event as React key, which two parts share. Why: seen in task 03. Approved by: main session.
+- Decided (class 4): the page says that "Settle" settles all that is left and how much that is, and why nobody can cancel a partly settled case. Evidence: UX review, two majors. Undo: revert the commit `fix(web): say what settling the rest means`.
+- Decided (class 4): the number of settlements of a case has no limit; D26 names it as an accepted risk. Evidence: security review (low): only people of the team can do it, every one is logged, and the brief names no limit. Undo: add a limit to the route.
+- For task 04: the hint under the button that saves the list names the settled amount ("…, with the fee, the settled amount and the last note of each case"). Why: UX review of task 03. Approved by: main session.
+- For task 05: `purpose`, `title`, `submit`, `meaning` and the words after a settlement differ for a part and for the rest: after a part "You settled 150,000.00 EUR of this case" and "250,000.00 EUR is left. The case stays open until it is settled."; "Nothing more has to be done" only when it is `SETTLED`. Why: UX review of task 03. Approved by: main session.
+- Decided (class 4): the new request page says "waiting until enough of the open cases at the desk is settled, cancelled or rejected". Evidence: the old words had the same false claim as the dialog. Undo: edit `WAITING` in `apps/web/src/pages/new-request/words.ts`.

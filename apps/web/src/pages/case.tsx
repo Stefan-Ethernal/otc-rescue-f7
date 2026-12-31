@@ -152,7 +152,7 @@ function CaseView({ c, user, query, isNew }: CaseViewProps) {
             <Section title={actions.length > 0 ? 'What you can do' : 'Who can act'}>
               {reason && <p>{reason}</p>}
               {actions.map((action) => (
-                <ActionButton key={action} action={action} onPress={() => start(action)} />
+                <ActionButton key={action} action={action} c={c} onPress={() => start(action)} />
               ))}
             </Section>
           </div>
@@ -176,14 +176,20 @@ function CaseView({ c, user, query, isNew }: CaseViewProps) {
   );
 }
 
-function ActionButton({ action, onPress }: { action: CaseAction; onPress: () => void }) {
+interface ActionButtonProps {
+  action: CaseAction;
+  c: Case;
+  onPress: () => void;
+}
+
+function ActionButton({ action, c, onPress }: ActionButtonProps) {
   const { name, purpose, isDestructive } = actionTexts[action];
   return (
     <div className="grid gap-1.5">
       <Button kind={isDestructive ? 'secondary' : 'primary'} onClick={onPress}>
         {name}
       </Button>
-      <p className="text-sm text-quiet">{purpose}</p>
+      <p className="text-sm text-quiet">{purpose(c)}</p>
     </div>
   );
 }

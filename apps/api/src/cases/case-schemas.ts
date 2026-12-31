@@ -33,3 +33,9 @@ export const createCaseRequest = tradeRequest.extend({
 });
 
 export type ValidCreateCaseRequest = z.infer<typeof createCaseRequest>;
+
+/** The reason of a rejection or a cancellation, and the reference of a settlement. */
+export const note = text(500);
+
+/** Without an amount, or with `null`, it settles all that is left (decision D26). */
+export const settlement = z.object({ amount: amount.nullish(), reference: note });

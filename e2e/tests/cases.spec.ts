@@ -202,9 +202,11 @@ test('an address the API would refuse is repaired', async ({ apiAs, page, signIn
 /** What no desk of the seed takes: twelve digits, and the longest names that an import accepts. */
 function largeCase(n: number): CaseSummary {
   const statuses = ['PENDING', 'APPROVED', 'SETTLED', 'REJECTED', 'CANCELLED'] as const;
+  const status = statuses[n % statuses.length]!;
+  const amount = '999999999999.99';
   return {
     id: `case-${String(n).padStart(4, '0')}`,
-    status: statuses[n % statuses.length]!,
+    status,
     teamId: n % 2 === 0 ? 'team-north' : 'team-south',
     clientId: 'client-01',
     clientName:
@@ -216,9 +218,11 @@ function largeCase(n: number): CaseSummary {
     side: 'SELL',
     asset: 'USDC',
     currency: 'CHF',
-    amount: '999999999999.99',
+    amount,
     approvalsNeeded: 2,
     approvals: [],
+    settledAmount: status === 'SETTLED' ? amount : '0.00',
+    settlements: [],
     deskId: 'desk-quarry',
     deskName: 'Quarry Lane Markets and Settlement International',
     feePct: '0.40',

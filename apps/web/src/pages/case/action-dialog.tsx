@@ -1,6 +1,8 @@
 import type { Case, CaseEvent, IneligibilityReason } from '@otc/contract';
 import { type SubmitEvent, useId, useRef, useState } from 'react';
 import { ApiFailure, deskReasons, isRefusal } from '../../lib/api';
+import { amountLeft } from '../../lib/case-progress';
+import { formatMoney } from '../../lib/format';
 import { useClients, useDesks } from '../../lib/queries';
 import { failureWords, reasonWords, statusWords } from '../../lib/words';
 import { Button } from '../../ui/button';
@@ -24,7 +26,7 @@ interface ActionTexts {
   /** On the button of the page. */
   readonly name: string;
   /** Beside that button: what it is for. */
-  readonly purpose: string;
+  readonly purpose: (c: Case) => string;
   /** The question of the dialog, and the button that does it. */
   readonly title: (c: Case) => string;
   readonly submit: string;
@@ -35,21 +37,23 @@ interface ActionTexts {
   readonly isDestructive: boolean;
 }
 
+const isPartlySettled = ({ status }: Case) => status === 'PARTIALLY_SETTLED';
+
 export const actionTexts: Record<CaseAction, ActionTexts> = {
   approve: {
     name: 'Approve',
-    purpose: 'The trade may go ahead.',
+    purpose: () => 'The trade may go ahead.',
     title: ({ id }) => `Approve ${id}?`,
     submit: 'Approve the case',
     busy: 'Approving…',
     meaning: ({ deskName }) =>
-      `You allow this trade to go ahead at ${deskName}. You cannot take an approval back, but the case can be cancelled until it is settled. The desk and the client's consent are checked once more.`,
+      `You allow this trade to go ahead at ${deskName}. You cannot take an approval back, but the case can be cancelled until its first settlement, even if that covers only a part of the amount. The desk and the client's consent are checked once more.`,
     note: null,
     isDestructive: false,
   },
   reject: {
     name: 'Reject',
-    purpose: 'The trade must not go ahead. You give a reason. This is final.',
+    purpose: () => 'The trade must not go ahead. You give a reason. This is final.',
     title: ({ id }) => `Reject ${id}?`,
     submit: 'Reject the case',
     busy: 'Rejecting…',
@@ -65,12 +69,15 @@ export const actionTexts: Record<CaseAction, ActionTexts> = {
   },
   settle: {
     name: 'Settle',
-    purpose: 'The trade is done, and you have the reference of its settlement. This is final.',
+    purpose: (c) =>
+      isPartlySettled(c)
+        ? 'Settles all that is left. You need its reference. This is final.'
+        : 'The trade is done, and you have the reference of its settlement. This is final.',
     title: ({ id }) => `Settle ${id}?`,
     submit: 'Settle the case',
     busy: 'Settling…',
-    meaning: ({ deskName }) =>
-      `You record that the trade with ${deskName} is settled. This is final: afterwards nobody can change or cancel the case.`,
+    meaning: (c) =>
+      `You record that ${isPartlySettled(c) ? `all that is left, ${formatMoney(amountLeft(c), c.currency)},` : `the trade with ${c.deskName}`} is settled. This is final: afterwards nobody can change or cancel the case.`,
     note: {
       label: 'Reference of the settlement',
       hint: () => 'The number or text by which the settlement can be found.',
@@ -81,7 +88,7 @@ export const actionTexts: Record<CaseAction, ActionTexts> = {
   },
   cancel: {
     name: 'Cancel the case',
-    purpose: 'The trade is no longer wanted. This is final.',
+    purpose: () => 'The trade is no longer wanted. This is final.',
     title: ({ id }) => `Cancel ${id}?`,
     submit: 'Cancel the case',
     busy: 'Cancelling…',
@@ -276,7 +283,8 @@ function ActionFailure({ action, c, failure }: { action: CaseAction; c: Case; fa
 /** When a desk that refuses would take the trade after all. The other reasons do not pass by themselves. */
 const remedies: Partial<Record<IneligibilityReason, string>> = {
   PAST_CUTOFF: 'after the desk opens again',
-  OPEN_LIMIT_REACHED: 'once another open case there is settled, cancelled or rejected',
+  OPEN_LIMIT_REACHED:
+    'once enough of another open case there is settled, or one is cancelled or rejected',
 };
 
 /** What an approver can do after a refused approval. */

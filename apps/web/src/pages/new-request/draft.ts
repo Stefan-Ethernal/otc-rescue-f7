@@ -1,7 +1,7 @@
 import type { EligibleDesk, TradeRequest } from '@otc/contract';
 import { z } from 'zod';
 import { isRefusal } from '../../lib/api';
-import { readAmount } from './amount';
+import { readAmount } from '../../lib/amount';
 
 const side = z.enum(['BUY', 'SELL']);
 const asset = z.enum(['BTC', 'ETH', 'USDC']);

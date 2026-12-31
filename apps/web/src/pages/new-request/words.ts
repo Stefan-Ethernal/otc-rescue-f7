@@ -10,7 +10,7 @@ import type {
 } from '@otc/contract';
 import { formatDay, formatMoney } from '../../lib/format';
 import { jurisdictionName, zoneWords } from '../../lib/words';
-import { approvalLimit, needsApproval } from './amount';
+import { approvalLimit, needsApproval } from '../../lib/amount';
 
 export const sideWords: Record<Side, string> = { BUY: 'Buy', SELL: 'Sell' };
 
@@ -20,7 +20,8 @@ export const assetWords: Record<Asset, string> = {
   USDC: 'USD Coin (USDC)',
 };
 
-const WAITING = 'waiting until open cases at the desk are settled';
+const WAITING =
+  'waiting until enough of the open cases at the desk is settled, cancelled or rejected';
 
 const list = new Intl.ListFormat('en-GB', { type: 'conjunction' });
 

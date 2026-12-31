@@ -104,6 +104,10 @@ const caseSummaryShape = z.object({
   amount: z.string(),
   approvalsNeeded: z.literal([0, 1, 2]),
   approvals: z.array(z.object({ by: person, at: z.string() })),
+  settledAmount: z.string(),
+  settlements: z.array(
+    z.object({ amount: z.string(), reference: z.string(), at: z.string(), by: person }),
+  ),
   deskId: z.string(),
   deskName: z.string(),
   feePct: z.string(),

@@ -88,6 +88,8 @@ const sameTrade: CaseSummary = {
   amount: '600000.00',
   approvalsNeeded: 1,
   approvals: [],
+  settledAmount: '0.00',
+  settlements: [],
   deskId: 'desk-larkspur',
   deskName: 'Larkspur Trading House',
   feePct: '0.40',

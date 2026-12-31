@@ -8,8 +8,10 @@ import { type Agent, createCase } from './support/cases.js';
 import { startTestApp, type TestApp } from './support/test-app.js';
 
 const PATH = '/api/cases/export';
-const HEADER =
+/** Programs read these by their position. */
+const HEADER_OF_STAGE_1 =
   'id,createdAt,status,client,side,asset,currency,amount,desk,feePct,feeAmount,createdBy,note';
+const HEADER = `${HEADER_OF_STAGE_1},settledAmount`;
 const NOTE = HEADER.split(',').indexOf('note');
 const NADIA = { id: 'user-nadia', name: 'Nadia Berg' };
 
@@ -52,15 +54,19 @@ describe('the export of the cases (e2e)', () => {
     return newestFirst;
   }
 
-  /** Settles a case with the reference, whatever its state. */
-  async function settle({ id }: Case, note: string, at = new Date('2027-03-10T09:30:00Z')) {
+  /** Settles all that is left of a case, or a part of it, with the reference, whatever its state. */
+  async function settle(
+    { id }: Case,
+    note: string,
+    { at = new Date('2027-03-10T09:30:00Z'), part }: { at?: Date; part?: bigint } = {},
+  ) {
     const store = new CaseStore();
     await app.db.transaction(async (tx) => {
       const stored = await store.lock(tx, id, null);
       if (!stored) throw new Error(`There is no ${id}`);
-      const { amount } = stored;
+      const amount = part ?? stored.amount - stored.settledAmount;
       await store.append(tx, stored, {
-        status: 'SETTLED',
+        status: part === undefined ? 'SETTLED' : 'PARTIALLY_SETTLED',
         type: 'SETTLED',
         at,
         by: NADIA,
@@ -79,6 +85,8 @@ describe('the export of the cases (e2e)', () => {
     const rows = await rowsOf(nora, { deskId: 'desk-quarry', q: 'COPPER' });
     expect(rows.map(([id]) => id)).toEqual([...pending, settled.id]);
     expect(rows.map(([id]) => id)).not.toContain(left.id);
+    const [header = ''] = (await download(nora)).text.split('\n');
+    expect(header.split(',').slice(0, 13)).toEqual(HEADER_OF_STAGE_1.split(','));
     expect(rows.at(-1)).toEqual([
       settled.id,
       '2027-03-10T09:00:00.000Z',
@@ -93,16 +101,15 @@ describe('the export of the cases (e2e)', () => {
       '2400.00',
       'Nora Lind',
       'REF-1',
+      '600000.00',
     ]);
-    expect(rows[0]?.[NOTE]).toBe('');
+    expect(rows[0]?.slice(NOTE)).toEqual(['', '0.00']);
   });
 
   it('the last event is the one that happened last', async () => {
-    await settle(
-      await createCase(await app.as('user-nora', '2027-03-10T10:00:00Z')),
-      'REF-0930',
-      new Date('2027-03-10T09:30:00Z'),
-    );
+    await settle(await createCase(await app.as('user-nora', '2027-03-10T10:00:00Z')), 'REF-0930', {
+      at: new Date('2027-03-10T09:30:00Z'),
+    });
 
     expect((await rowsOf(nora)).map((row) => row[NOTE])).toEqual(['REF-0930']);
   });
@@ -119,14 +126,23 @@ describe('the export of the cases (e2e)', () => {
     expect(imported.status).toBe(200);
     const notes = ['@SUM(A1)', '-2', '\tcmd', 'paid, "in full"\nthank you'];
     for (const note of notes) await settle(await createCase(nora, { clientId: 'client-41' }), note);
+    const inParts = await createCase(nora, { clientId: 'client-41' });
+    await settle(inParts, 'paid', { part: 100_000_50n });
+    await settle(inParts, '=2+3', { part: 200_000_00n });
 
     const rows = (await rowsOf(nora)).toReversed();
-    expect(rows.map((row) => row[NOTE])).toEqual(["'@SUM(A1)", "'-2", "'\tcmd", notes[3]]);
+    expect(rows.map((row) => row.slice(NOTE))).toEqual([
+      ["'@SUM(A1)", '600000.00'],
+      ["'-2", '600000.00'],
+      ["'\tcmd", '600000.00'],
+      [notes[3], '600000.00'],
+      ["'=2+3", '300000.50'],
+    ]);
     for (const row of rows) {
       expect(row).toHaveLength(HEADER.split(',').length);
       expect(row[3]).toBe("'=1+1");
     }
-    expect((await download(nora)).text).toContain(',"paid, ""in full""\nthank you"\n');
+    expect((await download(nora)).text).toContain(',"paid, ""in full""\nthank you",600000.00\n');
   });
 
   it('every typed column stays text', async () => {
@@ -137,7 +153,14 @@ describe('the export of the cases (e2e)', () => {
     await User.where({ id: 'user-nora' }).updateFirst({ name: '=Nora' });
 
     const [row] = await rowsOf(nora);
-    expect(row?.slice(8)).toEqual(["'=Quarry", '0.40', '2400.00', "'=Nora", "paid; '=1+1"]);
+    expect(row?.slice(8)).toEqual([
+      "'=Quarry",
+      '0.40',
+      '2400.00',
+      "'=Nora",
+      "paid; '=1+1",
+      '600000.00',
+    ]);
   });
 
   it('export is not an id', async () => {

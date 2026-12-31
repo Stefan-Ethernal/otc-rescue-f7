@@ -33,7 +33,8 @@ command does not exist. It does not run the tests: `pnpm check` does, and `pnpm 
 | the amount is below the desk's `min`<br>the amount is above the desk's `max`<br>the currency is not in the desk's `currencies`<br>the client's jurisdiction is not in the desk's `perimeter`<br>we have no agreement with the desk | every reason is given, in order |
 | An amount equal to `min` is fine.<br>An amount equal to `max` is fine.<br>Coming to exactly the limit is fine. | the bounds are included |
 | in the desk's timezone it is at or after the desk's `cutoff`, or a Saturday or Sunday | a desk is closed from its cutoff and at weekends, in its own time: %s in %s |
-| the desk's open cases in this currency would come to more than its `openLimit`<br>Open cases are the pending and the approved ones, of both teams together | the limit counts the open cases of both teams<br>the search counts the open cases of both teams |
+| the desk's open cases in this currency would come to more than its `openLimit`<br>Open cases are the pending, the approved and the partially settled ones, of both teams together | the limit counts the open cases of both teams<br>the search counts the open cases of both teams |
+| What is settled of a case no longer counts; the rest still does. | what is settled frees the limit, the rest does not<br>an approval counts what is left of partly settled cases |
 | The numbers of a desk apply in the currency of the trade; nothing is converted. | the limit counts the open cases of both teams<br>every reason is given, in order |
 | the first of the desk's tiers whose `upTo` is at least the amount | the first tier that reaches the amount applies: %s |
 | The fee is rounded half up to two decimals. | a fee is rounded half up: %s |
@@ -56,11 +57,15 @@ command does not exist. It does not run the tests: `pnpm check` does, and `pnpm 
 | Cases that were already waiting when the second approval was introduced follow the new rule.<br>Cases that were approved before stay approved. | cases of stage 1 follow the new rule only while they wait |
 | A rejection needs a reason. | reasons and references have one to 500 characters<br>a rejection reaches the trader |
 | One rejection is enough to end the case, also after the first approval. | one rejection ends a case that has an approval |
-| An approved case is settled with the reference of the settlement.<br>Then it is `SETTLED`. | a case is approved and settled<br>a case is approved and settled on the screen |
+| An approved case is settled by one settlement or by several, each with an amount and a reference.<br>Until they reach the amount of the case, it is `PARTIALLY_SETTLED`; then it is `SETTLED`. | a case is settled in parts<br>the case is settled only when nothing is left<br>a case is approved and settled<br>a case is approved and settled on the screen |
+| They can never come to more than the amount of the case. | settlements never exceed the amount<br>settlements that meet never exceed the amount |
+| A settlement without an amount settles all that is left. | a settlement without an amount settles all that is left |
 | A pending or an approved case can be cancelled, with a reason if there is one. | a cancellation may have a reason<br>a case is cancelled with or without a reason |
+| A partially settled case can no longer be cancelled; it can only be settled further. | a partly settled case can only be settled<br>an approved case ends only once |
+| A case that was settled before settlements had amounts has one settlement: its whole amount, with the reference, the time and the person it had. | a case settled in stage 1 shows its one settlement<br>a settled case of stage 1 has one settlement |
 | `REJECTED`, `SETTLED` and `CANCELLED` are final. | each state allows only its own actions<br>%s is final for everybody |
 | Nobody can create a case twice by accident, whatever happens to the network or the button. | a request creates one case, however often it is sent<br>${way} before the new case has loaded leads to an empty request<br>a server error does not create a second case<br>an ended session does not create a second case<br>a double click on a desk does not confirm<br>an open question is settled before a new request |
-| Two people who act on one case at the same moment cannot both succeed | only one of two people succeeds<br>an approval and a cancellation that meet do not both succeed<br>an approval and a rejection that meet do not both succeed<br>two approvals and a rejection that meet leave one outcome<br>approvals and new cases share the limit<br>the limit holds when trades arrive together |
+| Two people who act on one case at the same moment cannot both succeed | only one of two people succeeds<br>an approval and a cancellation that meet do not both succeed<br>an approval and a rejection that meet do not both succeed<br>settlements that meet never exceed the amount<br>two approvals and a rejection that meet leave one outcome<br>approvals and new cases share the limit<br>the limit holds when trades arrive together |
 | Only two approvers who approve at the same moment may both count, when the case needs both. | two approvals that meet both count<br>no approval too many counts |
 | Every case shows its whole history: what happened, when, who did it, and what they wrote. | the history is complete<br>a case is approved and settled on the screen |
 
@@ -97,7 +102,7 @@ command does not exist. It does not run the tests: `pnpm check` does, and `pnpm 
 | Requests may carry times in any order. | the lock counts one address in every spelling and by time<br>the lock follows the time of the request |
 | A value that is not such a time answers 400. | a value that is not a time is refused |
 | Without `TEST_CLOCK=1` the header is ignored. | without the test clock the header is ignored<br>`pnpm check:clone` |
-| 400 `VALIDATION_ERROR`<br>401 `NOT_SIGNED_IN`<br>401 `WRONG_CREDENTIALS`<br>403 `FORBIDDEN` the role<br>403 `OWN_CASE`<br>404 `NOT_FOUND`<br>409 `INVALID_STATE`<br>409 `ALREADY_APPROVED`<br>422 `CONSENT_EXPIRED` the client's consent is not valid<br>422 `DESK_INELIGIBLE`<br>422 `IMPORT_INVALID`<br>429 `TOO_MANY_ATTEMPTS` | `pnpm check:contract` |
+| 400 `VALIDATION_ERROR`<br>401 `NOT_SIGNED_IN`<br>401 `WRONG_CREDENTIALS`<br>403 `FORBIDDEN` the role<br>403 `OWN_CASE`<br>404 `NOT_FOUND`<br>409 `INVALID_STATE`<br>409 `ALREADY_APPROVED`<br>422 `CONSENT_EXPIRED` the client's consent is not valid<br>422 `DESK_INELIGIBLE`<br>422 `SETTLEMENT_TOO_LARGE`<br>422 `IMPORT_INVALID`<br>429 `TOO_MANY_ATTEMPTS` | `pnpm check:contract` |
 
 ## The API: routes
 
@@ -114,12 +119,15 @@ command does not exist. It does not run the tests: `pnpm check` does, and `pnpm 
 | `GET /api/cases/export?status=&deskId=&q=` | `pnpm check:contract`<br>the export has every page of the narrowed list |
 | `GET /api/cases/{id}` | `pnpm check:contract`<br>a colleague reads the case with the current name and the kept fee |
 | `POST /api/cases/{id}/approve` | `pnpm check:contract`<br>a case above 1,500,000.00 needs two approvals |
-| `POST /api/cases/{id}/settle` | `pnpm check:contract`<br>a case is approved and settled |
+| `POST /api/cases/{id}/settle` | `pnpm check:contract`<br>a case is approved and settled<br>a case is settled in parts |
 | `POST /api/cases/{id}/reject` | `pnpm check:contract`<br>a rejection keeps its reason |
 | `POST /api/cases/{id}/cancel` | `pnpm check:contract`<br>a trader cancels only their own cases |
 | `requestId` is a UUID that the caller makes once per confirmation. | a request id is a UUID of any version in any letter case<br>a requestId is a new UUID each time, also without randomUUID |
 | When the same person sends it again, nothing is created; the answer is 200 with the case that exists already.<br>It says nothing about the requests of other people. | a repeated request id answers the first case, for its sender only<br>a repeated request shows the approvals so far<br>`pnpm check:contract` |
 | `reason` and `reference` have 1 to 500 characters, not only spaces. | reasons and references have one to 500 characters |
+| `amount` of a settlement is money like that of a request. | the amount of a settlement is read like every amount |
+| When it is missing or `null`, all that is left is settled. | a settlement without an amount settles all that is left |
+| `status` is one status that a case can have. | takes one status that a case can have<br>the partly settled cases can be listed and exported |
 | `page` starts at 1.<br>`pageSize` is 1 to 100, 20 when it is missing. | takes pages as plain digits within their limits<br>`pnpm check:contract` |
 | A page after the last one is empty. | a page after the last one is empty |
 | `q` is looked for anywhere in the case's id and in the client's name. | the search looks into number and client |
@@ -130,5 +138,5 @@ command does not exist. It does not run the tests: `pnpm check` does, and `pnpm 
 
 | Specification | Proof |
 | --- | --- |
-| // user<br>// client<br>// Request;<br>// Eligibility<br>// Case | `pnpm check:contract`<br>the list says who has approved<br>cases of stage 1 follow the new rule only while they wait |
+| // user<br>// client<br>// Request;<br>// Eligibility<br>// Case | `pnpm check:contract`<br>the list says who has approved<br>the list says what is settled<br>cases of stage 1 follow the new rule only while they wait |
 | The CSV file of the export has the columns<br>`client`, `desk` and `createdBy` are names; `note` is the note of the last event, or empty. | `pnpm check:contract`<br>the export has every page of the narrowed list<br>the last event is the one that happened last |

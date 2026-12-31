@@ -8,6 +8,7 @@ import type {
   CaseStatus,
   CaseSummary,
   Person,
+  Settlement,
   Side,
   User,
 } from '@otc/contract';
@@ -53,8 +54,6 @@ export interface StoredCase {
 
 /** A case without its history. */
 export type StoredSummary = Omit<StoredCase, 'events'>;
-
-export type StoredApproval = Pick<StoredCaseEvent, 'at' | 'by'>;
 
 /** What happens to a case: its new status and the event that tells of it. */
 export interface CaseChange {
@@ -172,21 +171,19 @@ function ofTeam(id: string, teamId: string | null): { id: string; teamId?: strin
 }
 
 /** The approvals of a case are its events `APPROVED`, in the order in which they were given. */
-export function approvalsOf({ events }: StoredCase): StoredApproval[] {
+export function approvalsOf({ events }: Pick<StoredCase, 'events'>): StoredCaseEvent[] {
   return events.filter(({ type }) => type === 'APPROVED');
 }
 
 export function toCase(stored: StoredCase): Case {
   return {
-    ...toCaseSummary(stored, approvalsOf(stored)),
+    ...toCaseSummary(stored),
     events: stored.events.map(toEvent),
   };
 }
 
-export function toCaseSummary(
-  stored: StoredSummary,
-  approvals: readonly StoredApproval[],
-): CaseSummary {
+/** Of the events, at least the approvals and the settlements have to be there. */
+export function toCaseSummary(stored: StoredCase): CaseSummary {
   return {
     id: stored.id,
     status: stored.status,
@@ -198,7 +195,9 @@ export function toCaseSummary(
     currency: stored.currency,
     amount: formatHundredths(stored.amount),
     approvalsNeeded: approvalsNeeded(stored.amount),
-    approvals: approvals.map(toApproval),
+    approvals: approvalsOf(stored).map(toApproval),
+    settledAmount: formatHundredths(stored.settledAmount),
+    settlements: stored.events.flatMap(toSettlements),
     deskId: stored.deskId,
     deskName: stored.deskName,
     feePct: formatHundredths(stored.feePct),
@@ -208,8 +207,21 @@ export function toCaseSummary(
   };
 }
 
-function toApproval({ at, by }: StoredApproval): Approval {
+function toApproval({ at, by }: StoredCaseEvent): Approval {
   return { by: { id: by.id, name: by.name }, at: at.toISOString() };
+}
+
+/** The settlement that the event is, if it is one: the database allows an amount only there. */
+function toSettlements({ at, by, note, amount }: StoredCaseEvent): Settlement[] {
+  if (amount === null) return [];
+  return [
+    {
+      amount: formatHundredths(amount),
+      reference: note ?? '',
+      at: at.toISOString(),
+      by: { id: by.id, name: by.name },
+    },
+  ];
 }
 
 function toEvent({ type, at, by, note }: StoredCaseEvent): CaseEvent {
