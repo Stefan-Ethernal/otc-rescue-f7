@@ -86,7 +86,7 @@ command does not exist. It does not run the tests: `pnpm check` does, and `pnpm 
 | A known id is updated, an unknown one is added. | an import adds and updates<br>a file is imported |
 | A client cannot change teams. | a client cannot change teams<br>two imports at once cannot move a client |
 | When any line is wrong, nothing at all is imported | one wrong line and nothing is imported<br>every wrong line is reported with its reasons<br>every wrong line is shown |
-| A file with letters that are not UTF-8 is stopped on the page before its lines are checked, with the way to save it. | with the way to save it, and no preview<br>a file with unreadable letters is stopped before it is sent |
+| A file that can be divided into clients but has letters that are not UTF-8 is stopped on the page before its lines are checked, with the way to save it. | with the way to save it, and no preview<br>a file with unreadable letters is stopped before it is sent |
 | Files have up to 1,000 clients. | the limits of a file<br>a line after the 1,000th client is not examined further<br>a full file is imported quickly |
 
 ## The API: in general

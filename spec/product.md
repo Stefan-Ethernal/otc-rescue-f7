@@ -92,5 +92,5 @@ The administrator uploads a CSV file (UTF-8, quoted where needed) with a header 
 `id,name,jurisdiction,consentExpiresOn,teamId`. The values are separated by commas or, in the whole file, by semicolons, as
 the header line shows. A known id is updated, an unknown one is added. A client cannot
 change teams. When any line is wrong, nothing at all is imported, and the administrator sees every wrong line with the
-reason, so that the file can be repaired in one go. A file with letters that are not UTF-8 is stopped on the page before
-its lines are checked, with the way to save it. Files have up to 1,000 clients.
+reason, so that the file can be repaired in one go. A file that can be divided into clients but has
+letters that are not UTF-8 is stopped on the page before its lines are checked, with the way to save it. Files have up to 1,000 clients.

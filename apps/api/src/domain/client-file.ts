@@ -80,6 +80,10 @@ function hasTheNames(fields: readonly string[]): boolean {
 function headerMistake(text: string): string {
   const [header = ''] = /[^\r\n][^\n]*?(?=\r?\n|$)/.exec(text) ?? [];
   const advice = `use only commas or only semicolons in the whole file, as in ${HEADER}`;
+  if (SEPARATORS.some((separator) => hasTheNames(splitPlainly(header, separator)))) {
+    // The names are right, but the record before them is a carriage return of its own.
+    return `a stray line break stands before the names: ${advice}`;
+  }
   const withTabs = splitPlainly(header, /\t/);
   if (hasTheNames(withTabs)) return `the values are separated by tabs: ${advice}`;
   if (hasTheNames(splitPlainly(header, /[,;]/))) {
@@ -89,7 +93,7 @@ function headerMistake(text: string): string {
 }
 
 /** The names of a header with a separator that is not allowed; names need no more than this. */
-function splitPlainly(line: string, separator: RegExp): string[] {
+function splitPlainly(line: string, separator: RegExp | Separator): string[] {
   return line.split(separator).map((name) => name.replace(/^"(.*)"$/, '$1'));
 }
 

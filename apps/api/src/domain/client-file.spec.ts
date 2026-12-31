@@ -266,6 +266,11 @@ describe('readClientFile', () => {
       /^column 2 has to be name, but is "(n ){20}…": /,
     ],
     ['a stray line break', `${HEADER}\r`, /^column 5 has to be teamId, but is "teamId ": /],
+    [
+      'a line end written twice',
+      `\r\r\n${HEADER}`,
+      /^a stray line break stands before the names: /,
+    ],
     ['a broken quote', `"${HEADER}`, /^a quote \("\) is opened and never closed: /],
     ['no text', '\r\n', /^the file is empty: /],
   ])('a wrong header says what was found: %s', (_case, header, found) => {
