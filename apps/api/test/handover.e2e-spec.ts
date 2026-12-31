@@ -1,3 +1,4 @@
+import { Logger } from '@nestjs/common';
 import type {
   Case,
   CasePage,
@@ -7,7 +8,7 @@ import type {
   HandoverRequest,
 } from '@otc/contract';
 import type { Response } from 'supertest';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { CaseAction } from '../src/domain/case-life.js';
 import { type Agent, createCase, putInStatus } from './support/cases.js';
 import { startTestApp, type TestApp } from './support/test-app.js';
@@ -192,16 +193,21 @@ describe('handing a case over (e2e)', () => {
 
     const approved = await approvedByNadia();
     const partly = await approvedByNadia();
+    const warn = vi.spyOn(Logger.prototype, 'warn');
     await act(nora, partly.id, 'settle', { amount: '1', reference: 'SET-1' });
     for (const c of [await approvedByNadia(LARGE), approved, partly]) {
       const before = await read(c.id);
-      for (const [agent, who] of [
-        [nora, 'Nadia Berg has'],
-        [nadia, 'You have'],
+      for (const [agent, who, userId] of [
+        [nora, 'Nadia Berg has', NORA.id],
+        [nadia, 'You have', NADIA.id],
       ] as const) {
+        warn.mockClear();
         expect(expectError(await handOver(agent, c.id, NADIA), 422, 'HAS_APPROVED')).toBe(
           `${who} approved this case and so cannot become its owner. Please choose somebody else.`,
         );
+        expect(warn.mock.calls).toEqual([
+          [`${userId} may not hand over ${c.id} to user-nadia, who has approved it`],
+        ]);
       }
       expect(await read(c.id)).toEqual(before);
       expectCase(await handOver(nora, c.id, NOAH), { owner: NOAH });

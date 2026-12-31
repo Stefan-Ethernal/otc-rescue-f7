@@ -126,7 +126,7 @@ export class CaseActionsService {
       this.logger.warn(`${user.id} may not approve ${stored.id} again`);
       throw alreadyApproved();
     }
-    if (to) requireNewOwner(stored, to, user);
+    if (to) this.requireNewOwner(stored, to, user);
     if (action === 'approve') {
       const trade = await this.trades.lockForTrade(tx, stored);
       await this.trades.requirePossible(tx, trade, now, stored.id);
@@ -160,6 +160,25 @@ export class CaseActionsService {
       'This person is not a trader or an approver of your team. Please choose somebody else.',
     );
   }
+
+  /** Refuses a receiver who has the case already, or who has decided on it (decision D36). */
+  private requireNewOwner(c: StoredCase, to: Person, user: User): void {
+    const isSelf = to.id === user.id;
+    if (c.owner.id === to.id) {
+      throw new ApiError(
+        'ALREADY_OWNER',
+        `${isSelf ? 'You own' : `${to.name} owns`} this case already. Please choose somebody else.`,
+      );
+    }
+    if (approvalsOf(c).some(({ by }) => by.id === to.id)) {
+      this.logger.warn(`${user.id} may not hand over ${c.id} to ${to.id}, who has approved it`);
+      throw new ApiError(
+        'HAS_APPROVED',
+        `${isSelf ? 'You have' : `${to.name} has`} approved this case and so cannot become its owner. ` +
+          'Please choose somebody else.',
+      );
+    }
+  }
 }
 
 /** Why the person may not do this, going by whose case it is; the route has checked the role. */
@@ -183,24 +202,6 @@ function refusalOf(c: StoredCase, action: CaseAction, user: User): ApiError | nu
       );
     case 'settle':
       return null;
-  }
-}
-
-/** Refuses a receiver who has the case already, or who has decided on it (decision D36). */
-function requireNewOwner(c: StoredCase, to: Person, user: User): void {
-  const isSelf = to.id === user.id;
-  if (c.owner.id === to.id) {
-    throw new ApiError(
-      'ALREADY_OWNER',
-      `${isSelf ? 'You own' : `${to.name} owns`} this case already. Please choose somebody else.`,
-    );
-  }
-  if (approvalsOf(c).some(({ by }) => by.id === to.id)) {
-    throw new ApiError(
-      'HAS_APPROVED',
-      `${isSelf ? 'You have' : `${to.name} has`} approved this case and so cannot become its owner. ` +
-        'Please choose somebody else.',
-    );
   }
 }
 

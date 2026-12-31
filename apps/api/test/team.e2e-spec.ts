@@ -58,6 +58,11 @@ describe('the people of a team (e2e)', () => {
     }
   });
 
+  it('an administrator is in no team, even with one by mistake', async () => {
+    await app.db.orm.public.User.where({ id: 'user-adam' }).updateFirst({ teamId: 'team-north' });
+    expect((await (await app.as('user-nora')).get(PATH)).body).toEqual(NORTH);
+  });
+
   it('a person without a team sees no team', async () => {
     const nora = await app.as('user-nora');
     await app.db.orm.public.User.where({ id: 'user-nora' }).updateFirst({ teamId: null });
