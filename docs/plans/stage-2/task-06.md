@@ -44,21 +44,21 @@ and over HTTP. What does not hold is fixed here.
 
 ## Steps
 
-- [ ] **Step 1: Write the tests** of S1 to S4 and the check of S7 in `fresh-clone.sh`, without `pg_dump`, which CI has only in version 16. Add the sentence
+- [x] **Step 1: Write the tests** of S1 to S4 and the check of S7 in `fresh-clone.sh`, without `pg_dump`, which CI has only in version 16. Add the sentence
   of S10 with its row, which names `the list shows approvals and settlements at a glance`, `a large case is approved by two people on the
   screen` and `a case is settled in parts on the screen`.
 
-- [ ] **Step 2: Run them.** `pnpm build && pnpm test:e2e tests/journey.spec.ts tests/roles.spec.ts tests/upgrade.spec.ts`. They are written after
+- [x] **Step 2: Run them.** `pnpm build && pnpm test:e2e tests/journey.spec.ts tests/roles.spec.ts tests/upgrade.spec.ts`. They are written after
   the code, so see each fail once by a scratch break of what it proves. Expected: red with the break, green without.
 
-- [ ] **Step 3: Break the application** as S8 says, in a scratch copy. Expected: a test fails for each.
+- [x] **Step 3: Break the application** as S8 says, in a scratch copy. Expected: a test fails for each.
 
-- [ ] **Step 4: Update a real installation.** Clone `6004f8c` outside the workspace, `pnpm db:reset`, start it with `TEST_CLOCK=1`, and use it as each role
+- [x] **Step 4: Update a real installation.** Clone `6004f8c` outside the workspace, `pnpm db:reset`, start it with `TEST_CLOCK=1`, and use it as each role
   over HTTP and once on the screen. Save the answers of `GET /api/cases`, each case, the export, clients and desks for all nine people. Stop it, follow
   "Update an installation" of the README with this branch, and compare: old fields equal, new fields right. Then walk the screens as trader, approver and
   administrator of both teams, approve and settle old cases, and do S6. Expected: S5 and S6.
 
-- [ ] **Step 5: Compare the tests** of stage 1 with now (`git diff 6004f8c -- '*.spec.ts' '*.test.ts*' '*.e2e-spec.ts'`) as S9 says.
+- [x] **Step 5: Compare the tests** of stage 1 with now (`git diff 6004f8c -- '*.spec.ts' '*.test.ts*' '*.e2e-spec.ts'`) as S9 says.
 
 - [ ] **Step 6: Review the whole.** `/core:ux-review` of the walk of S1 and of an old case, and `core:security-reviewer` on the difference to `6004f8c`: roles,
   teams, races on approvals and settlements, what the log holds. Fix what is major or above, each with a test.
