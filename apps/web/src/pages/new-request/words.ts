@@ -3,7 +3,6 @@ import type {
   Client,
   Desk,
   IneligibilityReason,
-  IneligibleDesk,
   Role,
   Side,
   TradeRequest,
@@ -21,10 +20,8 @@ export const assetWords: Record<Asset, string> = {
   USDC: 'USD Coin (USDC)',
 };
 
-const WAITING =
-  'waiting until enough of the open cases at the desk is settled, cancelled or rejected';
-
 const list = new Intl.ListFormat('en-GB', { type: 'conjunction' });
+const either = new Intl.ListFormat('en-GB', { type: 'disjunction' });
 
 /** `Buy Bitcoin (BTC) for 600,000.00 EUR` */
 export function tradeWords({ side, asset, amount, currency }: TradeRequest): string {
@@ -68,25 +65,40 @@ export function cutoffWords({ cutoff, timezone }: Desk): string {
 }
 
 /** What the trader could do about a reason; `null` when nothing in this request would help. */
-const remedies: Record<IneligibilityReason, string | null> = {
+const remedies: Record<Exclude<IneligibilityReason, 'OPEN_LIMIT_REACHED'>, string | null> = {
   AMOUNT_BELOW_MIN: 'a larger amount',
   AMOUNT_ABOVE_MAX: 'a smaller amount',
   CURRENCY_NOT_SUPPORTED: 'another currency',
   JURISDICTION_OUTSIDE_PERIMETER: null,
   NO_AGREEMENT: null,
   PAST_CUTOFF: 'searching again while the desk is open',
-  OPEN_LIMIT_REACHED: `a smaller amount, or ${WAITING}`,
 };
 
-/** Beside a limit of the amount, only what fits both: a full desk alone leaves two ways out. */
-function remedyFor(reason: IneligibilityReason, all: readonly IneligibilityReason[]) {
-  if (reason !== 'OPEN_LIMIT_REACHED') return remedies[reason];
-  if (all.includes('AMOUNT_ABOVE_MAX')) return remedies.AMOUNT_ABOVE_MAX;
-  return all.includes('AMOUNT_BELOW_MIN') ? WAITING : remedies.OPEN_LIMIT_REACHED;
+/** Each way out of a full desk. Beside another reason about the amount, only the one that fits both. */
+function fullDeskWords(all: readonly IneligibilityReason[], desk: Desk, currency: string): string {
+  if (all.includes('AMOUNT_ABOVE_MAX')) return 'a smaller amount';
+  const waiting = `waiting until enough of the open cases in ${currency} at the desk is settled, cancelled or rejected, and then searching again`;
+  if (all.includes('AMOUNT_BELOW_MIN')) return waiting;
+  const others = desk.currencies.filter((each) => each !== currency);
+  return [
+    `a smaller amount, but at least ${formatMoney(desk.min, currency)}`,
+    ...(others.length === 0 || all.includes('CURRENCY_NOT_SUPPORTED')
+      ? []
+      : [`another currency (${either.format(others)}), which the desk counts separately`]),
+    `or ${waiting}`,
+  ].join('; ');
 }
 
 /** `a larger amount and another currency`, or `null` when the desk is out of reach. */
-export function remedyWords({ reasons }: IneligibleDesk): string | null {
-  const helps = reasons.map((reason) => remedyFor(reason, reasons)).filter((each) => each !== null);
+export function remedyWords(
+  reasons: readonly IneligibilityReason[],
+  desk: Desk,
+  currency: string,
+): string | null {
+  const helps = reasons
+    .map((reason) =>
+      reason === 'OPEN_LIMIT_REACHED' ? fullDeskWords(reasons, desk, currency) : remedies[reason],
+    )
+    .filter((each) => each !== null);
   return helps.length === reasons.length ? list.format(new Set(helps)) : null;
 }
