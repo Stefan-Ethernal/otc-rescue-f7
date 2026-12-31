@@ -97,7 +97,7 @@ function CaseRow({ one, showTeam }: { one: CaseSummary; showTeam: boolean }) {
 
 /** Who has to act on the case, or `null` when it has ended. */
 function nextStep(one: CaseSummary): string | null {
-  if (one.status === 'APPROVED') return 'Waiting for the team to settle it';
+  if (one.status === 'APPROVED') return 'Waiting for the trade and its settlement';
   if (one.status === 'PARTIALLY_SETTLED') return 'Waiting for the team to settle the rest';
   const missing = approvalsMissing(one);
   if (missing === 0) return null;

@@ -1,7 +1,7 @@
 import type { CaseSummary, Desk, User } from '@otc/contract';
 import type { UseQueryResult } from '@tanstack/react-query';
 import { useState } from 'react';
-import { approverNames, givenWords, TWO_BESIDES_YOU } from '../lib/approval-words';
+import { approverNames, givenWords, TWO_BESIDES_YOU, urgentWords } from '../lib/approval-words';
 import { approvalsMissing, hasApproved, waitsFor } from '../lib/case-progress';
 import { formatMoment } from '../lib/format';
 import { useDesks, usePendingCases } from '../lib/queries';
@@ -76,7 +76,7 @@ function PendingCases({ cases }: { cases: readonly CaseSummary[] }) {
       {approved.length > 0 && (
         <CaseList
           title="Approved by you"
-          lead="Until another approver decides, you can still reject or cancel these. No message is sent, so tell them if it is urgent."
+          lead={`Until another approver decides, you can still reject or cancel these. ${urgentWords(user)}`}
           cases={approved}
           isDone
         />
@@ -84,7 +84,7 @@ function PendingCases({ cases }: { cases: readonly CaseSummary[] }) {
       {own.length > 0 && (
         <CaseList
           title="Created by you"
-          lead="Only other approvers of your team can decide on these. No message is sent, so tell them if it is urgent."
+          lead={`Only other approvers of your team can decide on these. ${urgentWords(user)}`}
           cases={own}
           isOwn
           isDone

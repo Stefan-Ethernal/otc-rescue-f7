@@ -6,3 +6,11 @@ import { afterEach } from 'vitest';
 configure({ asyncUtilTimeout: 4_000 });
 
 afterEach(cleanup);
+
+// jsdom has no layout, and so nothing to scroll.
+Element.prototype.scrollIntoView = () => undefined;
+globalThis.ResizeObserver = class {
+  observe = () => undefined;
+  unobserve = () => undefined;
+  disconnect = () => undefined;
+};

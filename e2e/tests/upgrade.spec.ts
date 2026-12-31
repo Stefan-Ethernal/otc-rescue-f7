@@ -11,8 +11,8 @@ const dialog = (page: Page) => page.getByRole('dialog');
 const button = (page: Page, name: string) => main(page).getByRole('button', { name, exact: true });
 const actions = (page: Page) => main(page).getByRole('button');
 const status = (page: Page, words: string) => main(page).getByText(words, { exact: true }).first();
-const settledShare = (page: Page) =>
-  main(page).getByRole('region', { name: 'Settled so far', exact: true });
+const settledShare = (page: Page, name: 'Settled' | 'Settled so far' = 'Settled so far') =>
+  main(page).getByRole('region', { name, exact: true });
 const itemsOf = (page: Page, list: 'Approvals' | 'History' | 'Settlements') =>
   main(page).getByRole('list', { name: list, exact: true }).getByRole('listitem');
 
@@ -71,8 +71,8 @@ test.describe('an installation of stage 1 goes on', () => {
       'datetime',
       '2027-03-09T08:38:00.273Z',
     );
-    await expect(settledShare(page)).toContainText(/Settled2,000,000\.00 EUR/);
-    await expect(settledShare(page)).toContainText(/Left to settle0\.00 EUR/);
+    await expect(settledShare(page, 'Settled')).toContainText(/Settled2,000,000\.00 EUR/);
+    await expect(settledShare(page, 'Settled')).toContainText(/Left to settle0\.00 EUR/);
     await expect(itemsOf(page, 'Approvals')).toHaveText([/^Nadia Berg/]);
     await expect(main(page)).not.toContainText('approval is needed');
     await expect(actions(page)).toHaveCount(0);
@@ -203,6 +203,7 @@ test.describe('an installation of stage 1 goes on', () => {
       ).toContainText(approvals);
       await expect(main(page), id).not.toContainText(/approvals? (?:is|are) needed|\d of \d/);
       await expect(settledShare(page), id).toHaveCount(0);
+      await expect(settledShare(page, 'Settled'), id).toHaveCount(0);
       await expect(itemsOf(page, 'Settlements'), id).toHaveCount(0);
       await expect(actions(page), id).toHaveCount(0);
     }

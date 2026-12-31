@@ -115,6 +115,9 @@ describe('approvals shows what waits', () => {
     const own = within(main().getByRole('list', { name: 'Created by you' }));
     expect(own.getAllByRole('link')).toHaveLength(1);
     expect(own.getByRole('link')).toHaveAttribute('href', '/cases/case-0002');
+    expect(
+      main().getByText(/No message is sent, so tell the other approvers of your team if/),
+    ).toBeVisible();
   });
 
   it('until when the desk takes trades, on the cards to decide only', async () => {

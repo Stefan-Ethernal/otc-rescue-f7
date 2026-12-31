@@ -309,7 +309,9 @@ it('a partly settled case says who settles the rest', async () => {
     settledAmount: '100000.00',
   });
   expect(
-    main().getByText('Next: team North settles the rest, 500,000.00 EUR, at Quarry Lane Markets'),
+    main().getByText(
+      'Next: team North settles the rest, 500,000.00 EUR, with Quarry Lane Markets and records it here',
+    ),
   ).toBeVisible();
 });
 
@@ -322,7 +324,7 @@ describe('settling says what it settles', () => {
     });
     expect(
       main().getByText(
-        'Choose this once the trade is done and you have the reference. 449,999.50 EUR is left. You can settle all of it, or another part.',
+        'Choose this when the desk has settled all or a part of the rest, 449,999.50 EUR, and you have its reference. This only records it: no money is moved here.',
       ),
     ).toBeVisible();
     await userEvent.click(button('Settle'));
@@ -336,12 +338,14 @@ describe('settling says what it settles', () => {
   it('the trade of an approved case', async () => {
     await open(nora, caseOf(nora, event('APPROVED', nadia)));
     expect(
-      main().getByText('Choose this once the trade is done and you have the reference.'),
+      main().getByText(
+        'Choose this when the desk has settled all or a part of the trade and you have its reference. This only records it: no money is moved here.',
+      ),
     ).toBeVisible();
     await userEvent.click(button('Settle'));
     expect(
       inDialog().getByText(
-        'You record that the trade with Quarry Lane Markets is settled. This is final: afterwards nobody can change or cancel the case.',
+        'You record that the whole trade with Quarry Lane Markets, 600,000.00 EUR, is settled. This is final: afterwards nobody can change or cancel the case.',
       ),
     ).toBeVisible();
   });
@@ -351,7 +355,7 @@ it('an approver learns until when an approved case can be cancelled', async () =
   await open(nadia, caseOf(nora));
   await userEvent.click(button('Approve'));
   expect(dialog()).toHaveTextContent(
-    'You cannot take your approval back. Until something is settled, you or another approver can still cancel the case.',
+    'You cannot take your approval back. Until something is settled, you, another approver or Nora Lind, who created it, can still cancel the case.',
   );
 });
 
@@ -1087,7 +1091,9 @@ describe('the amount of a settlement is checked while typing', () => {
     await fillIn(typed, 'R');
     expect(amountField()).toBeValid();
     await pressSettle();
-    expect(await main().findByText('You settled the rest of this case')).toBeVisible();
+    expect(
+      await main().findByText('You settled the rest of this case, 250,000.00 EUR'),
+    ).toBeVisible();
     expect(posted).toHaveBeenCalledExactlyOnceWith({ amount: '250000.00', reference: 'R' });
   });
 });
@@ -1127,7 +1133,9 @@ it('a part is not told as the end', async () => {
   await userEvent.click(
     inDialog().getByRole('button', { name: 'Settle 250,000.00 EUR, the rest' }),
   );
-  expect(await main().findByText('You settled the rest of this case')).toBeVisible();
+  expect(
+    await main().findByText('You settled the rest of this case, 250,000.00 EUR'),
+  ).toBeVisible();
   expect(main().getByText(/Nothing more has to be done/)).toBeVisible();
 });
 
@@ -1297,7 +1305,9 @@ describe('the dialog shows what is recorded before more is settled', () => {
     await userEvent.click(
       inDialog().getByRole('button', { name: 'Settle 1,750,000.00 EUR, the rest' }),
     );
-    expect(await main().findByText('You settled the rest of this case')).toBeVisible();
+    expect(
+      await main().findByText('You settled the rest of this case, 1,750,000.00 EUR'),
+    ).toBeVisible();
     expect(posted).toHaveBeenCalledTimes(1);
   });
 
@@ -1596,4 +1606,187 @@ describe('a rejection says whose approval it overrules', () => {
     await userEvent.click(button('Reject'));
     expect(inDialog().getByText(words)).toBeVisible();
   });
+});
+
+const HOURS =
+  'Approvals count only while Quarry Lane Markets takes trades: Monday to Friday before 17:00, Berlin time.';
+const twoMillion = '2000000.00';
+const createdBy = ({ id, name }: User) => ({ createdBy: { id, name } });
+/** The part of the page that says where the case stands. */
+const standing = () => main().getAllByRole('heading', { level: 2 })[0]!.parentElement!;
+
+describe('a pending case says who decides next', () => {
+  it.each<[string, User, Case, string]>([
+    ['one, for a trader', nora, caseOf(nora), 'Next: an approver of team North decides'],
+    [
+      'one, for the approver who created it',
+      nadia,
+      caseOf(nadia),
+      'Next: another approver of team North decides',
+    ],
+    ['two, for a trader', nora, caseWith(twoMillion), 'Next: two approvers of team North decide'],
+    [
+      'two, for an administrator',
+      adam,
+      caseWith(twoMillion),
+      'Next: two approvers of team North decide',
+    ],
+    [
+      'two, for the approver who created it',
+      nadia,
+      { ...caseWith(twoMillion), ...createdBy(nadia) },
+      'Next: two other approvers of team North decide',
+    ],
+    [
+      'the second, for a trader',
+      nora,
+      caseWith(twoMillion, approvedBy(nadia)),
+      'Next: another approver of team North decides',
+    ],
+    [
+      'the second, for the first approver',
+      nadia,
+      caseWith(twoMillion, approvedBy(nadia)),
+      'Next: another approver of team North decides',
+    ],
+    [
+      'an approver who can',
+      noah,
+      caseWith(twoMillion, approvedBy(nadia)),
+      'Your decision is needed: approve or reject',
+    ],
+  ])('%s, and when approvals count', async (_name, person, c, headline) => {
+    await open(person, c);
+    expect(main().getByRole('heading', { name: headline })).toBeVisible();
+    await waitFor(() => expect(standing()).toHaveTextContent(HOURS));
+    expect(standing().textContent.match(/Approvals count/g)).toHaveLength(1);
+  });
+
+  it('without the desks, only that the desk must take trades', async () => {
+    server.use(
+      sessionOf(nora),
+      answerCase(caseOf(nora)),
+      http.get('/api/desks', () => refusal(500, 'INTERNAL_ERROR')),
+      http.get('/api/clients', () => HttpResponse.json([copperfield])),
+    );
+    render(<App />);
+    await findHistory();
+    expect(standing()).toHaveTextContent(
+      'Approvals count only while Quarry Lane Markets takes trades.',
+    );
+  });
+
+  it('an approved case no longer says when approvals count', async () => {
+    await open(nora, caseOf(nora, event('APPROVED', nadia)));
+    await main().findByText('Monday to Friday before 17:00, Berlin time');
+    expect(main().queryByText(/Approvals count/)).not.toBeInTheDocument();
+  });
+});
+
+describe('the notice about a new case says whom to tell and when approvals count', () => {
+  it.each<[string, User, string, string]>([
+    ['one approval, a trader', nora, '600000.00', 'tell the approvers of your team'],
+    ['one approval, an approver', nadia, '600000.00', 'tell the other approvers of your team'],
+    ['two approvals, a trader', nora, twoMillion, 'tell the approvers of your team'],
+    ['two approvals, an approver', nadia, twoMillion, 'tell the other approvers of your team'],
+  ])('%s', async (_name, person, amount, whom) => {
+    const state = { usr: { justCreated: true }, key: 'k', idx: 0 };
+    window.history.replaceState(state, '', '/cases/case-0001');
+    await open(person, { ...caseWith(amount), ...createdBy(person) });
+    const notice = main().getByText('The case is created').parentElement;
+    await waitFor(() => expect(notice).toHaveTextContent(HOURS));
+    expect(notice).toHaveTextContent(`No message is sent, so ${whom} if it is urgent.`);
+  });
+});
+
+describe('the notice about an approval says what to do next', () => {
+  async function approveAs(person: User, before: Case, after: Case): Promise<HTMLElement> {
+    await open(person, before);
+    server.use(http.post(`${PATH}/approve`, () => HttpResponse.json(after)));
+    await userEvent.click(button('Approve'));
+    await userEvent.click(inDialog().getByRole('button', { name: 'Approve the case' }));
+    return (await main().findByText('You approved the case')).parentElement!;
+  }
+
+  it('after the first of two, when the next one counts', async () => {
+    const notice = await approveAs(
+      nadia,
+      caseWith(twoMillion),
+      caseWith(twoMillion, approvedBy(nadia)),
+    );
+    await waitFor(() => expect(notice).toHaveTextContent(HOURS));
+    expect(notice).not.toHaveTextContent('Tell Nora Lind');
+  });
+
+  it.each<[string, User, Case, Case]>([
+    ['the only one', nadia, caseOf(nora), caseOf(nora, event('APPROVED', nadia))],
+    [
+      'the last of two',
+      noah,
+      caseWith(twoMillion, approvedBy(nadia)),
+      caseWith(twoMillion, approvedBy(nadia), approvedBy(noah, 11)),
+    ],
+  ])('after %s, to tell the creator', async (_name, person, before, after) => {
+    const notice = await approveAs(person, before, after);
+    expect(notice).toHaveTextContent(
+      'No message is sent. Tell Nora Lind that the trade can go ahead.',
+    );
+    expect(notice).not.toHaveTextContent('Approvals count');
+  });
+});
+
+it.each([
+  ['a trader', nora],
+  ['an approver', nadia],
+  ['an administrator', adam],
+])('an approved case tells %s that the team agrees who makes the trade', async (_name, person) => {
+  await open(person, caseOf(nora, event('APPROVED', nadia)));
+  expect(standing()).toHaveTextContent(
+    'The team agrees who makes the trade: this page does not show whether somebody has started.',
+  );
+});
+
+describe('the approval dialog says who can still cancel', () => {
+  it.each<[string, User, Case]>([
+    ['the first of two', nadia, caseWith(twoMillion)],
+    ['the last of two', noah, caseWith(twoMillion, approvedBy(nadia))],
+  ])('%s', async (_name, person, c) => {
+    await open(person, c);
+    await userEvent.click(button('Approve'));
+    expect(dialog()).toHaveTextContent(
+      'Until something is settled, you, another approver or Nora Lind, who created it, can still cancel the case.',
+    );
+  });
+});
+
+it('settling the rest is confirmed with its reference, and the case is no longer settled so far', async () => {
+  const partly = caseWith(four, settledBy(nora, '150000.00', 'REF-1'));
+  await open(niels, partly);
+  expect(main().getByRole('region', { name: 'Settled so far' })).toBeVisible();
+  settlingApi(partly, () =>
+    HttpResponse.json(
+      caseWith(four, settledBy(nora, '150000.00', 'REF-1'), settledBy(niels, '250000.00', 'REF-2')),
+    ),
+  );
+  await fillIn(null, 'REF-2');
+  await pressSettle();
+  const title = await main().findByText('You settled the rest of this case, 250,000.00 EUR');
+  expect(title.parentElement).toHaveTextContent(
+    'It is listed under “Settlements” with the reference REF-2. Nothing more has to be done.',
+  );
+  expect(title.parentElement).not.toHaveTextContent('history');
+  expect(main().getByRole('region', { name: 'Settled' })).toBeVisible();
+  expect(main().getByRole('progressbar', { name: 'Settled' })).toHaveValue(400_000);
+  expect(main().queryByText('Settled so far')).not.toBeInTheDocument();
+});
+
+it('a refusal in a long dialog is brought into view', async () => {
+  const scrolled = vi.spyOn(Element.prototype, 'scrollIntoView');
+  await open(nadia, caseOf(nora));
+  server.use(http.post(`${PATH}/approve`, () => refusal(422, 'CONSENT_EXPIRED', 'No.')));
+  await userEvent.click(button('Approve'));
+  expect(scrolled).not.toHaveBeenCalled();
+  await userEvent.click(inDialog().getByRole('button', { name: 'Approve the case' }));
+  const alert = await inDialog().findByRole('alert');
+  expect(scrolled.mock.contexts.some((element) => (element as Element).contains(alert))).toBe(true);
 });

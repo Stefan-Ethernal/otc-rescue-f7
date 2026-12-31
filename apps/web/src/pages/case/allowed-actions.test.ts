@@ -84,7 +84,7 @@ describe('only possible actions are offered', () => {
       'You have approved this case. Another approver of team North has to approve it too. ' +
         'The person who created a case cannot approve it. ' +
         'If the team has no other approver, the case waits until it has one. ' +
-        'No message is sent, so tell them if it is urgent.',
+        'No message is sent, so tell the other approvers of your team if it is urgent.',
     );
 
     const colleague = person('Noah', 'APPROVER');
@@ -135,12 +135,12 @@ describe('only possible actions are offered', () => {
     const c = { ...caseWithOneApproval(own, 'Noah'), approvals: [] };
     expect(whyNot(person(own, 'TRADER'), c)).toBe(
       'Two approvers of team North have to approve this case, or one of them rejects it. ' +
-        'No message is sent, so tell an approver if it is urgent.',
+        'No message is sent, so tell the approvers of your team if it is urgent.',
     );
     expect(whyNot(person(own, 'APPROVER'), c)).toBe(
       'You created this case, so two other approvers of team North have to approve it, or one of them rejects it. ' +
         'If the team has fewer, the case waits until it has them. ' +
-        'No message is sent, so tell an approver if it is urgent.',
+        'No message is sent, so tell the other approvers of your team if it is urgent.',
     );
   });
 
