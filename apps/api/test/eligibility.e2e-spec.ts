@@ -1,6 +1,12 @@
-import type { Eligibility, IneligibilityReason, TradeRequest } from '@otc/contract';
+import type { Case, Eligibility, IneligibilityReason, TradeRequest } from '@otc/contract';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { type Agent, createCase, fillTidewater, putInStatus } from './support/cases.js';
+import {
+  type Agent,
+  caseRequest,
+  createCase,
+  fillTidewater,
+  putInStatus,
+} from './support/cases.js';
 import { startTestApp, type TestApp } from './support/test-app.js';
 
 const SATURDAY = '2027-03-13T09:00:00Z';
@@ -143,5 +149,118 @@ describe('eligibility (e2e)', () => {
       expect(await reasonsFor('400000.50')).toBeNull();
       expect(await reasonsFor('400000.51')).toEqual(['OPEN_LIMIT_REACHED']);
     }
+  });
+
+  describe('a desk that is full for both teams together', () => {
+    const IN_POUNDS = { deskId: 'desk-tidewater', clientId: 'client-12', currency: 'GBP' };
+    const REFUSAL =
+      'Tidewater Exchange cannot take this trade: the open cases of both teams in this currency ' +
+      'would exceed its limit, and you see only those of your own team.';
+
+    async function createForSouth(...amounts: string[]): Promise<Case[]> {
+      const sami = await app.as('user-sami');
+      const cases: Case[] = [];
+      for (const amount of amounts) {
+        cases.push(await createCase(sami, { ...IN_POUNDS, clientId: 'client-05', amount }));
+      }
+      return cases;
+    }
+
+    /** The report of a trader: one open case of the own team, and the desk is full. */
+    async function fillInPounds(): Promise<Case[]> {
+      const ofSouth = await createForSouth('1000000', '1000000', '600000');
+      await createCase(nora, { ...IN_POUNDS, amount: '400000' });
+      return ofSouth;
+    }
+
+    const askForMore = () =>
+      nora.post('/api/cases').send(caseRequest({ ...IN_POUNDS, amount: '100000' }));
+
+    function expectNothingOf(cases: readonly Case[], text: string): void {
+      expect(cases).not.toHaveLength(0);
+      for (const { id, clientId, clientName, createdBy, amount } of cases) {
+        const whole = amount.replace('.00', '');
+        for (const fact of [id, clientId, clientName, createdBy.id, createdBy.name, whole]) {
+          expect(text).not.toContain(fact);
+        }
+      }
+      expect(text).not.toMatch(/south|\d{4}/i);
+    }
+
+    it('one open case of the own team can be too many', async () => {
+      await fillInPounds();
+
+      expect(await reasonsOf('desk-tidewater', { ...IN_POUNDS, amount: '100000' })).toEqual([
+        'OPEN_LIMIT_REACHED',
+      ]);
+      expect((await nora.get('/api/cases')).body).toMatchObject({
+        total: 1,
+        items: [{ amount: '400000.00', currency: 'GBP' }],
+      });
+    });
+
+    it('the refusal of a full desk says that both teams count', async () => {
+      const ofSouth = await fillInPounds();
+
+      const response = await askForMore();
+
+      expect([response.status, response.body]).toEqual([
+        422,
+        {
+          code: 'DESK_INELIGIBLE',
+          message: REFUSAL,
+          details: { reasons: ['OPEN_LIMIT_REACHED'] },
+        },
+      ]);
+      expectNothingOf(ofSouth, response.text);
+    });
+
+    it('a full desk says the same when only the own team filled it', async () => {
+      for (let count = 0; count < 3; count += 1) {
+        await createCase(nora, { ...IN_POUNDS, amount: '1000000' });
+      }
+
+      const response = await askForMore();
+
+      expect(response.status).toBe(422);
+      expect(response.body).toMatchObject({ message: REFUSAL });
+    });
+
+    it('a desk that is full in one currency takes another', async () => {
+      await fillInPounds();
+
+      const refused = await askForMore();
+      const inEuros = { ...IN_POUNDS, currency: 'EUR', amount: '100000' };
+
+      expect(refused.status).toBe(422);
+      expect(refused.body).toMatchObject({ message: REFUSAL });
+      expect(await reasonsOf('desk-tidewater', inEuros)).toBeNull();
+      expect(await createCase(nora, inEuros)).toMatchObject({ currency: 'EUR' });
+    });
+
+    it('an approval refused for the limit says that both teams count', async () => {
+      const ofSouth = await createForSouth('1000000');
+      const { id } = await createCase(nora, { ...IN_POUNDS, amount: '700000' });
+      await app.db.orm.public.Desk.where({ id: 'desk-tidewater' }).updateFirst({
+        openLimit: '1500000.00',
+      });
+      const nadia = await app.as('user-nadia');
+
+      const response = await nadia.post(`/api/cases/${id}/approve`);
+
+      expect([response.status, response.body]).toEqual([
+        422,
+        {
+          code: 'DESK_INELIGIBLE',
+          message: REFUSAL,
+          details: { reasons: ['OPEN_LIMIT_REACHED'] },
+        },
+      ]);
+      expectNothingOf(ofSouth, response.text);
+      expect((await nora.get(`/api/cases/${id}`)).body).toMatchObject({
+        status: 'PENDING',
+        approvals: [],
+      });
+    });
   });
 });

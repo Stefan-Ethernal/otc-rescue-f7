@@ -1,5 +1,6 @@
 import type { APIRequestContext, Locator, Page, Route } from '@playwright/test';
 import type { Case, CasePage, Client } from '@otc/contract';
+import { randomUUID } from 'node:crypto';
 import { expectAccessible } from '../support/accessibility.js';
 import { expect, test } from '../support/app.js';
 
@@ -13,14 +14,16 @@ const openQuestion = (page: Page) => heading(page, 'Was the case created?');
 
 interface Entry {
   readonly client?: string;
+  readonly currency?: string;
   readonly amount?: string;
 }
 
-async function enterTrade(page: Page, { client = 'client-03', amount = '600,000' }: Entry = {}) {
+async function enterTrade(page: Page, entry: Entry = {}) {
+  const { client = 'client-03', currency = 'EUR', amount = '600,000' } = entry;
   await page.getByLabel('Client').selectOption(client);
   await page.getByRole('radio', { name: 'Buy' }).check();
   await page.getByRole('radio', { name: 'Bitcoin (BTC)' }).check();
-  await page.getByLabel('Currency').selectOption('EUR');
+  await page.getByLabel('Currency').selectOption(currency);
   await page.getByLabel('Amount').fill(amount);
 }
 
@@ -108,6 +111,43 @@ test('the desks are shown with fees and reasons', async ({ page, signIn }) => {
   await expect(desks.nth(4)).toContainText(outside);
   await expect(main(page)).toContainText(/Checked .*10 Mar 2027/);
   await expect(main(page).getByRole('button', { name: /^Choose/ })).toHaveCount(2);
+});
+
+test('a full desk says that both teams count', async ({ apiAs, page, signIn }) => {
+  const open = async (person: APIRequestContext, clientId: string, amount: string) => {
+    const trade = { clientId, side: 'BUY', asset: 'BTC', currency: 'GBP', amount };
+    const data = { ...trade, deskId: 'desk-tidewater', requestId: randomUUID() };
+    const answer = await person.post('/api/cases', { data });
+    expect(answer.status(), await answer.text()).toBe(201);
+    return (await answer.json()) as Case;
+  };
+  const sami = await apiAs('user-sami');
+  const ofSouth = [
+    await open(sami, 'client-05', '1000000'),
+    await open(sami, 'client-05', '1000000'),
+    await open(sami, 'client-05', '600000'),
+  ];
+  await open(await apiAs('user-nora'), 'client-12', '400000');
+
+  await signIn(page, 'user-nora');
+  await page.goto('/cases/new');
+  await enterTrade(page, { client: 'client-12', currency: 'GBP', amount: '100,000' });
+  await button(page, 'Find a desk').click();
+
+  const refusal = main(page)
+    .getByRole('listitem')
+    .filter({ has: page.getByRole('heading', { name: 'Tidewater Exchange' }) });
+  await expect(refusal).toContainText(
+    'the open cases in GBP of both teams at the desk would exceed its limit of 3,000,000.00 GBP',
+  );
+  await expect(refusal).toContainText('The desk counts both teams together.');
+  await expect(refusal).toContainText('cases of the other team would not be in your list');
+  const text = await page.locator('body').innerText();
+  for (const { id, clientName, createdBy } of ofSouth) {
+    for (const fact of [id, clientName, createdBy.name]) expect(text).not.toContain(fact);
+  }
+  expect(text).not.toMatch(/South|2,600,000|1,000,000|600,000/);
+  await expectAccessible(page, 'the refusal of a full desk');
 });
 
 test('a request above 500,000.00 becomes a pending case', async ({ apiAs, page, signIn }) => {
