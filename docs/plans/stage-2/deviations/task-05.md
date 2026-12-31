@@ -16,3 +16,9 @@
 - Decided (class 4): S11 is a guard, seen red once by a scratch break. Evidence: round 0, `apps/web/src/pages/case/allowed-actions.test.ts:41-124`. Undo: drop the correction in the task file.
 - Decided (class 4): keep the headline, add the waiting sentence to `whoDecides`, extend that row of the test. Evidence: round 0, `apps/web/src/pages/case/allowed-actions.ts:69-72`, `apps/web/src/pages/case/allowed-actions.test.ts:109-114`. Undo: drop the correction in the task file.
 - Decided (class 4): both keep name, signature and output; no file is shared for writing. Evidence: round 0, `apps/web/src/pages/approvals.tsx:14`. Undo: drop the correction in the task file.
+- Decided (class 3): while the result of a settlement is unknown, the page offers no action at all, not only no "Settle". Evidence: S21; opening another dialog would forget the open question. Undo: filter only `settle` in `CaseView`.
+- Decided (class 3): after a 409 or 422 to a settlement the dialog stays open with both fields and the message. Evidence: S23, "amount and reference are kept". Undo: set the phase to `closed` in `settle`.
+- Decided (class 4): the list of settlements is a section of its own above the facts; the top card has only the sums and the bar. Evidence: 20 long settlements would push everything else down. Undo: move `SettlementList` into `CaseProgressPanel`.
+- Decided (class 4): news of a settlement in the dialog includes its reference. Evidence: S19, it helps to spot one's own duplicate. Undo: remove it from `News`.
+- Decided (class 4): an older case approved with one approval says "One approval was enough when this case was approved."; a cancelled one does not, because the API cannot tell. Evidence: S10, D22. Undo: drop the sentence in `approvalWords`.
+- Decided (class 4): a case settled in several parts is headed "This case is settled, in 3 parts" instead of naming one person. Evidence: several people may have settled it. Undo: `standingOf`.

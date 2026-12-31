@@ -58,34 +58,34 @@ the second approval and settle in parts. It never leads anybody to settle twice.
 
 ## Steps
 
-- [ ] **Step 1: Write the failing tests** of the table. In component tests the server of `test-server.ts` answers; a lost answer is a
+- [x] **Step 1: Write the failing tests** of the table. In component tests the server of `test-server.ts` answers; a lost answer is a
   network failure after the request was counted.
 
-- [ ] **Step 2: Run them and see them fail.** `pnpm test:unit` and `pnpm build && pnpm test:e2e tests/case.spec.ts`. Expected: only the new and
+- [x] **Step 2: Run them and see them fail.** `pnpm test:unit` and `pnpm build && pnpm test:e2e tests/case.spec.ts`. Expected: only the new and
   extended tests fail.
 
-- [ ] **Step 3: Show where the case stands.** On top, beside the status: the approvals as "1 of 2", each with name and time, and what is
+- [x] **Step 3: Show where the case stands.** On top, beside the status: the approvals as "1 of 2", each with name and time, and what is
   missing; settled and left as amounts, with a `<progress>` that has a text beside it. A case that needs no approval says so in
   words. The settlements are a list with amount, reference, person and time. The history gets the amounts. Everything that took the
   first `APPROVED` event or the type of an event as unique (React keys, `indexOfOwn`, `standingOf`, the news in the dialog)
   works with several.
 
-- [ ] **Step 4: Approve twice.** `waitsFor` decides only `approve`; `reject` stays for every approver who did not create the pending
+- [x] **Step 4: Approve twice.** `waitsFor` decides only `approve`; `reject` stays for every approver who did not create the pending
   case, also after their own approval (D24). `NextToDecide` counts with `waitsFor`, and `Created` names the number of approvals. The texts before and after an approval say whether it is the last one
   needed. After the first approval nobody reads that the trade may go ahead.
 
-- [ ] **Step 5: Settle in parts.** The dialog has the amount, filled with what is left, and the reference; below it, what will be left. The page
+- [x] **Step 5: Settle in parts.** The dialog has the amount, filled with what is left, and the reference; below it, what will be left. The page
   always sends the amount (D28). Before a settlement is posted, the case is loaded again: when something has happened since the dialog
   opened, or it cannot be loaded, nothing is posted, and the dialog says why, keeps the text and asks again. After `SETTLEMENT_TOO_LARGE` or a 409 the case is loaded again. After an answer that was lost the dialog closes, the
   case is loaded, and the page says what it found: "Sending it again is safe" stays for the actions for which it is true.
 
-- [ ] **Step 6: Run them and see them pass.** The commands of Step 2. Expected: all pass.
+- [x] **Step 6: Run them and see them pass.** The commands of Step 2. Expected: all pass.
 
-- [ ] **Step 7: UX review.** `/core:ux-review` of the case with one of two approvals (as Nora, Nadia and Noah), partly settled, settled in three parts and
+- [x] **Step 7: UX review.** `/core:ux-review` of the case with one of two approvals (as Nora, Nadia and Noah), partly settled, settled in three parts and
   the dialog, at both widths and in both schemes, with the accounts of the seed. Fix what it finds at major or above; write the decision on
   each other finding down.
 
-- [ ] **Step 8: Write D28 and commit.**
+- [x] **Step 8: Write D28 and commit.**
 
   ```bash
   git add apps/web e2e DECISIONS.md
