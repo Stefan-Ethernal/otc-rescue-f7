@@ -84,6 +84,7 @@ because people send each other links. Someone who opens a link before signing in
   client name, in upper or lower case.
 - The list, as it is narrowed at that moment, can be downloaded as a CSV file, all pages of it. The file is opened in a
   spreadsheet. What people typed is text there, never a formula.
+- People see at a glance who has approved a case, what is still missing, how much is settled and how much is left.
 
 ## Import of clients
 

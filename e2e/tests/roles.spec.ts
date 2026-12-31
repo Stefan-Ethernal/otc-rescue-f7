@@ -1,5 +1,5 @@
 import type { APIRequestContext, Page } from '@playwright/test';
-import type { Case, CasePage, Client } from '@otc/contract';
+import type { Case, CasePage, CaseStatus, Client } from '@otc/contract';
 import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -14,6 +14,8 @@ const seed = JSON.parse(readFileSync(join(repositoryRoot, 'spec/seed.json'), 'ut
 const NORTH = 'team-north';
 const PENDING_AMOUNT = '600000';
 const APPROVED_AMOUNT = '100000';
+/** Needs two approvals. */
+const LARGE_AMOUNT = '2000000';
 
 const main = (page: Page) => page.getByRole('main');
 
@@ -110,58 +112,148 @@ test.describe('everybody sees what the product gives them', () => {
     { button: 'Cancel the case', path: 'cancel', data: {} },
   ];
 
+  interface State {
+    readonly amount: string;
+    /** What happens to a new case until it is in this state. */
+    readonly steps: readonly { by: string; path: string; data?: object }[];
+    readonly status: CaseStatus;
+  }
+  const PENDING = 'waiting for one approval';
+  const PENDING_FOR_TWO = 'waiting for two approvals';
+  const APPROVED_BY_NADIA = 'approved by Nadia, one more is missing';
+  const APPROVED_BY_NOAH = 'approved by Noah, one more is missing';
+  const APPROVED = 'approved';
+  const PARTLY_SETTLED = 'partly settled';
+  /** Noah creates none of the cases here, so he can decide on all of them. */
+  const STATES = {
+    [PENDING]: { amount: PENDING_AMOUNT, steps: [], status: 'PENDING' },
+    [PENDING_FOR_TWO]: { amount: LARGE_AMOUNT, steps: [], status: 'PENDING' },
+    [APPROVED_BY_NADIA]: {
+      amount: LARGE_AMOUNT,
+      steps: [{ by: 'user-nadia', path: 'approve' }],
+      status: 'PENDING',
+    },
+    [APPROVED_BY_NOAH]: {
+      amount: LARGE_AMOUNT,
+      steps: [{ by: 'user-noah', path: 'approve' }],
+      status: 'PENDING',
+    },
+    [APPROVED]: { amount: APPROVED_AMOUNT, steps: [], status: 'APPROVED' },
+    [PARTLY_SETTLED]: {
+      amount: APPROVED_AMOUNT,
+      steps: [{ by: 'user-noah', path: 'settle', data: { amount: '40000.01', reference: 'S-0' } }],
+      status: 'PARTIALLY_SETTLED',
+    },
+    settled: {
+      amount: APPROVED_AMOUNT,
+      steps: [{ by: 'user-noah', path: 'settle', data: { reference: 'S-0' } }],
+      status: 'SETTLED',
+    },
+    rejected: {
+      amount: PENDING_AMOUNT,
+      steps: [{ by: 'user-noah', path: 'reject', data: { reason: 'Too large.' } }],
+      status: 'REJECTED',
+    },
+    cancelled: {
+      amount: PENDING_AMOUNT,
+      steps: [{ by: 'user-noah', path: 'cancel' }],
+      status: 'CANCELLED',
+    },
+  } as const satisfies Record<string, State>;
+  type StateName = keyof typeof STATES;
+
   const CANCEL = 'Cancel the case';
-  /** For each person and creator, what `spec/product.md` allows on a pending and on an approved case. */
-  for (const [userId, creators] of [
-    [
-      'user-nora',
-      [
-        ['user-nora', [CANCEL], ['Settle', CANCEL]],
-        ['user-niels', [], ['Settle']],
-      ],
-    ],
-    [
-      'user-nadia',
-      [
-        ['user-nadia', [CANCEL], ['Settle', CANCEL]],
-        ['user-nora', ['Approve', 'Reject', CANCEL], ['Settle', CANCEL]],
-      ],
-    ],
-    ['user-adam', [['user-nora', [], []]]], // an administrator creates no case
-  ] as const) {
+  const FINISHED = { settled: [], rejected: [], cancelled: [] } as const;
+  /** For each person and creator, what `spec/product.md` allows in each state that can occur. */
+  const ALLOWED: Record<string, Record<string, Partial<Record<StateName, readonly string[]>>>> = {
+    'user-nora': {
+      'user-nora': {
+        [PENDING]: [CANCEL],
+        [PENDING_FOR_TWO]: [CANCEL],
+        [APPROVED_BY_NOAH]: [CANCEL],
+        [APPROVED]: ['Settle', CANCEL],
+        [PARTLY_SETTLED]: ['Settle'],
+        ...FINISHED,
+      },
+      'user-niels': {
+        [PENDING]: [],
+        [PENDING_FOR_TWO]: [],
+        [APPROVED_BY_NOAH]: [],
+        [APPROVED]: ['Settle'],
+        [PARTLY_SETTLED]: ['Settle'],
+        ...FINISHED,
+      },
+    },
+    'user-nadia': {
+      'user-nadia': {
+        [PENDING]: [CANCEL],
+        [PENDING_FOR_TWO]: [CANCEL],
+        [APPROVED_BY_NOAH]: [CANCEL],
+        [APPROVED]: ['Settle', CANCEL],
+        [PARTLY_SETTLED]: ['Settle'],
+        ...FINISHED,
+      },
+      'user-nora': {
+        [PENDING]: ['Approve', 'Reject', CANCEL],
+        [PENDING_FOR_TWO]: ['Approve', 'Reject', CANCEL],
+        [APPROVED_BY_NADIA]: ['Reject', CANCEL],
+        [APPROVED_BY_NOAH]: ['Approve', 'Reject', CANCEL],
+        [APPROVED]: ['Settle', CANCEL],
+        [PARTLY_SETTLED]: ['Settle'],
+        ...FINISHED,
+      },
+    },
+    // An administrator creates no case.
+    'user-adam': {
+      'user-nora': {
+        [PENDING]: [],
+        [PENDING_FOR_TWO]: [],
+        [APPROVED_BY_NOAH]: [],
+        [APPROVED]: [],
+        [PARTLY_SETTLED]: [],
+        ...FINISHED,
+      },
+    },
+  };
+
+  for (const [userId, creators] of Object.entries(ALLOWED)) {
     test(`the actions offered are those the API accepts, as ${userId}`, async ({
       apiAs,
       page,
       signIn,
     }) => {
-      const person = await apiAs(userId);
+      test.slow(); // up to seventeen pages, and five cases for each
+      const people = new Map<string, APIRequestContext>();
+      for (const id of new Set([userId, ...Object.keys(creators), 'user-nadia', 'user-noah']))
+        people.set(id, await apiAs(id));
+      const personOf = (id: string) => people.get(id)!;
+
+      const newCase = async (creatorId: string, { amount, steps, status }: State) => {
+        const id = await createCase(personOf(creatorId), 'client-03', amount);
+        for (const { by, path, data = {} } of steps) {
+          const response = await personOf(by).post(`/api/cases/${id}/${path}`, { data });
+          expect(response.status(), `${by}: ${path}`).toBe(200);
+        }
+        expect((await read<Case>(personOf(creatorId), `/api/cases/${id}`)).status).toBe(status);
+        return id;
+      };
+
       await signIn(page, userId);
-      for (const [creatorId, onPending, onApproved] of creators) {
-        const creator = await apiAs(creatorId);
-        for (const [state, allowed] of [
-          ['PENDING', onPending],
-          ['APPROVED', onApproved],
-          ['SETTLED', []],
-        ] as const) {
-          const newCase = async (): Promise<string> => {
-            const amount = state === 'PENDING' ? PENDING_AMOUNT : APPROVED_AMOUNT;
-            const id = await createCase(creator, 'client-03', amount);
-            if (state === 'SETTLED')
-              await creator.post(`/api/cases/${id}/settle`, { data: { reference: 'S-0' } });
-            expect((await read<Case>(creator, `/api/cases/${id}`)).status).toBe(state);
-            return id;
-          };
+      for (const [creatorId, states] of Object.entries(creators)) {
+        for (const [name, allowed] of Object.entries(states)) {
+          const state = STATES[name as StateName];
           const accepted: string[] = [];
           for (const { button, path, data } of ACTIONS) {
-            const response = await person.post(`/api/cases/${await newCase()}/${path}`, { data });
+            const id = await newCase(creatorId, state);
+            const response = await personOf(userId).post(`/api/cases/${id}/${path}`, { data });
             if (response.status() === 200) accepted.push(button);
           }
-          const where = `${state}, created by ${creatorId}`;
-          await page.goto(`/cases/${await newCase()}`);
+          const where = `${name}, created by ${creatorId}`;
+          await page.goto(`/cases/${await newCase(creatorId, state)}`);
           await expect(page.getByRole('list', { name: 'History' }), where).toBeVisible();
           const offered = await main(page).getByRole('button').allInnerTexts();
-          expect(new Set(accepted), `accepted: ${where}`).toEqual(new Set(allowed));
-          expect(new Set(offered), `offered: ${where}`).toEqual(new Set(allowed));
+          expect(accepted.toSorted(), `accepted: ${where}`).toEqual(allowed.toSorted());
+          expect(offered.toSorted(), `offered: ${where}`).toEqual(allowed.toSorted());
         }
       }
     });

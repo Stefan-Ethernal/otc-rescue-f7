@@ -95,7 +95,7 @@ pnpm check:fast   # lint, types and unit tests
 pnpm check        # builds, then all of that, the API tests and the browser tests
 pnpm check:acceptance   # every sentence of the specification has a proof in docs/acceptance.md
 pnpm check:contract     # a program that knows only spec/api.md calls every route
-pnpm check:clone        # the three commands of "Run it" in a fresh clone; needs port 3000 and a clean checkout
+pnpm check:clone        # the commands of "Run it" and then `pnpm db:migrate`, in a fresh clone; needs port 3000 and a clean checkout
 ```
 
 The API tests create databases of their own beside the one in `DATABASE_URL`, and drop them afterwards. The

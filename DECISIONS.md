@@ -375,8 +375,9 @@ names contain a hash; the page itself is checked with the server every time.
 ## T8: A program that knows only the contract checks the API
 
 `pnpm check:contract` compares every answer with `spec/api.md` and shares no code with the project.
-`pnpm check:clone` runs the three commands of the README in a fresh clone, and `pnpm check:acceptance`
-fails when a sentence of the specification has no test or command in `docs/acceptance.md`.
+`pnpm check:clone` runs the three commands of the README in a fresh clone, and then `pnpm db:migrate`, which
+must change nothing. `pnpm check:acceptance` fails when a sentence of the specification has no test or
+command in `docs/acceptance.md`.
 
 - **Why:** tests that share types with the code also share its mistakes.
 - **Turned down:** relying on the types of `packages/contract`, which are written by hand.
