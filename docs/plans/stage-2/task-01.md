@@ -66,7 +66,7 @@ amount Money?
 
 ## Steps
 
-- [ ] **Step 1: Let stage 1 write its data.** Clone the repository at `6004f8c` into a new directory outside the workspace,
+- [x] **Step 1: Let stage 1 write its data.** Clone the repository at `6004f8c` into a new directory outside the workspace,
   `pnpm install --frozen-lockfile`, create a database, `pnpm db:reset`, start it with `TEST_CLOCK=1` on a free port and fill it over
   HTTP with a script that is not committed. The data must have, for both teams: a pending case of 600,000, one of
   2,000,000 by a trader and one by an approver; an approved one of 100,000, of 600,000 and of 2,000,000; a settled one of each
@@ -75,44 +75,44 @@ amount Money?
   failed sign-in; and a signed-in person.
   Expected: `GET /api/cases` as Adam lists all of them with the five statuses.
 
-- [ ] **Step 2: Make the fixture.** `pg_dump --inserts --no-owner --no-privileges`, without the `\restrict` and `\unrestrict` lines,
+- [x] **Step 2: Make the fixture.** `pg_dump --inserts --no-owner --no-privileges`, without the `\restrict` and `\unrestrict` lines,
   so that `pg` can run the file in one `query`. A comment on top names the commit and how it was made. Before committing, look
   through it for anything that is not demonstration data: the only hashes are those of the public passwords of the seed and
   of sessions of a test clock.
   Command: `grep -c "INSERT INTO public.\"\?case" apps/api/test/fixtures/stage-1.sql`. Expected: more than 0.
 
-- [ ] **Step 3: Write the failing tests** of S1 to S6 with `createEmptyDatabase` and `restoreStage1`. S2 reads the columns of
+- [x] **Step 3: Write the failing tests** of S1 to S6 with `createEmptyDatabase` and `restoreStage1`. S2 reads the columns of
   stage 1 from the restored database before the migration, so that no list is kept by hand.
   S2 and S3 first assert that the new columns are there: without that both would pass although nothing was migrated. The fixture must not depend on
   the current code: it is loaded with `pg` alone. No test calls `pg_dump`: CI has version 16, which refuses a server of version 18.
 
-- [ ] **Step 4: Run them and see them fail.** `pnpm test:api test/migration.e2e-spec.ts test/database.e2e-spec.ts`.
+- [x] **Step 4: Run them and see them fail.** `pnpm test:api test/migration.e2e-spec.ts test/database.e2e-spec.ts`.
   Expected: S1 to S6 fail because the columns are missing; the other tests pass.
 
-- [ ] **Step 5: Change the schema and plan the migration.**
+- [x] **Step 5: Change the schema and plan the migration.**
   `pnpm db:plan --name settle_in_parts --backfill Case.settledAmount`. Expected: a migration with a data step and two `placeholder` calls.
   Without `--backfill` the plan gives settled cases a sum of 0: never commit that one. Complete `migration.ts` as the index's Facts
   describe: `check` returns cases whose `settledAmount` is null; `run` first sets it to the amount of `SETTLED` cases and to 0
   otherwise, then gives each `SETTLED` event the amount of its case. Then run the file with `node`.
   Expected: `Wrote ops.json + migration.json`. Read the SQL in `ops.json`.
 
-- [ ] **Step 6: Write the columns.** The new status joins every exhaustive list: nothing brings a case there yet, it allows no action, and the
+- [x] **Step 6: Write the columns.** The new status joins every exhaustive list: nothing brings a case there yet, it allows no action, and the
   filter of the list still refuses it, because `spec/api.md` does not name it before task 03. Creating writes a sum of 0. Settling still settles the whole amount: `append` writes the event with
   the amount and adds it to the sum of the locked case. The answers of the API stay as they are. The three tests that set `SETTLED` by hand write a valid row instead, with
   the sum and the event with its amount; their assertions stay, `caseThatIs`
   returns the case as read back, and the PR names them.
   Command: `pnpm test:api`. Expected: all pass, S1 to S7 among them.
 
-- [ ] **Step 7: Try it from outside.** With a second scratch database of stage 1 and the finished branch: `pnpm db:migrate` twice, then
+- [x] **Step 7: Try it from outside.** With a second scratch database of stage 1 and the finished branch: `pnpm db:migrate` twice, then
   `pnpm db:reset`. Expected: `Applied 1 migration(s)`, `Already up to date`, `The database holds the seed`. Drop the databases and
   remove the clone.
 
-- [ ] **Step 8: Write it down.** README, a section "Update an installation": stop the server, back up with `pg_dump`,
+- [x] **Step 8: Write it down.** README, a section "Update an installation": stop the server, back up with `pg_dump`,
   get the new version, `pnpm install`, `pnpm db:migrate`, `pnpm start`; what happens when it fails; reload pages that were open; and why the
   old server must be stopped first: on the new database it would still approve a case above 1,500,000.00 with one approval. `DECISIONS.md`: D25 and D29 of the index.
   Command: `pnpm check:fast`. Expected: green.
 
-- [ ] **Step 9: Commit.**
+- [x] **Step 9: Commit.**
 
   ```bash
   git add apps packages README.md DECISIONS.md
