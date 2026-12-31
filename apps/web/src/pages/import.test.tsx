@@ -667,6 +667,118 @@ it('text that is not UTF-8 is refused with the way out', async () => {
   expect(screen.queryByText(advice)).not.toBeInTheDocument();
 });
 
+describe('letters that cannot be read stop a file before it is sent', () => {
+  const zurich = (name = 'zurich.csv') => {
+    const text = `${HEADER}\n${LINE.replace('Marlow', 'Zürich')}\n`;
+    return new File([Uint8Array.from(text, (letter) => letter.charCodeAt(0))], name);
+  };
+
+  it('with the way to save it, and no preview', async () => {
+    // Without a handler for the import, a request would show another message.
+    await openImport();
+    await importWithoutPreview(zurich());
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent(`${quoted('zurich.csv')} was not imported`);
+    expect(alert).toHaveTextContent('Nothing was imported');
+    expect(alert).toHaveTextContent('save it once as “CSV UTF-8”');
+    expect(alert).toHaveTextContent('Open the file as you received it');
+    expect(alert).toHaveTextContent('ask whoever sent it');
+    expect(alert).toHaveTextContent('the date format yyyy-mm-dd');
+    expect(alert).toHaveFocus();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(importButton()).toBeEnabled();
+
+    await userEvent.click(importButton());
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveFocus());
+
+    await choose(csv());
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    await userEvent.click(importButton());
+    expect(await confirmButton()).toBeVisible();
+  });
+
+  it('beside the result of the import before it', async () => {
+    answerWith(imported(1, 0));
+    await openImport();
+    await importFile();
+    expect(await main().findByText('The clients were imported')).toBeVisible();
+    await importWithoutPreview(zurich());
+    expect(await screen.findByRole('alert')).toHaveTextContent('zurich.csv');
+    expect(main().getByRole('heading', { name: 'Previous import' })).toBeVisible();
+  });
+});
+
+it.each([
+  [
+    'unreadable letters',
+    { line: 2, message: 'name "Z\uFFFDrich" has unreadable characters, save the file as UTF-8' },
+  ],
+  ['a wrong header', { line: 1, message: `column 2 is wrong: the first line has to be ${HEADER}` }],
+])('%s: the notice says which file to save again and warns about dates', async (_name, error) => {
+  answerWith(refused('1 line is wrong. Please correct it.', [error]));
+  await openImport();
+  await importFile();
+  const alert = await screen.findByRole('alert');
+  expect(alert).toHaveTextContent('Open the file as you received it');
+  expect(alert).toHaveTextContent('ask whoever sent it');
+  expect(alert).toHaveTextContent('A spreadsheet may rewrite dates');
+  expect(alert).toHaveTextContent('the date format yyyy-mm-dd');
+  expect(alert).not.toHaveTextContent('do not have to correct');
+});
+
+it('the date advice stands once in a notice', async () => {
+  answerWith(
+    refused('2 lines are wrong.', [
+      { line: 2, message: 'name "Z\uFFFDrich" has unreadable characters, save the file as UTF-8' },
+      { line: 3, message: 'consentExpiresOn "31.12.2028" is not a date like 2027-12-31' },
+    ]),
+  );
+  await openImport();
+  await importFile();
+  const alert = await screen.findByRole('alert');
+  expect(alert.textContent.split('yyyy-mm-dd')).toHaveLength(2);
+});
+
+it('a name in a wrong header is shown with its invisible characters', async () => {
+  const message = `column 2 has to be name, but is "na\u202Eme": the first line has to be ${HEADER}`;
+  answerWith(refused('1 line is wrong.', [{ line: 1, message }]));
+  await openImport();
+  await importFile();
+  expect(await screen.findByRole('row', { name: /^1/ })).toHaveTextContent('"na[U+202E]me"');
+  expect(screen.getByRole('row', { name: /^1/ })).toHaveTextContent(HEADER);
+});
+
+describe('the preview says when a change applies and how to go back', () => {
+  const open = async (line: string) => {
+    existing(foxglove);
+    await openImport();
+    await choose(csv('march.csv', `${HEADER}\n${line}\n`));
+    await userEvent.click(importButton());
+    return screen.findByRole('dialog');
+  };
+  const NOW = 'The changes apply at once, for both teams.';
+  const BACK = 'To go back, import the old values again.';
+
+  it('for a changed client, with the file to keep', async () => {
+    const dialog = await open(FOXGLOVE_RENEWED);
+    expect(dialog).toHaveTextContent(`${NOW} ${BACK}`);
+    const link = within(dialog).getByRole('link', { name: 'Save the current clients as a file' });
+    expect(await (await fetch(link.getAttribute('href')!)).text()).toContain('2026-06-30');
+  });
+
+  it('for a new client, which cannot be taken back', async () => {
+    const dialog = await open(LINE);
+    expect(dialog).toHaveTextContent(NOW);
+    expect(dialog).not.toHaveTextContent(BACK);
+  });
+
+  it('but not when nothing changes', async () => {
+    const dialog = await open(FOXGLOVE_RENEWED.replace('2029', '2026'));
+    expect(dialog).toHaveTextContent('Nothing will change');
+    expect(dialog).not.toHaveTextContent(NOW);
+  });
+});
+
 it('a file from another spreadsheet is previewed as text', async () => {
   const names = ['=1+1', '<b>Bold</b>', '..;'];
   const lines = names.map((name, index) => `client-9${index};"${name}";CH;2028-12-31;team-south`);

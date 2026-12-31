@@ -43,6 +43,14 @@ export function readClientFile(bytes: ArrayBuffer | Uint8Array<ArrayBuffer>): Cl
   return [...clients.values()];
 }
 
+/**
+ * Whether a value has U+FFFD, which the decoder puts where the bytes are not UTF-8. The API refuses such
+ * a file.
+ */
+export function hasUnreadableLetters(clients: readonly ClientLine[]): boolean {
+  return clients.some((client) => COLUMNS.some((column) => client[column].includes('\uFFFD')));
+}
+
 function isHeader(fields: readonly string[] | undefined): boolean {
   return (
     fields?.length === COLUMNS.length && COLUMNS.every((column, index) => fields[index] === column)

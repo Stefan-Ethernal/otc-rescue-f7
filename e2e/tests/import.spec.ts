@@ -68,6 +68,27 @@ test('a file from another spreadsheet is imported', async ({ page }) => {
   await expect(row).toContainText('31 Dec 2028');
 });
 
+test('a file with unreadable letters is stopped before it is sent', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  let sent = 0;
+  page.on('request', (request) => {
+    if (request.url().endsWith('/api/clients/import')) sent += 1;
+  });
+  await field(page).setInputFiles({
+    name: 'zurich.csv',
+    mimeType: 'text/csv',
+    buffer: Buffer.from(`${HEADER}\nclient-41,Zürich Partner,CH,2028-12-31,team-south\n`, 'latin1'),
+  });
+  await importButton(page).click();
+  const refusal = main(page).getByRole('alert');
+  await expect(refusal).toBeFocused();
+  await expect(refusal).toContainText('Nothing was imported');
+  await expect(refusal).toContainText('CSV UTF-8');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expectAccessible(page, 'Unreadable letters at 390 px');
+  expect(sent).toBe(0);
+});
+
 test('a wrong header is explained on a narrow screen', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await field(page).setInputFiles({
@@ -79,6 +100,7 @@ test('a wrong header is explained on a narrow screen', async ({ page }) => {
   const message = page.getByRole('row', { name: /^1/ }).getByRole('cell');
   await expect(message).toContainText(HEADER);
   await expect(message).toContainText('semicolons');
+  await expect(message).toContainText('separated by tabs');
   await expectAccessible(page, 'A wrong header at 390 px');
   // Text that is cut off, or pushed out of a part that hides it, does not make the page scroll.
   const right = await message.evaluate((cell) => {
@@ -187,6 +209,10 @@ test('an import is previewed and confirmed', async ({ page }) => {
   await expect(dialog).toContainText('Foxglove Industries (client-06)');
   await expect(dialog).toContainText('→ 30 Jun 2029');
   await expect(dialog).toContainText('An added client cannot be deleted');
+  await expect(dialog).toContainText('at once, for both teams');
+  await expect(
+    dialog.getByRole('link', { name: 'Save the current clients as a file' }),
+  ).toBeVisible();
   expect(await hasFocusInside()).toBe(true);
   await page.keyboard.press('Escape');
   await expect(dialog).toBeHidden();

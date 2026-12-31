@@ -233,6 +233,67 @@ describe('readClientFile', () => {
     expect(errorsOf(read(text))[0]!.message).toMatch(/commas .*semicolons/);
   });
 
+  it.each([
+    ['tabs', HEADER.replaceAll(',', '\t'), /^the values are separated by tabs: use /],
+    ['quoted names and tabs', `"${HEADER.replaceAll(',', '"\t"')}"`, /separated by tabs/],
+    [
+      'both characters',
+      'id;name,jurisdiction;consentExpiresOn;teamId',
+      /both commas and semicolons/,
+    ],
+    ['a wrong name', HEADER.replace('name', 'nome'), /^column 2 has to be name, but is "nome": /],
+    [
+      'a wrong name, with semicolons',
+      SEMICOLON_HEADER.replace('teamId', 'team'),
+      /^column 5 has to be teamId, but is "team": /,
+    ],
+    [
+      'a wrong name, with tabs',
+      'id\tnome\tjurisdiction',
+      /^column 2 has to be name, but is "nome": /,
+    ],
+    ['an empty name', HEADER.replace('name', ''), /^column 2 has to be name, but is empty: /],
+    [
+      'a missing name',
+      HEADER.replace(',teamId', ''),
+      /^column 5 has to be teamId, but is missing: /,
+    ],
+    ['a name too many', `${HEADER},notes`, /^column 6 is "notes", but there have to be only 5: /],
+    ['an empty column too many', `${HEADER},`, /^column 6 is empty, but there have to be only 5: /],
+    [
+      'a hostile name',
+      `id,${'n\u0007'.repeat(500)}`,
+      /^column 2 has to be name, but is "(n ){20}…": /,
+    ],
+    ['a stray line break', `${HEADER}\r`, /^column 5 has to be teamId, but is "teamId ": /],
+    ['a broken quote', `"${HEADER}`, /^a quote \("\) is opened and never closed: /],
+    ['no text', '\r\n', /^the file is empty: /],
+  ])('a wrong header says what was found: %s', (_case, header, found) => {
+    const text = header.trim() === '' ? header : `${header}\r\n${right('a')}`;
+    const errors = errorsOf(read(text));
+    expect(errors).toEqual([{ line: 1, message: matching(found) }]);
+    expect(errors[0]!.message).toContain(HEADER);
+    expect(errors[0]!.message).toMatch(/commas .*semicolons/);
+    expect(errors[0]!.message).not.toContain('; ');
+  });
+
+  it.each([
+    ['comma', 'commas', ','],
+    ['semicolon', 'semicolons', ';'],
+  ])('a name with a bare %s is reported with the way to write it', (one, many, separator) => {
+    const lines = [HEADER, 'a,Finch,Bramble,DE,2028-12-31,team-north', 'b,Alder,DE'];
+    const file = read(lines.join('\n').replaceAll(',', separator));
+    const reason = (count: number) =>
+      `the line has ${count} values instead of 5, separated by ${many} as in the first line`;
+    expect(errorsOf(file)).toEqual([
+      {
+        line: 2,
+        message: `${reason(6)}, and a name that contains a ${one} has to stand in quotes`,
+      },
+      { line: 3, message: reason(3) },
+    ]);
+  });
+
   it('the header is checked first: quoted, or alone', () => {
     const quoted = [HEADER, right('a')].map((line) => `"${line.replaceAll(',', '","')}"`);
     expect(read(quoted.join('\n'))).toMatchObject({ ok: true, clients: [{ id: 'a' }] });
@@ -292,11 +353,13 @@ describe('readClientFile', () => {
     ],
   ])('a line that uses the other character is reported: %s', (separator, header, swap, quoted) => {
     const own = header === HEADER ? right : (id: string) => withSemicolons(right(id));
+    const other = header === HEADER ? 'semicolons' : 'commas';
     const file = read([header, swap(own('a')), own('b'), swap(own('c'))].join('\n'));
     expect(linesOf(file)).toEqual([2, 4]);
     for (const { message } of errorsOf(file)) {
       expect(message).toContain('1 value instead of 5');
       expect(message).toContain(separator);
+      expect(message).toContain(`this line uses ${other}, but the first line uses ${separator}`);
       expect(message).not.toContain('; ');
     }
 
@@ -305,9 +368,7 @@ describe('readClientFile', () => {
     expect(errorsOf(withQuotes)).toEqual([
       ...[2, 4].map((line) => ({
         line,
-        message: matching(
-          new RegExp(`^[^;]* instead of 5 .*separated by ${separator} as in the first line$`),
-        ),
+        message: `this line uses ${other}, but the first line uses ${separator}`,
       })),
       // Wrong with either character, so the quote is the mistake
       { line: 5, message: containing('quote (")') },

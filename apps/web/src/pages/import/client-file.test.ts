@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { type ClientLine, HEADER, readClientFile, writeClientFile } from './client-file';
+import {
+  type ClientLine,
+  hasUnreadableLetters,
+  HEADER,
+  readClientFile,
+  writeClientFile,
+} from './client-file';
 
 const marlow: ClientLine = {
   id: 'client-90',
@@ -77,6 +83,17 @@ describe('reading the file of an import', () => {
   ])('gives up on %s', (_name, text) => {
     expect(read(text)).toBeNull();
   });
+});
+
+it('letters that are not UTF-8 are noticed in any value', () => {
+  // Each of these characters is one byte, which UTF-8 does not know.
+  const latin1 = (text: string) => Uint8Array.from(text, (letter) => letter.charCodeAt(0));
+  const isUnreadable = (bytes: Uint8Array<ArrayBuffer>) =>
+    hasUnreadableLetters(readClientFile(bytes) ?? []);
+  const named = `${HEADER}\n${LINE}\n${LINE.replace('90', '91').replace('Marlow', 'Zürich')}`;
+  expect(isUnreadable(latin1(named))).toBe(true);
+  expect(isUnreadable(latin1(`${HEADER}\n${LINE.replace('team-north', 'süd')}`))).toBe(true);
+  expect(isUnreadable(bytesOf(named))).toBe(false);
 });
 
 it.each([',', ';'])('what is written is read: %s', (separator) => {

@@ -348,13 +348,17 @@ settled cases, and none for rejected and cancelled ones; the page of the case sh
 ## D31: The header line says what separates the values of a file
 
 The five names of the header are separated by commas or by semicolons, and the whole file then uses that character. The
-other one is an ordinary character in it. A header with both, or with tabs, is wrong. A line with another number of values is
-reported with the character that counts in this file, and so is one whose quotes are right only with the other
-character. Text that is not UTF-8 stays refused: each such line says so shortly, and the page says once for the whole file
-how to save it. The template and the saved clients keep commas.
+other one is an ordinary character in it. A header with both, or with tabs, is wrong, and the message says so; otherwise it
+names the first column that differs. A line with another number of values is reported with the character that counts in this
+file. A line that is right only with the other character is told that it uses that one.
+
+Text that is not UTF-8 stays refused by the API: each such line says so shortly. The page stops a file that it can read and
+that has such text before it is sent, without a preview, and says once for the whole file how to save it. The template and
+the saved clients keep commas.
 
 - **Why:** where the comma is the decimal sign, Excel saves CSV with semicolons, and nobody can repair 400 lines by hand.
-  The names of the header contain neither character, so that line cannot be misread.
+  The names of the header contain neither character, so that line cannot be misread. A preview with broken letters would
+  look as if clients were to be renamed to them.
 - **Turned down:** guessing for each line, where a character inside a name would decide. Guessing another encoding, which would
   store garbled names without anybody noticing.
 

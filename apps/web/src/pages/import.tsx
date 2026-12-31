@@ -24,7 +24,13 @@ import { Button, ButtonLink } from '../ui/button';
 import { FieldFrame } from '../ui/field';
 import { Notice } from '../ui/notice';
 import { Page, Section } from '../ui/page';
-import { type ClientLine, HEADER, readClientFile, writeClientFile } from './import/client-file';
+import {
+  type ClientLine,
+  hasUnreadableLetters,
+  HEADER,
+  readClientFile,
+  writeClientFile,
+} from './import/client-file';
 import { quotedName, visibleText } from './import/foreign-text';
 import { ChangeList, type Changes, changesOf, countOf, NoPreview, Preview } from './import/preview';
 
@@ -123,6 +129,7 @@ function linesOf(content: ArrayBuffer): ClientLine[] | null {
 type Check =
   | { readonly status: 'running' }
   | { readonly status: 'ready'; readonly file: File; readonly changes: Changes }
+  | { readonly status: 'unreadable'; readonly file: File }
   | { readonly status: 'failed'; readonly file: File; readonly error: unknown };
 
 export default function Import() {
@@ -164,6 +171,11 @@ export default function Import() {
       send({ file: chosen, changes: null });
       return;
     }
+    if (hasUnreadableLetters(lines)) {
+      // Certain to be refused, and a preview would show broken names as if they were to be stored.
+      setCheck({ status: 'unreadable', file: chosen });
+      return;
+    }
     const { data: clients, error } = await loadClients();
     setCheck(
       clients && !error
@@ -197,7 +209,10 @@ export default function Import() {
             file={file}
             problem={choice?.file === null ? choice.problem : undefined}
             isDisabled={isRunning || isChecking}
-            onChoose={(files) => setChoice(choiceOf(files))}
+            onChoose={(files) => {
+              setCheck(null);
+              setChoice(choiceOf(files));
+            }}
           />
           <Button
             type="submit"
@@ -213,6 +228,7 @@ export default function Import() {
         <Preview
           file={check.file}
           changes={check.changes}
+          saveCurrent={<SaveCurrentClients />}
           onCancel={() => setCheck(null)}
           onConfirm={() => send(check)}
         />
@@ -225,6 +241,7 @@ export default function Import() {
           onRetry={() => void preview(check.file)}
         />
       )}
+      {check?.status === 'unreadable' && <UnreadableLetters file={check.file} />}
       {lastImport && (
         // The name of a file can be long and without a space. The margin counts when the result gets the
         // focus: the page then scrolls on until the first wrong lines are in sight, too.
@@ -291,10 +308,13 @@ function Code({ children }: { children: ReactNode }) {
 }
 
 const ENCODING_ADVICE =
-  'Letters such as ü cannot be read, because the file was not saved as UTF-8. You do not have to correct them line by line: open the original file in a spreadsheet and save it once as “CSV UTF-8”. In Excel, that is a file type under “Save As”.';
+  'Letters such as ü cannot be read, because the file was not saved as UTF-8. Open the file as you received it in a spreadsheet and save it once as “CSV UTF-8”, which corrects all of them. In Excel, that is a file type under “Save As”. If the letters are wrong there too, ask whoever sent it to save it again as “CSV UTF-8”.';
+
+const HEADER_ADVICE =
+  'The other lines were not checked yet. Is it a CSV file? Open the file as you received it in a spreadsheet and save it as “CSV UTF-8”, or ask whoever sent it to do that. Or start from the empty template above.';
 
 const DATE_ADVICE =
-  'Before you save, make sure that every date reads like 2028-12-31: give the column consentExpiresOn the date format yyyy-mm-dd.';
+  'A spreadsheet may rewrite dates. Before you save, make sure that every date reads like 2028-12-31: give the column consentExpiresOn the date format yyyy-mm-dd.';
 
 function FileRules() {
   return (
@@ -325,7 +345,7 @@ function FileRules() {
         A line replaces the client’s name, country and consent, so give all of them, also when only
         one has changed.
       </p>
-      <p>In a spreadsheet: {DATE_ADVICE} Save the file as “CSV UTF-8”.</p>
+      <p>{DATE_ADVICE} Then save the file as “CSV UTF-8”.</p>
       <p>
         A file can have up to 1,000 clients. It is imported as a whole or not at all: if any line is
         wrong, nothing changes, and you see every wrong line here.
@@ -400,7 +420,7 @@ function HeaderMessage({ text }: { text: string }) {
   return text.split(HEADER).map((words, index) => (
     <Fragment key={words}>
       {index > 0 && <BrokenAtCommas text={HEADER} />}
-      {words}
+      {visibleText(words)}
     </Fragment>
   ));
 }
@@ -526,24 +546,44 @@ function ImportOutcome({ run, isStillChosen, ref }: ImportOutcomeProps) {
     );
   }
   const errors = importErrors(error);
+  const isEncodingWrong = errors.some(({ message }) =>
+    message.includes('has unreadable characters'),
+  );
+  const isDateWrong = errors.some(({ message }) =>
+    /consentExpiresOn .* is not a date/.test(message),
+  );
+  const isFirstLineWrong = isHeaderWrong(errors);
   return (
     <div className="grid gap-4">
       <Notice ref={ref} tabIndex={-1} kind="danger" title={`${name} was not imported`}>
         <p>{failureWords(error)}</p>
-        {errors.some(({ message }) => /consentExpiresOn .* is not a date/.test(message)) && (
+        {isEncodingWrong && <p className="mt-2">{ENCODING_ADVICE}</p>}
+        {isFirstLineWrong && <p className="mt-2">{HEADER_ADVICE}</p>}
+        {(isEncodingWrong || isFirstLineWrong || isDateWrong) && (
           <p className="mt-2">{DATE_ADVICE}</p>
-        )}
-        {errors.some(({ message }) => message.includes('has unreadable characters')) && (
-          <p className="mt-2">{ENCODING_ADVICE}</p>
-        )}
-        {isHeaderWrong(errors) && (
-          <p className="mt-2">
-            The other lines were not checked yet. Is it a CSV file? In a spreadsheet program, save
-            the table as “CSV UTF-8”. Or start from the empty template above.
-          </p>
         )}
       </Notice>
       {errors.length > 0 && <WrongLines errors={errors} />}
+    </div>
+  );
+}
+
+/** The refusal of a file that was not sent, because its letters are certain to be refused. */
+function UnreadableLetters({ file }: { file: File }) {
+  const notice = useRef<HTMLDivElement>(null);
+  useEffect(() => notice.current?.focus(), []);
+  return (
+    <div className="wrap-anywhere">
+      <Notice
+        ref={notice}
+        tabIndex={-1}
+        kind="danger"
+        title={`${quotedName(file)} was not imported`}
+      >
+        <p>Nothing was imported, and the lines were not checked yet.</p>
+        <p className="mt-2">{ENCODING_ADVICE}</p>
+        <p className="mt-2">{DATE_ADVICE}</p>
+      </Notice>
     </div>
   );
 }
